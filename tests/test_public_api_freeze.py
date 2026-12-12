@@ -451,6 +451,31 @@ _SHAPE_PARAMS = (
 )
 
 
+def _ndarray_float64_spellings() -> List[Any]:
+    """Every ``NDArray[np.float64]`` alias object NumPy 2.x has handed out.
+
+    numpy >= 2.5 has no shape slot to vary: NDArray is a PEP 695 ``type`` alias
+    that renders by name. That syntax needs Python 3.12, so NumPy 2.5 (and the
+    spelling) only exist there; on 3.12+ the alias is rebuilt with the same
+    construct NumPy uses, so the rendering does not depend on the installed
+    NumPy.
+    """
+    spellings: List[Any] = [
+        np.ndarray[shape, np.dtype[np.float64]] for shape in _SHAPE_PARAMS
+    ]
+    if sys.version_info >= (3, 12):
+        import typing
+
+        scalar = typing.TypeVar("ScalarT")
+        ndarray_alias = typing.TypeAliasType(
+            "NDArray",
+            np.ndarray[tuple[Any, ...], np.dtype[scalar]],
+            type_params=(scalar,),
+        )
+        spellings.append(ndarray_alias[np.float64])  # numpy >= 2.5
+    return spellings
+
+
 def _rendered_signature(annotation: Any) -> str:
     """Render a probe signature that uses ``annotation`` bare and nested.
 
@@ -481,6 +506,7 @@ def test_normaliser_collapses_numpy_shape_spellings() -> None:
         "numpy.ndarray[tuple[int, ...], numpy.dtype[numpy.float64]]",
         "numpy.ndarray[tuple[Any, ...], numpy.dtype[numpy.float64]]",
         "numpy.ndarray[tuple[typing.Any, ...], numpy.dtype[numpy.float64]]",
+        "NDArray[numpy.float64]",
     ]
     normalised = {canonical_signature(v) for v in variants}
     assert len(normalised) == 1, f"spellings did not converge: {normalised}"
@@ -488,13 +514,11 @@ def test_normaliser_collapses_numpy_shape_spellings() -> None:
 
 def test_normaliser_collapses_rendered_signatures_across_numpy_versions() -> None:
     """Real signatures rendered under every NumPy spelling must converge."""
-    rendered = [
-        _rendered_signature(np.ndarray[shape, np.dtype[np.float64]])
-        for shape in _SHAPE_PARAMS
-    ]
+    spellings = _ndarray_float64_spellings()
+    rendered = [_rendered_signature(annotation) for annotation in spellings]
     # Sanity: the raw renderings really do differ, i.e. the bug is reproduced
     # here rather than the test passing because nothing varied.
-    assert len(set(rendered)) == len(_SHAPE_PARAMS), rendered
+    assert len(set(rendered)) == len(spellings), rendered
 
     normalised = {canonical_signature(text) for text in rendered}
     assert len(normalised) == 1, f"spellings did not converge: {normalised}"
@@ -535,11 +559,26 @@ def test_normaliser_still_reports_real_signature_drift() -> None:
             canonical_signature(variant) != canonical_base
         ), f"normalisation hid real drift: {label}"
 
+    # The numpy >= 2.5 name form is expanded by its own rule, so check that
+    # rule keeps the same two drifts visible.
+    bare = "(arr: NDArray[numpy.float64]) -> NDArray[numpy.float64]"
+    bare_drifted = {
+        "changed ndarray dtype": bare.replace("numpy.float64", "numpy.float32"),
+        "ndarray return replaced": bare.replace(
+            "-> NDArray[numpy.float64]", "-> torch.Tensor"
+        ),
+    }
+    for label, variant in bare_drifted.items():
+        assert variant != bare, f"negative control {label!r} changed nothing"
+        assert canonical_signature(variant) != canonical_signature(
+            bare
+        ), f"normalisation hid real drift in the NumPy 2.5 spelling: {label}"
+
 
 # ---------------------------------------------------------------------------
 # Annotation-source facet
 #
-# The canonicalisation above is deliberately lossy: five spellings map onto one
+# The canonicalisation above is deliberately lossy: six spellings map onto one
 # string. A NumPy upgrade and an author rewriting the annotation by hand
 # therefore render byte-identically, so the rendered signature cannot tell them
 # apart - and the second is real API drift (``NDArray[np.float64]`` ->
@@ -585,9 +624,9 @@ def test_annotation_facet_reports_hand_written_ndarray_respelling(tmp_path) -> N
     # This is a real edit, not a no-op. Assert that against the source, which
     # is the same on every NumPy: whether the two spellings also *render*
     # differently is itself version-dependent -- NumPy >= 2.2 renders NDArray
-    # with a tuple shape so the canonical rewrite collapses them, while NumPy
-    # 2.0/2.1 already render it as the bare ``Any`` form the edit spells out,
-    # so they coincide before normalisation ever runs.
+    # with a tuple shape and NumPy >= 2.5 by name, so the canonical rewrite
+    # collapses them, while NumPy 2.0/2.1 already render it as the bare ``Any``
+    # form the edit spells out, so they coincide before normalisation ever runs.
     assert inspect.getsource(frozen) != inspect.getsource(drifted)
     # Either way the rendered signature cannot report the edit, which is the
     # price paid for the cross-version fix and the reason the facet exists.

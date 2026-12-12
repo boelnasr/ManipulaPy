@@ -3,11 +3,16 @@
 """Canonicalise NumPy-version-variant spellings in rendered signatures.
 
 ``numpy.typing.NDArray[np.float64]`` is an alias whose repr embeds NumPy's own
-shape type-parameter, and NumPy has respelled it three times across 2.x:
+shape type-parameter, and NumPy has respelled it four times across 2.x:
 
     numpy 2.0/2.1  ->  numpy.ndarray[Any, numpy.dtype[numpy.float64]]
     numpy 2.2      ->  numpy.ndarray[tuple[int, ...], numpy.dtype[numpy.float64]]
     numpy >= 2.3   ->  numpy.ndarray[tuple[Any, ...], numpy.dtype[numpy.float64]]
+    numpy >= 2.5   ->  NDArray[numpy.float64]
+
+From 2.5 on, NDArray is a PEP 695 ``type`` alias, so it renders by name in every
+position (bare, and nested inside ``Optional``/``Tuple``/``Union``) and has no
+shape slot at all. A hand-written ``np.ndarray[...]`` still expands the old way.
 
 ``inspect.formatannotation`` adds a fourth axis: it strips the ``typing.``
 prefix only when the outermost annotation lives in ``typing``, so the very same
@@ -17,9 +22,10 @@ inside ``Union``/``Optional``/``Tuple``.
 None of that is a ManipulaPy fact - ManipulaPy always writes ``NDArray[...]``
 and never spells a shape parameter itself - so the shape slot is rewritten to
 one canonical form before a signature is frozen or compared. Only the shape
-slot of a ``numpy.ndarray[SHAPE, numpy.dtype[...]]`` alias is touched: the
-dtype, the parameter names, their order, their defaults and every non-NumPy
-annotation are left byte-for-byte intact.
+slot of a ``numpy.ndarray[SHAPE, numpy.dtype[...]]`` alias is touched, and the
+2.5 name form ``NDArray[numpy.<dtype>]`` is expanded into that same canonical
+alias: the dtype, the parameter names, their order, their defaults and every
+non-NumPy annotation are left byte-for-byte intact.
 
 The rewrite has a cost that the rendered signature alone cannot pay back: an
 author who respells an annotation *on purpose* - say ``NDArray[np.float64]``
@@ -66,8 +72,21 @@ _SHAPE_RE = re.compile(
 )
 
 
+# numpy >= 2.5 renders the alias by name. The dtype must be a plain
+# ``numpy.<identifier>`` (never a wildcard), so a generic or unfamiliar dtype
+# argument stays visible instead of being absorbed; the lookbehind keeps a
+# qualified ``numpy.typing.NDArray`` or a longer name such as ``MyNDArray``
+# out of the rewrite.
+_BARE_NDARRAY_RE = re.compile(r"(?<![\w.])NDArray\[(numpy\.[A-Za-z_]\w*)\]")
+
+
+def _expand_bare_ndarray(match: "re.Match[str]") -> str:
+    return f"{_CANONICAL_PREFIX}numpy.dtype[{match.group(1)}]]"
+
+
 def canonical_signature(text: str) -> str:
     """Return ``text`` with NumPy ndarray shape parameters canonicalised."""
+    text = _BARE_NDARRAY_RE.sub(_expand_bare_ndarray, text)
     return _SHAPE_RE.sub(_CANONICAL_PREFIX, text)
 
 

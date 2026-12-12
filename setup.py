@@ -40,7 +40,7 @@ setup(
         'numpy>=2.0,<3.0',
         'scipy>=1.13',
         'matplotlib>=3.9',
-        'numba>=0.60,<0.67',  # deliberate: 0.67 admits NumPy 2.5 (CHANGELOG 1.4.1)
+        'numba>=0.60,<0.68',  # deliberate: 0.68 not yet validated (CHANGELOG 1.5.0)
         'pillow>=8.0.0',
         # URDF/xacro XML is parsed through defusedxml (see pyproject.toml).
         'defusedxml>=0.7.1',
@@ -53,7 +53,7 @@ setup(
             'numpy>=2.0,<3.0',
             'scipy>=1.13',
             'matplotlib>=3.9',
-            'numba>=0.60,<0.67',  # deliberate: 0.67 admits NumPy 2.5 (CHANGELOG 1.4.1)
+            'numba>=0.60,<0.68',  # deliberate: 0.68 not yet validated (CHANGELOG 1.5.0)
             'pybullet>=3.2.5,<4.0',
         ],
         'simulation': [

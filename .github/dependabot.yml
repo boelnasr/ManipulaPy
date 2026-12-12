@@ -21,6 +21,10 @@ updates:
       # torch-cpu.txt pins the +cpu wheel from the PyTorch index; a plain PyPI
       # bump would not match its hashes. torch moves only via gen.sh.
       - dependency-name: "torch"
+      # The project is installed with --no-deps, so a lock must never move
+      # numba past the bound pyproject.toml declares (see the "/" entry).
+      - dependency-name: "numba"
+        versions: [">=0.68"]
 
   # Keep Python dependencies up to date
   - package-ecosystem: "pip"
@@ -31,9 +35,10 @@ updates:
       prefix: "deps"
     ignore:
       # numba carries a tighter NumPy pin than this project declares, so its
-      # ceiling — not ours — decides the NumPy actually installed. 0.67 raised
-      # that ceiling to admit NumPy 2.5, which breaks the golden-signature
-      # tests (NumPy 2.5 respells NDArray annotations). Raising this bound is a
-      # deliberate release decision, not a routine bump; see CHANGELOG 1.4.1.
+      # ceiling — not ours — decides the NumPy actually installed. Each new
+      # numba can admit a NumPy that respells NDArray annotations and breaks
+      # the golden-signature tests (0.67 / NumPy 2.5 did; see CHANGELOG 1.4.1
+      # and 1.5.0). Raising this bound is a deliberate release decision, not a
+      # routine bump.
       - dependency-name: "numba"
-        versions: [">=0.67"]
+        versions: [">=0.68"]

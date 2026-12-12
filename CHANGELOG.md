@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] — Unreleased
+
+### Changed
+- **NumPy 2.5 is supported: `numba` is now bounded `>=0.60,<0.68`** in
+  `pyproject.toml` (core and `minimal` extras), `setup.py` and
+  `requirements.txt`. This is the deliberate raise that 1.4.1 promised.
+  numba 0.67 admits NumPy 2.5 (Python 3.12+), and NumPy 2.5 renders
+  `NDArray[np.float64]` by name, as `NDArray[numpy.float64]`, instead of
+  expanding it. The golden-signature tests now canonicalise that spelling
+  like the earlier ones, so the API freeze still catches real drift (a dtype
+  change, or an ndarray return replaced by `torch.Tensor`) while ignoring
+  NumPy's rendering. numba 0.68 is not yet validated and stays excluded.
+  CI's Python 3.12 jobs now test numba 0.67 with NumPy 2.5.5 (#87).
+
+### Fixed
+- **`Singularity.condition_number` no longer raises for a Jacobian holding
+  `inf` on NumPy 2.5.4+.** From 2.5.4, NumPy's SVD raises for any non-finite
+  input; earlier releases returned NaN singular values when the input held
+  `inf` but no NaN. The NumPy backend's `svdvals` now keeps the earlier
+  result, so `condition_number` still reports an infinite condition number,
+  as `np.linalg.cond` does. A NaN Jacobian still raises `LinAlgError` on every
+  NumPy version (NumPy 2.5.4's own `np.linalg.cond` returns NaN there).
+
 ## [1.4.2] — 2026-10-13
 
 > **Summary:** Five correctness fixes in URDF conversion, singularity
