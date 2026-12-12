@@ -46,12 +46,12 @@ jobs:
           name: dist
           path: dist/
 
-  # The TPU contract (tpu-release.yml) is deliberately not wired in: TPUs are
-  # not a supported target — XLA:TPU has no float64 LU decomposition, and this
-  # backend is float64-only — so there is no TPU extra and nothing to gate on.
-  # Publishing requires live GPU evidence. If TPU support is ever built, swap
-  # this job to `uses: ./.github/workflows/tpu-release.yml` (which calls the
-  # same GPU gate itself) and grant it `id-token: write`.
+  # The TPU contract (tpu-release.yml) is deliberately not wired in. TPU v5e
+  # is supported from 1.5.0 through the `jax-tpu` extra, but its evidence is
+  # the log of scripts/run_tpu_contract_colab.py for the release SHA, attached
+  # to the GitHub release: every Colab run needs an interactive Google sign-in,
+  # and the GCP route is blocked on TPU quota. Publishing is gated on live GPU
+  # evidence alone.
   gpu-release-gate:
     name: GPU release gate
     uses: ./.github/workflows/gpu-release-gate.yml
