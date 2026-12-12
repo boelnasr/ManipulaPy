@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess  # nosec B404  # release-evidence script, list argv, no shell
 import sys
+import threading
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
@@ -196,9 +197,16 @@ def summarize_tolerances(lines: Iterable[str]) -> dict[str, dict[str, Any]]:
 
 
 def _stream(
-    cmd: Sequence[str], cwd: Path | None = None, env: dict[str, str] | None = None
+    cmd: Sequence[str],
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
 ) -> tuple[int, str]:
-    """Run ``cmd``, echoing output line by line; return (returncode, output)."""
+    """Run ``cmd``, echoing output line by line; return (returncode, output).
+
+    On timeout the child is killed and ``subprocess.TimeoutExpired`` is raised;
+    every line the child printed before that has already been echoed.
+    """
     proc = subprocess.Popen(  # nosec B603  # list argv, no shell, fixed commands
         list(cmd),
         cwd=cwd,
@@ -206,12 +214,27 @@ def _stream(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        errors="replace",  # a decode error would kill the reader thread
     )
     chunks: list[str] = []
-    for line in proc.stdout or ():
-        print(line, end="", flush=True)
-        chunks.append(line)
-    return proc.wait(), "".join(chunks)
+
+    def pump() -> None:
+        for line in proc.stdout or ():
+            print(line, end="", flush=True)
+            chunks.append(line)
+
+    # The reader thread echoes lines as they come while this one keeps time.
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    try:
+        rc = proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        reader.join(timeout=5)  # bounded: a grandchild may hold the pipe open
+        raise
+    reader.join()
+    return rc, "".join(chunks)
 
 
 def _prepare_clone(clone: Path) -> bool:
@@ -303,7 +326,7 @@ def _probe(clone: Path, env: dict[str, str]) -> None:
     print("\n=================== op probe (informational)", flush=True)
     for case in PROBE_CASES:
         try:
-            rc, out = _stream_quiet(
+            rc, out = _stream(
                 [sys.executable, "-u", "-c", PROBE_SRC, case],
                 cwd=clone,
                 env=env,
@@ -318,23 +341,6 @@ def _probe(clone: Path, env: dict[str, str]) -> None:
             lines = out.strip().splitlines()
             result = lines[-1] if lines else f"FAIL rc={rc}"
         print(f"{case:26s} {result}", flush=True)
-
-
-def _stream_quiet(
-    cmd: Sequence[str], cwd: Path, env: dict[str, str], timeout: float | None = None
-) -> tuple[int, str]:
-    """Run quietly; raises subprocess.TimeoutExpired (child killed) on timeout."""
-    proc = subprocess.run(  # nosec B603  # list argv, no shell, fixed commands
-        list(cmd),
-        cwd=cwd,
-        env={**os.environ, **env},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        check=False,
-        timeout=timeout,
-    )
-    return proc.returncode, proc.stdout
 
 
 def _print_tolerances(log: Path) -> None:

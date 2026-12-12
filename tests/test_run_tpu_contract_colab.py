@@ -86,19 +86,50 @@ def test_prepare_clone_removes_a_previous_driver_clone(tmp_path):
 
 def test_probe_reports_timeout_for_a_hanging_case(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(driver, "PROBE_CASES", ["hang", "ok"])
-    monkeypatch.setattr(driver, "PROBE_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(driver, "PROBE_TIMEOUT_S", 3.0)
     monkeypatch.setattr(
         driver,
         "PROBE_SRC",
         "import sys, time\n"
         "if sys.argv[1] == 'hang':\n"
+        "    print('diagnostic before the hang', flush=True)\n"
         "    time.sleep(30)\n"
         "print('PASS')\n",
     )
     driver._probe(tmp_path, {})
     out = capsys.readouterr().out
     assert "hang" in out and "TIMEOUT" in out
+    assert "diagnostic before the hang" in out  # kept, not lost with the child
     assert "ok" in out and "PASS" in out
+
+
+def test_probe_echoes_a_line_before_the_case_exits(tmp_path, monkeypatch):
+    # The child waits for the parent to echo its first line; a runner that
+    # buffers until exit never echoes it, so the child gives up and says so.
+    seen = tmp_path / "seen"
+    lines = []
+
+    def fake_print(*args, **kwargs):
+        lines.append(" ".join(map(str, args)))
+        if "early" in lines[-1]:
+            seen.touch()
+
+    monkeypatch.setattr(driver, "print", fake_print, raising=False)
+    monkeypatch.setattr(driver, "PROBE_CASES", ["wait"])
+    monkeypatch.setattr(driver, "PROBE_TIMEOUT_S", 30.0)
+    monkeypatch.setattr(
+        driver,
+        "PROBE_SRC",
+        "import pathlib, time\n"
+        "print('early', flush=True)\n"
+        f"seen = pathlib.Path({str(seen)!r})\n"
+        "deadline = time.monotonic() + 10\n"
+        "while not seen.exists() and time.monotonic() < deadline:\n"
+        "    time.sleep(0.02)\n"
+        "print('ok streamed' if seen.exists() else 'FAIL parent saw nothing')\n",
+    )
+    driver._probe(tmp_path, {})
+    assert lines[-1].split() == ["wait", "ok", "streamed"]
 
 
 class _FakeChildren:
