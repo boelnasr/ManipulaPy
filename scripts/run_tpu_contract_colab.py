@@ -136,7 +136,8 @@ try:
         got = jax.block_until_ready(jfn(jnp.asarray(m, getattr(jnp, dtype_name))))
         print(f"ok rel_err={rel(got, nfn(m)):.2e}")
 except Exception as exc:
-    print(f"FAIL {type(exc).__name__}: {str(exc).splitlines()[0][:110]}")
+    first = (str(exc).splitlines() or [""])[0]  # some errors carry no message
+    print(f"FAIL {type(exc).__name__}: {first[:110]}")
 """
 
 _OPS = (

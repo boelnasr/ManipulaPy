@@ -132,6 +132,32 @@ def test_probe_echoes_a_line_before_the_case_exits(tmp_path, monkeypatch):
     assert lines[-1].split() == ["wait", "ok", "streamed"]
 
 
+def test_probe_reports_an_exception_with_an_empty_message(
+    tmp_path, monkeypatch, capsys
+):
+    # The real PROBE_SRC against a stand-in jax whose ops raise a bare
+    # RuntimeError(), as some XLA errors do; so this needs no JAX install.
+    stub = tmp_path / "stub" / "jax"
+    stub.mkdir(parents=True)
+    (stub / "__init__.py").write_text(
+        "import types\n"
+        "config = types.SimpleNamespace(update=lambda *args: None)\n"
+        "lax = types.SimpleNamespace(Precision=types.SimpleNamespace(HIGHEST=None))\n"
+        "block_until_ready = lambda x: x\n"
+    )
+    (stub / "numpy.py").write_text(
+        "import types\n"
+        "float32 = None\n"
+        "linalg = types.SimpleNamespace(inv=None, cholesky=None, pinv=None)\n\n\n"
+        "def asarray(*args, **kwargs):\n"
+        "    raise RuntimeError()\n"
+    )
+    monkeypatch.setattr(driver, "PROBE_CASES", ["float32 matmul"])
+    driver._probe(tmp_path, {"PYTHONPATH": str(stub.parent)})
+    result = capsys.readouterr().out.strip().splitlines()[-1]
+    assert result.split() == ["float32", "matmul", "FAIL", "RuntimeError:"]
+
+
 class _FakeChildren:
     """Stands in for ``driver._stream``: answers each child command by its shape."""
 
