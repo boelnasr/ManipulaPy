@@ -2,7 +2,7 @@ name: TPU Release Contract
 
 # STATUS: TPU v5e is supported from 1.5.0 under the documented accuracy
 # tiers. This workflow is the GCP route and is blocked on v5e quota; the Colab
-# driver (scripts/run_tpu_contract_colab.py) is the current evidence route, and
+# Colab driver is the current evidence route, and
 # this workflow runs that same driver on the TPU VM.
 #
 # The TPU VM image must provide Python 3.12+, because the `jax-tpu` extra
