@@ -241,7 +241,9 @@ def rotation_matrix_to_euler_angles(R) -> NDArray:
     """Convert a rotation matrix to ZYX roll, pitch, and yaw angles."""
     b = get_backend()
     R = b.asarray(R)
-    assert R.shape == (3, 3), f"Expected 3x3 rotation matrix, got shape {R.shape}"
+    # Shapes are static under jax tracing, so this check is jit-safe.
+    if R.shape != (3, 3):
+        raise ValueError(f"Expected 3x3 rotation matrix, got shape {R.shape}")
     sy = b.sqrt(R[0, 0] ** 2 + R[1, 0] ** 2)
     regular = b.stack((b.arctan2(R[2, 1], R[2, 2]),
                        b.arctan2(-R[2, 0], sy),

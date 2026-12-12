@@ -507,6 +507,11 @@ class TestUtilsEulerAngles(unittest.TestCase):
 
         np.testing.assert_array_almost_equal(euler, np.zeros(3), decimal=6)
 
+    def test_rotation_matrix_to_euler_angles_rejects_bad_shape(self) -> None:
+        """A non-3x3 input raises ValueError (not a strippable assert)."""
+        with self.assertRaises(ValueError):
+            utils.rotation_matrix_to_euler_angles(np.eye(4))
+
     def test_rotation_matrix_to_euler_angles_z_rotation(self) -> None:
         """Test Euler angles for pure Z-axis rotation."""
         angle = np.pi / 4
