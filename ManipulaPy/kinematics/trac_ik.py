@@ -211,9 +211,9 @@ class TracIKSolver:
                             if best_result["success"]:
                                 stop_event.set()
                                 break
-                        except Exception:
+                        except Exception:  # nosec B112  # failed seed skipped
                             continue
-                except Exception:
+                except Exception:  # nosec B110  # timeout ends DLS phase
                     pass
 
                 # Phase 2: SQP fallback if DLS didn't solve it
@@ -233,7 +233,7 @@ class TracIKSolver:
                             stop_event,
                         )
                         update_result(theta, success, error)
-                    except Exception:
+                    except Exception:  # nosec B110  # best-effort SQP
                         pass
 
                 stop_event.set()

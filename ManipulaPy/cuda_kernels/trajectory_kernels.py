@@ -899,7 +899,8 @@ if CUDA_AVAILABLE:
                         best_time = elapsed
                         best_config = config
 
-                except Exception:
+                # A config that fails to launch is simply not a candidate.
+                except Exception:  # nosec B112
                     continue
 
             return best_config or get_optimal_kernel_config(N, num_joints, "standard")

@@ -654,7 +654,7 @@ class OptimizedTrajectoryPlanning(
                 _runtime.profile_stop()
             if hasattr(self, "cleanup_gpu_memory"):
                 self.cleanup_gpu_memory()
-        except Exception:
+        except Exception:  # nosec B110  # best-effort teardown cleanup
             pass  # Ignore errors during cleanup
 
     def benchmark_performance(

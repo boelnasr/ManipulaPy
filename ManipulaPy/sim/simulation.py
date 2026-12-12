@@ -625,7 +625,9 @@ class Simulation:
                         "Failed to clear trajectory visualization during cleanup.",
                         exc_info=True,
                     )
-                except Exception:
+                # Not contextlib.suppress: the module's name set is frozen by
+                # tests/test_sim_restructure_compat.py, so no new import here.
+                except Exception:  # nosec B110  # teardown: logging failure ignored
                     pass
 
 

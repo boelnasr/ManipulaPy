@@ -583,8 +583,9 @@ if CUDA_AVAILABLE:
         try:
             cuda.profile_start()
             _perf_monitor.kernel_stats.clear()
-        except Exception:
-            pass
+        except Exception as exc:
+            # Profiler is optional; failure must not break callers.
+            logger.debug("CUDA profile_start skipped: %s", exc)
 
     def profile_stop() -> Dict[str, Any]:
         """Stop CUDA profiling and return statistics."""
