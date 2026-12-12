@@ -356,6 +356,41 @@ def test_main_passes_with_a_relative_workdir(fake_main, tmp_path, monkeypatch):
     assert logs == {str(clone / "tpu-tolerances.jsonl")}
 
 
+def test_main_names_every_suite_behind_a_full_pass(fake_main, tmp_path, capsys):
+    assert driver.main([_SHA, "--workdir", str(tmp_path)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == "RESULT: PASS (contract, freeze, callsites, gradients)"
+    tested = lines.index(f"Tested commit: {_SHA}")
+    assert lines[tested + 1].startswith("Driver: ")
+
+
+def test_main_marks_a_subset_pass_as_partial(fake_main, tmp_path, capsys):
+    argv = [_SHA, "--workdir", str(tmp_path), "--suite", "callsites"]
+    assert driver.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "RESULT: PASS" not in out
+    assert out.splitlines()[-1] == (
+        "RESULT: PARTIAL (passed: callsites; not run: contract, freeze, gradients)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("copy", "verdict"),
+    [
+        (None, "Driver: cannot compare with "),
+        (b"# another driver\n", "Driver: DIFFERS from "),
+        (_SCRIPT.read_bytes(), "Driver: identical to "),
+    ],
+    ids=["missing", "differs", "identical"],
+)
+def test_driver_copy_line_compares_with_the_tested_commit(tmp_path, copy, verdict):
+    tested = tmp_path / "scripts" / "run_tpu_contract_colab.py"
+    if copy is not None:
+        tested.parent.mkdir()
+        tested.write_bytes(copy)
+    assert driver._driver_copy_line(tmp_path).startswith(f"{verdict}{tested}")
+
+
 def test_main_help_exits_zero(capsys):
     assert driver.main(["--help"]) == 0
     assert "usage:" in capsys.readouterr().out

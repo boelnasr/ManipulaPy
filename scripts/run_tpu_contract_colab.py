@@ -287,6 +287,20 @@ def _prepare_clone(clone: Path) -> bool:
     return True
 
 
+def _driver_copy_line(clone: Path) -> str:
+    """Say whether this running driver is byte-identical to the clone's copy.
+
+    ``colab run`` uploads the local file, which can differ from the driver at
+    the tested SHA, so the evidence log records which of the two ran.
+    """
+    tested = clone / "scripts" / "run_tpu_contract_colab.py"
+    try:
+        same = Path(__file__).read_bytes() == tested.read_bytes()
+    except (NameError, OSError) as exc:  # NameError: source exec'd, no file
+        return f"Driver: cannot compare with {tested} ({exc})"
+    return f"Driver: {'identical to' if same else 'DIFFERS from'} {tested}"
+
+
 def _git(*args: str, cwd: Path | None = None) -> tuple[int, str]:
     git = shutil.which("git")
     if git is None:
@@ -431,6 +445,7 @@ def main(argv: list[str]) -> int:
         print(f"RESULT: FAIL (checked out {head}, wanted {sha})")
         return 1
     print(f"Tested commit: {sha}", flush=True)
+    print(_driver_copy_line(clone), flush=True)
 
     pip = [sys.executable, "-m", "pip", "install", "-q", "-e", ".[dev,jax-tpu]"]
     if _stream(pip, cwd=clone)[0] != 0:
@@ -460,7 +475,15 @@ def main(argv: list[str]) -> int:
     if failed:
         print(f"RESULT: FAIL ({', '.join(failed)})")
         return 1
-    print("RESULT: PASS")
+    not_run = [name for name in SUITES if name not in suites]
+    if not_run:
+        # A --suite subset is not release evidence, so it never reads as PASS.
+        print(
+            f"RESULT: PARTIAL (passed: {', '.join(suites)}; "
+            f"not run: {', '.join(not_run)})"
+        )
+    else:
+        print(f"RESULT: PASS ({', '.join(suites)})")
     return 0
 
 
