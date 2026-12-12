@@ -14,12 +14,14 @@ import json
 import logging
 import os
 import re
+import shutil
 from collections import deque
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Union
 from urllib.parse import urlparse
 from urllib.request import url2pathname
-from xml.etree import ElementTree
+from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
 
 logger = logging.getLogger(__name__)
 
@@ -409,7 +411,7 @@ class PackageResolver:
             if document_root.tag != "package":
                 return None
             name = document_root.findtext("name")
-        except ElementTree.ParseError:
+        except (ElementTree.ParseError, DefusedXmlException):
             return None
         if name is None:
             return None
@@ -609,10 +611,14 @@ class PackageResolver:
 
         # Try catkin_find (ROS 1)
         try:
-            import subprocess
+            import subprocess  # nosec B404  # fixed catkin_find lookup, no shell
 
-            result = subprocess.run(
-                ["catkin_find", package_name],
+            catkin_find = shutil.which("catkin_find")
+            if catkin_find is None:
+                raise FileNotFoundError("catkin_find")
+            # list argv without shell=True: package_name is a single argument.
+            result = subprocess.run(  # nosec B603
+                [catkin_find, package_name],
                 capture_output=True,
                 text=True,
                 timeout=5,

@@ -70,6 +70,9 @@ dependencies = [
     "matplotlib>=3.9",
     "numba>=0.60,<0.67",  # deliberate: 0.67 admits NumPy 2.5 (CHANGELOG 1.4.1)
     "pillow>=8.0.0",
+    # URDF/xacro files are often downloaded, so XML is parsed through defusedxml
+    # (entity-expansion and external-entity hardening) rather than xml.etree.
+    "defusedxml>=0.7.1",
 ]
 
 [project.optional-dependencies]

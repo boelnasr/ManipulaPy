@@ -5,8 +5,11 @@
 from __future__ import annotations
 
 import sys
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # nosec B405  # types only; parse is defused
 from pathlib import Path
+
+from defusedxml import ElementTree as DefusedET
+from defusedxml.common import DefusedXmlException
 
 
 def _count(value: str, *, element: str, path: Path) -> int:
@@ -71,9 +74,9 @@ def main(argv: list[str]) -> int:
 
     path = Path(argv[1])
     try:
-        root = ET.parse(path).getroot()
+        root = DefusedET.parse(path).getroot()
         skipped = skipped_count(root, path)
-    except (OSError, ET.ParseError, ValueError) as exc:
+    except (OSError, ET.ParseError, DefusedXmlException, ValueError) as exc:
         print(f"JUnit validation failed: {exc}", file=sys.stderr)
         return 2
 

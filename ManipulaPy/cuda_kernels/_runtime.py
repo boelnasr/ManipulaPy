@@ -49,7 +49,7 @@ def _cuda_safe_to_probe() -> bool:
         return False
     if os.getenv("MANIPULAPY_SKIP_CUDA_PROBE", "0") == "1":
         return True
-    import subprocess
+    import subprocess  # nosec B404  # runs only the constant CUDA probe below
     import sys
 
     probe = (
@@ -62,7 +62,8 @@ def _cuda_safe_to_probe() -> bool:
         "cuda.synchronize()\n"
     )
     try:
-        proc = subprocess.run(
+        # argv is [sys.executable, '-c', constant probe]; no shell, no input.
+        proc = subprocess.run(  # nosec B603
             [sys.executable, "-c", probe],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

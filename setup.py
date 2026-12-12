@@ -42,6 +42,8 @@ setup(
         'matplotlib>=3.9',
         'numba>=0.60,<0.67',  # deliberate: 0.67 admits NumPy 2.5 (CHANGELOG 1.4.1)
         'pillow>=8.0.0',
+        # URDF/xacro XML is parsed through defusedxml (see pyproject.toml).
+        'defusedxml>=0.7.1',
     ],
 
     # Optional dependencies for enhanced functionality. Keep ultralytics at
