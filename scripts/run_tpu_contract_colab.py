@@ -96,6 +96,13 @@ def rel(got, ref):
     return float(np.linalg.norm(got - ref) / np.linalg.norm(ref))
 
 
+def rebuild(usv):
+    # The input again from a full SVD with U and V, the decomposition that the
+    # float32 pinv which crashed XLA:TPU is built on.
+    u, s, vh = usv
+    return jnp.matmul(u * s, vh, precision=hi)
+
+
 ops = {
     "matmul": (lambda m: jnp.matmul(m, m, precision=hi), lambda m: m @ m, spd),
     "inv(spd)": (jnp.linalg.inv, np.linalg.inv, spd),
@@ -120,6 +127,7 @@ ops = {
         lambda m: np.linalg.svd(m, compute_uv=False),
         spd,
     ),
+    "svd(full)": (lambda m: rebuild(jnp.linalg.svd(m)), lambda m: m, spd),
     "pinv(ill)": (jnp.linalg.pinv, np.linalg.pinv, ill),
 }
 
@@ -141,6 +149,12 @@ try:
         m = jnp.asarray(ill, jnp.float32)
         got = jax.block_until_ready(JaxBackend().pinv(m))
         print(f"ok rel_err={rel(got, np.linalg.pinv(ill)):.2e}")
+    elif case == "JaxBackend.svd float32":
+        from ManipulaPy.backend.jax_backend import JaxBackend
+
+        m = jnp.asarray(ill, jnp.float32)
+        got = jax.block_until_ready(rebuild(JaxBackend().svd(m)))
+        print(f"ok rel_err={rel(got, ill):.2e}")
     else:
         dtype_name, op = case.split(" ", 1)
         jfn, nfn, m = ops[op]
@@ -159,12 +173,14 @@ _OPS = (
     "cholesky",
     "qr.R",
     "svd.s",
+    "svd(full)",
     "pinv(ill)",
 )
 PROBE_CASES = (
     [f"{dt} {op}" for dt in ("float32", "float64") for op in _OPS]
     + ["int64 dot", "int32 dot"]
     + ["JaxBackend.matmul int64", "JaxBackend.pinv float32"]
+    + ["JaxBackend.svd float32"]
 )
 
 _SHA_RE = re.compile(r"[0-9a-f]{40}")

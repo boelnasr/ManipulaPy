@@ -210,6 +210,24 @@ def test_probe_reports_an_exception_with_an_empty_message(
     assert result.split() == ["float32", "matmul", "FAIL", "RuntimeError:"]
 
 
+_SVD_CASES = ["float32 svd(full)", "float64 svd(full)", "JaxBackend.svd float32"]
+
+
+def test_probe_runs_the_full_svd_cases_on_cpu_jax(monkeypatch, capsys):
+    # The full SVD with U and V is the nearest relative of the float32 pinv
+    # that crashed XLA:TPU, so the probe must cover it in float32.
+    assert set(_SVD_CASES) <= set(driver.PROBE_CASES)
+    if importlib.util.find_spec("jax") is None:
+        pytest.skip("JAX is not installed")
+    monkeypatch.setattr(driver, "PROBE_CASES", _SVD_CASES)
+    driver._probe(_REPO, {"JAX_PLATFORMS": "cpu"})
+    lines = capsys.readouterr().out.splitlines()
+    for case in _SVD_CASES:
+        (result,) = [line[len(case) :].split() for line in lines if case in line]
+        assert result[0] == "ok", (case, result)
+        assert float(result[1].removeprefix("rel_err=")) < 1e-5, (case, result)
+
+
 class _FakeChildren:
     """Stands in for ``driver._stream``: answers each child command by its shape."""
 
