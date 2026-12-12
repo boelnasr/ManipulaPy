@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Run ManipulaPy's TPU contract on a Colab TPU runtime and print the evidence.
+
+Usage:  python scripts/run_tpu_contract_colab.py SHA [--workdir DIR] [--suite NAME]...
+Colab:  colab run --tpu v5e1 --timeout 900 scripts/run_tpu_contract_colab.py SHA
+
+Clones the repository at SHA, installs the ``jax-tpu`` extra, runs every suite
+with ``--maxfail=0`` so one run records the state of all of them, checks each
+JUnit report for skips and for a test count equal to the collected count, then
+probes which linalg ops XLA:TPU supports. The probe is informational and never
+changes the exit code. All child output streams line by line so Colab's idle
+timer keeps resetting.
+
+Only the standard library is imported here: JAX is imported inside the child
+processes, because the unit tests import this file on a NumPy-only CI.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess  # nosec B404  # release-evidence script, list argv, no shell
+import sys
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any
+
+REPO_URL = "https://github.com/boelnasr/ManipulaPy.git"
+
+SUITES: dict[str, list[str]] = {
+    "contract": ["tests/test_tpu_contract.py"],
+    "freeze": ["tests/test_public_api_freeze.py"],
+    "callsites": ["tests/test_jax_call_sites.py"],
+    "gradients": ["tests/test_gradient_contract.py", "-k", "jax"],
+}
+
+# --maxfail=0 comes after the repo's addopts (--maxfail=10), so it wins: a
+# failing test must not hide the results of the tests after it.
+PYTEST_FLAGS = [
+    "-q",
+    "-rfEs",
+    "--tb=short",
+    "-p",
+    "no:cacheprovider",
+    "--maxfail=0",
+    "--timeout=900",
+]
+
+ENV = {
+    "JAX_PLATFORMS": "tpu",
+    "JAX_ENABLE_X64": "1",
+    "NUMBA_DISABLE_CUDA": "1",
+    "MPLBACKEND": "Agg",
+    "PYTHONUNBUFFERED": "1",
+}
+
+# Child process: argv[1] is a probe case. Which linalg ops lower on XLA:TPU per
+# dtype, and their relative error against NumPy float64.
+PROBE_SRC = r"""
+import sys
+import numpy as np
+import jax
+jax.config.update("jax_enable_x64", True)
+import jax.numpy as jnp
+
+case = sys.argv[1]
+rng = np.random.default_rng(0)
+a = rng.standard_normal((7, 7))
+spd = a @ a.T + 7 * np.eye(7)  # well-conditioned, like a mass matrix
+u, _, vt = np.linalg.svd(a)
+ill = u @ np.diag(np.logspace(0, -6, 7)) @ vt  # cond ~1e6, like J near a singularity
+b = rng.standard_normal(7)
+hi = jax.lax.Precision.HIGHEST
+
+
+def rel(got, ref):
+    got = np.asarray(got, np.float64)
+    return float(np.linalg.norm(got - ref) / np.linalg.norm(ref))
+
+
+ops = {
+    "matmul": (lambda m: jnp.matmul(m, m, precision=hi), lambda m: m @ m, spd),
+    "inv(spd)": (jnp.linalg.inv, np.linalg.inv, spd),
+    "solve(spd)": (
+        lambda m: jnp.linalg.solve(m, jnp.asarray(b, m.dtype)),
+        lambda m: np.linalg.solve(m, b),
+        spd,
+    ),
+    "solve(ill)": (
+        lambda m: jnp.linalg.solve(m, jnp.asarray(b, m.dtype)),
+        lambda m: np.linalg.solve(m, b),
+        ill,
+    ),
+    "cholesky": (jnp.linalg.cholesky, np.linalg.cholesky, spd),
+    "qr.R": (
+        lambda m: jnp.abs(jnp.linalg.qr(m)[1]),
+        lambda m: np.abs(np.linalg.qr(m)[1]),
+        spd,
+    ),
+    "svd.s": (
+        lambda m: jnp.linalg.svd(m, compute_uv=False),
+        lambda m: np.linalg.svd(m, compute_uv=False),
+        spd,
+    ),
+    "pinv(ill)": (jnp.linalg.pinv, np.linalg.pinv, ill),
+}
+
+try:
+    if case.startswith(("int64 dot", "int32 dot")):
+        dt = jnp.int64 if case.startswith("int64") else jnp.int32
+        x = jnp.arange(9, dtype=dt).reshape(3, 3)
+        jax.block_until_ready(jnp.dot(x, x))
+        print("ok")
+    elif case == "JaxBackend.matmul int64":
+        from ManipulaPy.backend.jax_backend import JaxBackend
+
+        x = jnp.arange(9, dtype=jnp.int64).reshape(3, 3)
+        jax.block_until_ready(JaxBackend().matmul(x, x))
+        print("ok")
+    elif case == "JaxBackend.pinv float32":
+        from ManipulaPy.backend.jax_backend import JaxBackend
+
+        m = jnp.asarray(ill, jnp.float32)
+        got = jax.block_until_ready(JaxBackend().pinv(m))
+        print(f"ok rel_err={rel(got, np.linalg.pinv(ill)):.2e}")
+    else:
+        dtype_name, op = case.split(" ", 1)
+        jfn, nfn, m = ops[op]
+        got = jax.block_until_ready(jfn(jnp.asarray(m, getattr(jnp, dtype_name))))
+        print(f"ok rel_err={rel(got, nfn(m)):.2e}")
+except Exception as exc:
+    print(f"FAIL {type(exc).__name__}: {str(exc).splitlines()[0][:110]}")
+"""
+
+_OPS = (
+    "matmul",
+    "inv(spd)",
+    "solve(spd)",
+    "solve(ill)",
+    "cholesky",
+    "qr.R",
+    "svd.s",
+    "pinv(ill)",
+)
+PROBE_CASES = (
+    [f"{dt} {op}" for dt in ("float32", "float64") for op in _OPS]
+    + ["int64 dot", "int32 dot"]
+    + ["JaxBackend.matmul int64", "JaxBackend.pinv float32"]
+)
+
+_SHA_RE = re.compile(r"[0-9a-f]{40}")
+
+
+def validate_sha(sha: str) -> str:
+    """Return ``sha`` if it is 40 lowercase hex characters, else raise."""
+    if not _SHA_RE.fullmatch(sha):
+        raise ValueError(f"expected a full 40-character lowercase hex SHA, got {sha!r}")
+    return sha
+
+
+def collected_node_ids(collect_output: str) -> list[str]:
+    """Return the node ids in ``pytest --collect-only -q`` output."""
+    return [line.strip() for line in collect_output.splitlines() if "::" in line]
+
+
+def summarize_tolerances(lines: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """Summarise tolerance-log JSON lines per tier."""
+    tiers: dict[str, dict[str, Any]] = {}
+    for line in lines:
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        tier = tiers.setdefault(
+            row["tier"],
+            {
+                "count": 0,
+                "failed": 0,
+                "max_rel": 0.0,
+                "max_abs": 0.0,
+                "worst_rel_test": None,
+            },
+        )
+        tier["count"] += 1
+        tier["failed"] += 0 if row["passed"] else 1
+        tier["max_abs"] = max(tier["max_abs"], row["max_abs"])
+        if tier["worst_rel_test"] is None or row["max_rel"] > tier["max_rel"]:
+            tier["max_rel"] = row["max_rel"]
+            tier["worst_rel_test"] = row["test"]
+    return tiers
+
+
+def _stream(
+    cmd: Sequence[str], cwd: Path | None = None, env: dict[str, str] | None = None
+) -> tuple[int, str]:
+    """Run ``cmd``, echoing output line by line; return (returncode, output)."""
+    proc = subprocess.Popen(  # nosec B603  # list argv, no shell, fixed commands
+        list(cmd),
+        cwd=cwd,
+        env={**os.environ, **(env or {})},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    chunks: list[str] = []
+    for line in proc.stdout or ():
+        print(line, end="", flush=True)
+        chunks.append(line)
+    return proc.wait(), "".join(chunks)
+
+
+def _git(*args: str, cwd: Path | None = None) -> tuple[int, str]:
+    git = shutil.which("git")
+    if git is None:
+        raise FileNotFoundError("git is required but was not found on PATH")
+    return _stream([git, *args], cwd=cwd)
+
+
+def _collect(clone: Path, args: list[str], env: dict[str, str]) -> list[str]:
+    cmd = [sys.executable, "-m", "pytest", *args, "--collect-only", "-q"]
+    cmd += ["-p", "no:cacheprovider"]
+    _, out = _stream(cmd, cwd=clone, env=env)
+    return collected_node_ids(out)
+
+
+def _rerun_nodes(clone: Path, nodes: list[str], env: dict[str, str]) -> None:
+    """Re-run each node in its own process to isolate a crashing test."""
+    for node in nodes:
+        rc, _ = _stream(
+            [sys.executable, "-m", "pytest", node, *PYTEST_FLAGS], cwd=clone, env=env
+        )
+        if rc == 0:
+            verdict = "passed"
+        elif rc < 0 or rc == 134:
+            verdict = f"crashed({rc})"
+        else:
+            verdict = "failed"
+        print(f"NODE {node} -> {verdict}", flush=True)
+
+
+def _run_suite(name: str, clone: Path, env: dict[str, str]) -> bool:
+    args = SUITES[name]
+    print(f"\n=================== suite: {name}", flush=True)
+    nodes = _collect(clone, args, env)
+    xml = clone / f"tpu-{name}.xml"
+    xml.unlink(missing_ok=True)
+    rc, _ = _stream(
+        [sys.executable, "-m", "pytest", *args, *PYTEST_FLAGS, f"--junitxml={xml}"],
+        cwd=clone,
+        env=env,
+    )
+    ok = rc == 0
+    if rc < 0 or rc == 134 or not xml.exists():
+        print(f"suite {name}: pytest rc={rc}, re-running each node alone", flush=True)
+        _rerun_nodes(clone, nodes, env)
+        return False
+    check_rc, _ = _stream(
+        [
+            sys.executable,
+            str(clone / "scripts" / "assert_junit_no_skips.py"),
+            str(xml),
+            "--expected-tests",
+            str(len(nodes)),
+        ],
+        cwd=clone,
+    )
+    return ok and check_rc == 0
+
+
+def _probe(clone: Path, env: dict[str, str]) -> None:
+    """Informational: one process per case, so a crash only loses that case."""
+    print("\n=================== op probe (informational)", flush=True)
+    for case in PROBE_CASES:
+        rc, out = _stream_quiet(
+            [sys.executable, "-u", "-c", PROBE_SRC, case], cwd=clone, env=env
+        )
+        if rc < 0:
+            result = f"CRASH signal {-rc}"
+        else:
+            lines = out.strip().splitlines()
+            result = lines[-1] if lines else f"FAIL rc={rc}"
+        print(f"{case:26s} {result}", flush=True)
+
+
+def _stream_quiet(
+    cmd: Sequence[str], cwd: Path, env: dict[str, str]
+) -> tuple[int, str]:
+    proc = subprocess.run(  # nosec B603  # list argv, no shell, fixed commands
+        list(cmd),
+        cwd=cwd,
+        env={**os.environ, **env},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    return proc.returncode, proc.stdout
+
+
+def _print_tolerances(log: Path) -> None:
+    lines = log.read_text().splitlines() if log.exists() else []
+    for line in lines:
+        print(f"TOL {line}")
+    print("\nTolerance summary by tier")
+    summary = summarize_tolerances(lines)
+    for tier, s in sorted(summary.items()):
+        print(
+            f"  {tier:14s} count={s['count']} failed={s['failed']} "
+            f"max_rel={s['max_rel']:.3e} max_abs={s['max_abs']:.3e} "
+            f"worst_rel_test={s['worst_rel_test']}"
+        )
+    if not summary:
+        print("  (no tolerance records)")
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("sha", help="full 40-character commit SHA to test")
+    parser.add_argument("--workdir", type=Path, default=Path.home())
+    parser.add_argument("--suite", action="append", choices=sorted(SUITES))
+    try:
+        args = parser.parse_args(argv)
+        sha = validate_sha(args.sha)
+    except SystemExit:
+        return 2
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    clone = args.workdir / "ManipulaPy"
+    shutil.rmtree(clone, ignore_errors=True)
+    args.workdir.mkdir(parents=True, exist_ok=True)
+    log = clone / "tpu-tolerances.jsonl"
+    env = {**ENV, "MANIPULAPY_TOLERANCE_LOG": str(log)}
+
+    if _git("clone", "-q", REPO_URL, str(clone))[0] != 0:
+        print("RESULT: FAIL (clone)")
+        return 1
+    if _git("checkout", "-q", sha, cwd=clone)[0] != 0:
+        print("RESULT: FAIL (checkout)")
+        return 1
+    head = _git("rev-parse", "HEAD", cwd=clone)[1].strip()
+    if head != sha:
+        print(f"RESULT: FAIL (checked out {head}, wanted {sha})")
+        return 1
+    print(f"Tested commit: {sha}", flush=True)
+
+    pip = [sys.executable, "-m", "pip", "install", "-q", "-e", ".[dev,jax-tpu]"]
+    if _stream(pip, cwd=clone)[0] != 0:
+        print("RESULT: FAIL (pip install)")
+        return 1
+    if _stream([sys.executable, "-c", "import jax"], cwd=clone, env=env)[0] != 0:
+        print(f"python {sys.version.split()[0]}")
+        print("RESULT: FAIL (python<3.12)")
+        return 1
+    banner = (
+        "import sys, importlib.metadata as md, jax, jaxlib\n"
+        "print('python', sys.version.split()[0], '| jax', jax.__version__,"
+        " '| jaxlib', jaxlib.__version__)\n"
+        "for p in ('libtpu', 'libtpu-nightly'):\n"
+        "    try:\n"
+        "        print(p, md.version(p))\n"
+        "    except md.PackageNotFoundError:\n"
+        "        pass\n"
+        "print('devices', jax.devices())\n"
+    )
+    _stream([sys.executable, "-c", banner], cwd=clone, env=env)
+
+    failed = [n for n in (args.suite or list(SUITES)) if not _run_suite(n, clone, env)]
+    _probe(clone, env)
+    _print_tolerances(log)
+    if failed:
+        print(f"RESULT: FAIL ({', '.join(failed)})")
+        return 1
+    print("RESULT: PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
