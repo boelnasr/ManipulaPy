@@ -1,18 +1,16 @@
 name: TPU Release Contract
 
-# STATUS: this contract does NOT pass on real hardware, and TPUs are not a
-# supported target. Run manually on a one-chip TPU v5e, 9 of the 18 checks in
-# test_tpu_contract.py failed: XLA:TPU implements neither float64
-# LuDecomposition nor int64 dot (inv/solve/mass_matrix/inverse_dynamics raise
-# UNIMPLEMENTED), and the float64 matmuls that do run are emulated on a
-# bf16-native MXU at float32 accuracy (~3e-8 vs NumPy, against a 1e-10
-# contract). The JAX backend enables jax_enable_x64 unconditionally, so TPU
-# cannot satisfy it without a per-platform precision domain.
+# STATUS: TPU v5e is supported from 1.5.0 under the documented accuracy
+# tiers. This workflow is the GCP route and is blocked on v5e quota; the Colab
+# driver (scripts/run_tpu_contract_colab.py) is the current evidence route, and
+# this workflow runs that same driver on the TPU VM.
 #
-# The workflow is kept as the executable specification for that future work and
-# as the record of what was measured. It is workflow_dispatch only and is NOT
-# wired into publish.yml. There is no `jax-tpu` extra, so it installs jax[tpu]
-# directly.
+# The TPU VM image must provide Python 3.12+, because the `jax-tpu` extra
+# installs nothing below that. Check the Python of the `v2-tpuv5-litepod`
+# runtime once quota is granted.
+#
+# The triggers are workflow_dispatch and workflow_call only, and the workflow
+# is NOT wired into publish.yml.
 
 on:
   workflow_call:
@@ -89,7 +87,7 @@ jobs:
           timeout --signal=TERM --kill-after=30s 24m \
             gcloud compute tpus tpu-vm ssh "$TPU_NAME" \
             --project="$PROJECT_ID" --zone="$TPU_ZONE" \
-            --command="bash -lc 'set -euo pipefail; git clone https://github.com/boelnasr/ManipulaPy.git; cd ManipulaPy; git checkout ${GITHUB_SHA}; echo Tested commit: ${GITHUB_SHA}; python3 -m pip install -e \".[dev]\" \"jax[tpu]>=0.6.0\"; export JAX_PLATFORMS=tpu JAX_ENABLE_X64=1 NUMBA_DISABLE_CUDA=1 MPLBACKEND=Agg; python3 -m pytest tests/test_tpu_contract.py --junitxml=tpu-contract.xml -q; python3 scripts/assert_junit_no_skips.py tpu-contract.xml; python3 -m pytest tests/test_public_api_freeze.py --junitxml=tpu-freeze.xml -q; python3 scripts/assert_junit_no_skips.py tpu-freeze.xml; python3 -m pytest tests/test_jax_call_sites.py --junitxml=tpu-callsites.xml -q; python3 scripts/assert_junit_no_skips.py tpu-callsites.xml; python3 -m pytest tests/test_gradient_contract.py -k jax --junitxml=tpu-gradients.xml -q; python3 scripts/assert_junit_no_skips.py tpu-gradients.xml'"
+            --command="git clone -q https://github.com/boelnasr/ManipulaPy.git /tmp/mp-driver && python3 /tmp/mp-driver/scripts/run_tpu_contract_colab.py ${GITHUB_SHA} --workdir ~"
 
       - name: Collect TPU JUnit evidence
         if: always()
