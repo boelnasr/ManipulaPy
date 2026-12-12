@@ -63,3 +63,37 @@ def test_summarize_tolerances_reports_the_worst_case():
 
 def test_main_rejects_a_bad_sha_without_network():
     assert driver.main(["abc"]) == 2
+
+
+def test_main_refuses_to_delete_a_foreign_checkout(tmp_path, capsys):
+    foreign = tmp_path / "ManipulaPy"
+    foreign.mkdir()
+    (foreign / "mine.txt").write_text("keep")
+    assert driver.main(["a" * 40, "--workdir", str(tmp_path)]) == 2
+    assert (foreign / "mine.txt").read_text() == "keep"
+    assert "not a clone made by this driver" in capsys.readouterr().err
+
+
+def test_prepare_clone_removes_a_previous_driver_clone(tmp_path):
+    clone = tmp_path / "ManipulaPy"
+    clone.mkdir()
+    (clone / driver.CLONE_MARKER).write_text("x")
+    assert driver._prepare_clone(clone) is True
+    assert not clone.exists()
+
+
+def test_probe_reports_timeout_for_a_hanging_case(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(driver, "PROBE_CASES", ["hang", "ok"])
+    monkeypatch.setattr(driver, "PROBE_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(
+        driver,
+        "PROBE_SRC",
+        "import sys, time\n"
+        "if sys.argv[1] == 'hang':\n"
+        "    time.sleep(30)\n"
+        "print('PASS')\n",
+    )
+    driver._probe(tmp_path, {})
+    out = capsys.readouterr().out
+    assert "hang" in out and "TIMEOUT" in out
+    assert "ok" in out and "PASS" in out

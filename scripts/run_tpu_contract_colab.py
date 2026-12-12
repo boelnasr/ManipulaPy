@@ -30,6 +30,8 @@ from pathlib import Path
 from typing import Any
 
 REPO_URL = "https://github.com/boelnasr/ManipulaPy.git"
+CLONE_MARKER = ".tpu-contract-driver-clone"
+PROBE_TIMEOUT_S = 60.0
 
 SUITES: dict[str, list[str]] = {
     "contract": ["tests/test_tpu_contract.py"],
@@ -212,6 +214,20 @@ def _stream(
     return proc.wait(), "".join(chunks)
 
 
+def _prepare_clone(clone: Path) -> bool:
+    """Free the clone path; refuse to delete anything this driver did not make."""
+    if clone.exists() or clone.is_symlink():
+        if not (clone / CLONE_MARKER).is_file():
+            print(
+                f"error: {clone} exists and is not a clone made by this driver; "
+                "move it or pass a different --workdir",
+                file=sys.stderr,
+            )
+            return False
+        shutil.rmtree(clone)
+    return True
+
+
 def _git(*args: str, cwd: Path | None = None) -> tuple[int, str]:
     git = shutil.which("git")
     if git is None:
@@ -274,9 +290,16 @@ def _probe(clone: Path, env: dict[str, str]) -> None:
     """Informational: one process per case, so a crash only loses that case."""
     print("\n=================== op probe (informational)", flush=True)
     for case in PROBE_CASES:
-        rc, out = _stream_quiet(
-            [sys.executable, "-u", "-c", PROBE_SRC, case], cwd=clone, env=env
-        )
+        try:
+            rc, out = _stream_quiet(
+                [sys.executable, "-u", "-c", PROBE_SRC, case],
+                cwd=clone,
+                env=env,
+                timeout=PROBE_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            print(f"{case:26s} TIMEOUT after {PROBE_TIMEOUT_S:.0f}s", flush=True)
+            continue
         if rc < 0:
             result = f"CRASH signal {-rc}"
         else:
@@ -286,8 +309,9 @@ def _probe(clone: Path, env: dict[str, str]) -> None:
 
 
 def _stream_quiet(
-    cmd: Sequence[str], cwd: Path, env: dict[str, str]
+    cmd: Sequence[str], cwd: Path, env: dict[str, str], timeout: float | None = None
 ) -> tuple[int, str]:
+    """Run quietly; raises subprocess.TimeoutExpired (child killed) on timeout."""
     proc = subprocess.run(  # nosec B603  # list argv, no shell, fixed commands
         list(cmd),
         cwd=cwd,
@@ -296,6 +320,7 @@ def _stream_quiet(
         stderr=subprocess.STDOUT,
         text=True,
         check=False,
+        timeout=timeout,
     )
     return proc.returncode, proc.stdout
 
@@ -331,7 +356,8 @@ def main(argv: list[str]) -> int:
         return 2
 
     clone = args.workdir / "ManipulaPy"
-    shutil.rmtree(clone, ignore_errors=True)
+    if not _prepare_clone(clone):
+        return 2
     args.workdir.mkdir(parents=True, exist_ok=True)
     log = clone / "tpu-tolerances.jsonl"
     env = {**ENV, "MANIPULAPY_TOLERANCE_LOG": str(log)}
@@ -339,6 +365,7 @@ def main(argv: list[str]) -> int:
     if _git("clone", "-q", REPO_URL, str(clone))[0] != 0:
         print("RESULT: FAIL (clone)")
         return 1
+    (clone / CLONE_MARKER).write_text("created by run_tpu_contract_colab.py\n")
     if _git("checkout", "-q", sha, cwd=clone)[0] != 0:
         print("RESULT: FAIL (checkout)")
         return 1
