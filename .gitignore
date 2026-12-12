@@ -76,6 +76,7 @@ ipython_config.py
 # Environments
 .env
 .venv
+.venv-win
 env/
 venv/
 venv-test/
