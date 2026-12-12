@@ -2486,9 +2486,27 @@ def test_condition_number_infinite_jacobian_matches_numpy_cond():
     assert np.isinf(cond)
 
 
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_numpy_svdvals_non_finite_result_is_numpy_version_independent(dtype):
+    """NumPy >= 2.5.4 raises for any non-finite SVD input; svdvals keeps the
+    earlier result: NaN singular values (input dtype) for inf without NaN,
+    and LinAlgError for NaN input, on every NumPy version."""
+    J = np.eye(6, 3, dtype=dtype)
+    J[0, 0] = np.inf
+    values = NumpyBackend().svdvals(J)
+    assert values.shape == (3,)
+    assert values.dtype == dtype
+    assert np.isnan(values).all()
+
+    J[1, 1] = np.nan
+    with pytest.raises(np.linalg.LinAlgError):
+        NumpyBackend().svdvals(J)
+
+
 def test_condition_number_nan_jacobian_raises_like_numpy_cond():
-    """np.linalg.cond raises LinAlgError for NaN input (SVD does not
-    converge); the migrated path must preserve that instead of masking it."""
+    """np.linalg.cond raised LinAlgError for NaN input (SVD does not converge)
+    until NumPy 2.5.4, which returns NaN instead; the migrated path keeps the
+    raise on every NumPy version instead of masking it."""
     J = np.eye(6)[:, :3].copy()
     J[0, 0] = np.nan
     sing = Singularity(_FixedJacobianRobot(J))

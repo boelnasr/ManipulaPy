@@ -73,7 +73,21 @@ class NumpyBackend(ArrayBackend):
         return np.linalg.svd(a, full_matrices=full_matrices)
 
     def svdvals(self, a: Any) -> Any:
-        return np.linalg.svd(a, compute_uv=False)
+        try:
+            return np.linalg.svd(a, compute_uv=False)
+        except np.linalg.LinAlgError:
+            # NumPy >= 2.5.4 raises for any non-finite input. Before that, an
+            # input holding inf but no NaN gave NaN singular values, which
+            # callers rely on (Singularity.condition_number reports it as an
+            # infinite condition number, as np.linalg.cond still does). Keep
+            # that result so it does not change with the NumPy version; NaN
+            # input raises on every version.
+            a = np.asarray(a)
+            if np.isnan(a).any() or not np.isinf(a).any():
+                raise
+            # 1x1 probe: exactly the dtype svd would have returned.
+            probe = np.linalg.svd(np.ones((1, 1), dtype=a.dtype), compute_uv=False)
+            return np.full(a.shape[:-2] + (min(a.shape[-2:]),), np.nan, probe.dtype)
 
     def inv(self, a: Any) -> Any:
         return np.linalg.inv(a)
