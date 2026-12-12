@@ -75,6 +75,13 @@ python -m sphinx -b html docs/source docs/build/html
 - **draft-pdf.yml**: builds the JOSS `paper.pdf` on `v*` tags and attaches it to the release.
 - **codeql.yml** (*CodeQL Advanced*) and **scorecard.yml** (*Scorecard supply-chain security*): security analysis on push/PR plus weekly schedules.
 
+Workflow `pip install`s are hash-locked (`pip install --require-hashes -r
+.github/requirements/<name>.txt`, then the project with `--no-deps
+--no-build-isolation -e .`). After changing dependencies in `pyproject.toml` or a
+pin in `.github/requirements/*.in`, regenerate the locks with
+`bash .github/requirements/gen.sh` (needs `uv`) and commit the `*.txt` files.
+Dependabot also opens update PRs for them.
+
 ### Code Review & Branch Protection
 
 - All changes to `main` land through a pull request. Direct pushes are disabled by

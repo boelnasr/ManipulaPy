@@ -8,6 +8,20 @@ updates:
     commit-message:
       prefix: "ci"
 
+  # Hash-locked CI requirements (regenerated with .github/requirements/gen.sh).
+  # Dependabot rewrites the pinned versions and hashes in the *.txt locks; the
+  # *.in sources hold only the deliberate pins, which stay manual.
+  - package-ecosystem: "pip"
+    directory: "/.github/requirements"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ci"
+    ignore:
+      # torch-cpu.txt pins the +cpu wheel from the PyTorch index; a plain PyPI
+      # bump would not match its hashes. torch moves only via gen.sh.
+      - dependency-name: "torch"
+
   # Keep Python dependencies up to date
   - package-ecosystem: "pip"
     directory: "/"

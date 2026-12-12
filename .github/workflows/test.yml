@@ -24,13 +24,13 @@ jobs:
         include:
           - name: numpy-cpu
             backend: numpy
-            extra: ""
+            lock: test-numpy
           - name: torch-cpu
             backend: torch
-            extra: ",pytorch"
+            lock: test-torch
           - name: jax-cpu
             backend: jax
-            extra: ",jax-cpu"
+            lock: test-jax
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,7 +41,12 @@ jobs:
           python-version: "3.12"
 
       - name: Install backend and test dependencies
-        run: python -m pip install -e ".[dev${{ matrix.extra }}]"
+        # Hash-locked (see .github/requirements/gen.sh); the lock carries
+        # setuptools/wheel, so the project installs with --no-deps and no
+        # build isolation.
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/${{ matrix.lock }}.txt
+          python -m pip install --no-deps --no-build-isolation -e .
 
       - name: Assert hosted CPU device
         env:
@@ -120,10 +125,11 @@ jobs:
             # extra alone leaves the build failing with PandocMissing.
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends pandoc
-            python -m pip install -e ".[dev,docs]"
+            python -m pip install --require-hashes -r .github/requirements/regression-py310.txt
           else
-            python -m pip install -e ".[dev]"
+            python -m pip install --require-hashes -r .github/requirements/regression-py39.txt
           fi
+          python -m pip install --no-deps --no-build-isolation -e .
       - name: Run the complete non-TPU regression suite
         run: |
           python -m pytest tests --ignore=tests/test_tpu_contract.py \
@@ -148,7 +154,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install CuPy backend
-        run: python -m pip install -e ".[dev,cuda]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/gpu-cupy.txt
+          python -m pip install --no-deps --no-build-isolation -e .
       - name: Assert a live CUDA device
         run: |
           python - <<'PY'
@@ -193,7 +201,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Torch backend
-        run: python -m pip install -e ".[dev,pytorch]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/test-torch.txt
+          python -m pip install --no-deps --no-build-isolation -e .
       - name: Assert Torch core math on a live CUDA device
         run: |
           python - <<'PY'
@@ -250,7 +260,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install JAX CUDA backend
-        run: python -m pip install -e ".[dev,jax-cuda]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/gpu-jax.txt
+          python -m pip install --no-deps --no-build-isolation -e .
       - name: Assert JAX core math on a live CUDA device
         run: |
           python - <<'PY'
@@ -295,7 +307,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install both backends
-        run: python -m pip install -e ".[dev,pytorch,jax-cpu]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/test-parity.txt
+          python -m pip install --no-deps --no-build-isolation -e .
 
       - name: Assert both backends are importable
         env:
@@ -337,7 +351,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install the optional runtime dependencies
-        run: python -m pip install -e ".[dev,vision,ml,simulation,urdf]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/gpu-optional.txt
+          python -m pip install --no-deps --no-build-isolation -e .
       - name: Assert the real libraries are importable, not stand-ins
         run: |
           python - <<'PY'
@@ -397,7 +413,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install test dependencies
-        run: python -m pip install -e ".[dev]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/test-numpy.txt
+          python -m pip install --no-deps --no-build-isolation -e .
 
       - name: Run the non-TPU regression suite with coverage
         run: |
@@ -430,8 +448,10 @@ jobs:
           python-version: "3.9"
       - name: Install build tools
         run: |
-          python -m pip install --upgrade pip==26.0.1 build==1.4.4 wheel==0.47.0
-          pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --require-hashes -r .github/requirements/build-check.txt
+          python -m pip install --require-hashes --no-deps \
+            --index-url https://download.pytorch.org/whl/cpu \
+            -r .github/requirements/torch-cpu.txt
       - name: Build and inspect package
         run: |
           python -m build
