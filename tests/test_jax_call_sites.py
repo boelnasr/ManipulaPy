@@ -764,9 +764,37 @@ def test_tpu_int64_matmul_under_jit(monkeypatch):
     jax, backend = _tpu_matmul_setup(monkeypatch)
     a = np.arange(12, dtype=np.int64).reshape(3, 4) - 5
     b = np.arange(8, dtype=np.int64).reshape(4, 2) * 3
-    np.testing.assert_array_equal(
-        np.asarray(jax.jit(backend.matmul)(a, b)), np.asarray(backend.matmul(a, b))
-    )
+    jitted = np.asarray(jax.jit(backend.matmul)(a, b))
+    np.testing.assert_array_equal(jitted, np.asarray(backend.matmul(a, b)))
+    np.testing.assert_array_equal(jitted, np.matmul(a, b))
+
+
+@requires_jax
+@pytest.mark.parametrize("jit", [False, True])
+@pytest.mark.parametrize(
+    "sa, sb",
+    [
+        ((2, 1), (3, 2)),
+        ((3, 2), (1, 2)),
+        ((1,), (3,)),
+        ((0,), (1,)),
+        ((2, 0), (1, 3)),
+        ((2, 3), (4, 5)),
+        ((3,), (2, 3)),
+        ((2, 3, 4), (3, 4, 5)),
+    ],
+)
+def test_tpu_int64_matmul_rejects_mismatched_contraction(monkeypatch, sa, sb, jit):
+    # A size-1 contraction axis must not broadcast; the exception type must be
+    # whatever jnp.matmul raises on CPU for the same shapes.
+    jax, backend = _tpu_matmul_setup(monkeypatch)
+    a, b = np.ones(sa, dtype=np.int64), np.ones(sb, dtype=np.int64)
+    with pytest.raises((TypeError, ValueError)) as cpu:
+        jnp_matmul = jax.numpy.matmul
+        jnp_matmul(a.astype(np.float64), b.astype(np.float64))
+    fn = jax.jit(backend.matmul) if jit else backend.matmul
+    with pytest.raises(cpu.type):
+        fn(a, b)
 
 
 @requires_jax

@@ -109,7 +109,29 @@ def _matmul_without_s64_dot(a: Any, b: Any) -> Any:
     product is built from an elementwise multiply and a sum. Wrapping integer
     arithmetic is associative modulo 2**64, so the result is bit-identical to
     NumPy's, overflow included.
+
+    Memory: the product materialises an ``(..., m, k, n)`` intermediate (``k``
+    times the size of the output) before the sum, unlike a fused ``dot``.
     """
+    if a.ndim == 0 or b.ndim == 0:
+        raise ValueError("matmul does not support scalar operands")
+    # Check the contraction axis up front: the elementwise multiply below would
+    # otherwise broadcast a size-1 axis and silently accept malformed shapes.
+    # TypeError matches what jnp.matmul raises for the same mismatch.
+    k_a, k_b = a.shape[-1], b.shape[0 if b.ndim == 1 else -2]
+    if k_a != k_b:
+        raise TypeError(
+            "matmul requires contracting dimensions to have the same shape, "
+            f"got {k_a} and {k_b}"
+        )
+    try:
+        np.broadcast_shapes(a.shape[:-2], b.shape[:-2])
+    except ValueError:
+        # jnp.matmul reports unbroadcastable batch dimensions as ValueError;
+        # the multiply below would raise TypeError instead.
+        raise ValueError(
+            f"Incompatible shapes for matmul arguments: {a.shape} and {b.shape}"
+        ) from None
     a2 = a[None, :] if a.ndim == 1 else a  # NumPy's 1-D promotion
     b2 = b[:, None] if b.ndim == 1 else b
     out = jnp.sum(a2[..., :, :, None] * b2[..., None, :, :], axis=-2)
@@ -196,7 +218,7 @@ class JaxBackend(ArrayBackend):
     def _reject_tpu_complex(obj: Any, dtype: Optional[Any] = None) -> None:
         """Reject complex values before JAX transfers them to a TPU.
 
-        Complex device transfer is not part of the the TPU contract and has
+        Complex device transfer is not part of the TPU contract and has
         hung on TPU runtimes instead of returning a useful unsupported-dtype
         error.  CPU and GPU behavior is deliberately unchanged; only a live
         TPU backend applies this fail-fast boundary.
