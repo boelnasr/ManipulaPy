@@ -16,6 +16,8 @@ from ManipulaPy import utils
 from ManipulaPy.backend import get_backend, use_backend
 from ManipulaPy.dynamics import ManipulatorDynamics
 
+from tests._tpu_tolerance import assert_close, log_tier
+
 
 def _to_host(value):
     """Host NumPy view of a backend-native array.
@@ -120,6 +122,25 @@ def _central_jacobian(function, q, step=1e-6):
         delta[index] = step
         columns.append((function(q + delta).reshape(-1) - function(q - delta).reshape(-1)) / (2 * step))
     return np.stack(columns, axis=1)
+
+
+def _central_derivative(function, x, step):
+    """Central-difference derivative of a host function of one scalar."""
+    return (np.asarray(function(x + step)) - np.asarray(function(x - step))) / (
+        2 * step
+    )
+
+
+def _numpy_rotvec(axis, angle):
+    """Host rotation vector ``vee(log(exp(axis * angle)))`` under the NumPy backend.
+
+    Finite-difference references are computed here, never on the backend under
+    test, so a TPU run compares autodiff against a float64 host value.
+    """
+    with use_backend("numpy"):
+        return utils.skew_symmetric_to_vector(
+            utils.MatrixLog3(utils.MatrixExp3(utils.VecToso3(axis * angle)))
+        )
 
 
 def _expected_log(axis, angle):
@@ -311,8 +332,20 @@ def test_jax_fk_full_jacobian_matches_finite_difference(configuration):
 
     compiled_jacobian = jax.jit(jax.jacrev(lambda value: fk(value).reshape(-1)))
     actual = np.asarray(compiled_jacobian(q))
-    np.testing.assert_allclose(np.asarray(jax.jit(fk)(q)), _numpy_fk(configuration), rtol=1e-12, atol=1e-12)
-    np.testing.assert_allclose(actual, _central_jacobian(_numpy_fk, configuration), rtol=1e-5, atol=1e-7)
+    assert_close(
+        np.asarray(jax.jit(fk)(q)),
+        _numpy_fk(configuration),
+        tier="standard",
+        rtol=1e-12,
+        atol=1e-12,
+    )
+    assert_close(
+        actual,
+        _central_jacobian(_numpy_fk, configuration),
+        tier="log_grad",
+        rtol=1e-5,
+        atol=1e-7,
+    )
 
 
 @pytest.mark.parametrize("axis, angle", LOG_CASES)
@@ -325,9 +358,16 @@ def test_jax_log_singular_endpoints_have_forward_parity(axis, angle):
     out_axis, out_angle = rotation_log(rotation(jnp.asarray(axis), jnp.asarray(angle)))
     expected_axis, expected_angle, expected_matrix = _expected_log(axis, angle)
 
-    np.testing.assert_allclose(np.asarray(out_axis), expected_axis, rtol=0, atol=1e-7)
-    np.testing.assert_allclose(np.asarray(out_angle), expected_angle, rtol=0, atol=1e-7)
-    np.testing.assert_allclose(np.asarray(skew(out_axis * out_angle)), expected_matrix, rtol=0, atol=1e-7)
+    tier = log_tier(angle)
+    assert_close(np.asarray(out_axis), expected_axis, tier=tier, rtol=0, atol=1e-7)
+    assert_close(np.asarray(out_angle), expected_angle, tier=tier, rtol=0, atol=1e-7)
+    assert_close(
+        np.asarray(skew(out_axis * out_angle)),
+        expected_matrix,
+        tier=tier,
+        rtol=0,
+        atol=1e-7,
+    )
 
 
 @pytest.mark.parametrize("axis, angle", SMOOTH_LOG_CASES)
@@ -344,9 +384,10 @@ def test_jax_log_gradient_matches_finite_difference_in_smooth_interior(axis, ang
         return out_axis * out_angle
 
     actual = np.asarray(jax.jacrev(rotvec)(jnp.asarray(angle)))
-    step = 1e-6
-    expected = np.asarray((rotvec(angle + step) - rotvec(angle - step)) / (2 * step))
-    np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-7)
+    expected = _central_derivative(
+        lambda value: _numpy_rotvec(np.asarray(axis, dtype=float), value), angle, 1e-6
+    )
+    assert_close(actual, expected, tier=log_tier(angle), rtol=1e-5, atol=1e-7)
 
 
 # --------------------------------------------------------------------------- #
@@ -785,7 +826,7 @@ def test_se3_log_translation_matches_scipy_with_fixed_translation(
     with use_backend(backend_name):
         observed = _to_host(getattr(utils, api)(transform))
 
-    np.testing.assert_allclose(observed, expected, rtol=1e-9, atol=1e-12)
+    assert_close(observed, expected, tier=log_tier(theta_val), rtol=1e-9, atol=1e-12)
 
 
 @pytest.mark.parametrize("backend_name", ["numpy", "torch", "jax"])
@@ -836,8 +877,12 @@ def test_se3_log_is_exact_near_pi_with_fixed_translation(backend_name, api, gap)
     )
 
     # Independent oracle: exponentiating the log must reproduce the transform.
-    np.testing.assert_allclose(
-        scipy_linalg.expm(observed_matrix), transform, rtol=1e-10, atol=1e-12
+    assert_close(
+        scipy_linalg.expm(observed_matrix),
+        transform,
+        tier=log_tier(theta_val),
+        rtol=1e-10,
+        atol=1e-12,
     )
     # ...and the result must be the PRINCIPAL branch, which pins the scale.
     rotation_norm = np.linalg.norm([observed_matrix[2, 1], observed_matrix[0, 2],
@@ -872,8 +917,27 @@ def test_matrix_log6_round_trip_is_exact_at_small_angles(backend_name, theta_val
             utils.logm(utils.MatrixExp6(utils.VecTose3(screw * theta_val)))
         )
 
-    np.testing.assert_allclose(observed, screw * theta_val, atol=1e-12)
-    np.testing.assert_allclose(via_logm, screw * theta_val, atol=1e-12)
+    tier = log_tier(theta_val)
+    assert_close(observed, screw * theta_val, tier=tier, rtol=1e-7, atol=1e-12)
+    assert_close(via_logm, screw * theta_val, tier=tier, rtol=1e-7, atol=1e-12)
+
+
+def _numpy_log6_vec(theta):
+    """Host log6 vector of a z rotation by ``theta`` with translation ``_FIXED_P``."""
+    with use_backend("numpy"):
+        rot = utils.MatrixExp3(utils.VecToso3(_LOG6_AXIS * theta))
+        transform = np.eye(4)
+        transform[:3, :3] = rot
+        transform[:3, 3] = _FIXED_P
+        return np.asarray(utils.se3ToVec(utils.MatrixLog6(transform)))
+
+
+def _numpy_exp3_flat(theta):
+    """Host flattened ``MatrixExp3`` of a z rotation by ``theta``."""
+    with use_backend("numpy"):
+        return np.asarray(
+            utils.MatrixExp3(utils.VecToso3(np.array([0.0, 0.0, 1.0]) * theta))
+        ).reshape(-1)
 
 
 def _requires_jax():
@@ -910,59 +974,78 @@ class TestJaxProductionGradientContract:
                 jax.jacrev(lambda v: dyn.forward_kinematics(v).reshape(-1))(q)
             )
 
-            def fk_flat(x):
-                return np.asarray(dyn.forward_kinematics(jnp.asarray(x))).reshape(-1)
-
-            expected = _central_jacobian(fk_flat, configuration)
+        with use_backend("numpy"):
+            expected = _central_jacobian(
+                lambda x: np.asarray(dyn.forward_kinematics(x)).reshape(-1),
+                configuration,
+            )
 
         assert np.all(np.isfinite(actual))
-        np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-7)
+        assert_close(actual, expected, tier="log_grad", rtol=1e-5, atol=1e-7)
 
     @pytest.mark.parametrize("configuration", FK_CONFIGS)
     def test_inverse_dynamics_jacobian_zero_velocity(self, configuration):
         jax, jnp = _requires_jax()
 
         dyn = _planar_2r_dynamics()
+        dq = np.zeros(2)
+        ddq = np.array([0.05, 0.1])
+        g = np.array([0.0, -9.81, 0.0])
+        Ftip = np.array([0.0, 0.0, 0.3, 1.0, -0.5, 0.0])
         with use_backend("jax"):
             q = jnp.asarray(configuration, dtype=jnp.float64)
-            dq = jnp.zeros(2, dtype=jnp.float64)
-            ddq = jnp.asarray([0.05, 0.1], dtype=jnp.float64)
-            g = jnp.asarray([0.0, -9.81, 0.0], dtype=jnp.float64)
-            Ftip = jnp.asarray([0.0, 0.0, 0.3, 1.0, -0.5, 0.0], dtype=jnp.float64)
 
             def idf(v):
-                return dyn.inverse_dynamics(v, dq, ddq, g, Ftip)
+                return dyn.inverse_dynamics(
+                    v,
+                    jnp.asarray(dq),
+                    jnp.asarray(ddq),
+                    jnp.asarray(g),
+                    jnp.asarray(Ftip),
+                )
 
             actual = np.asarray(jax.jacrev(idf)(q))
+
+        with use_backend("numpy"):
             expected = _central_jacobian(
-                lambda x: np.asarray(idf(jnp.asarray(x))), configuration
+                lambda x: np.asarray(dyn.inverse_dynamics(x, dq, ddq, g, Ftip)),
+                configuration,
             )
 
         assert np.all(np.isfinite(actual))
-        np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-7)
+        assert_close(actual, expected, tier="log_grad", rtol=1e-5, atol=1e-7)
 
     def test_inverse_dynamics_jacobian_nonzero_velocity(self):
         jax, jnp = _requires_jax()
 
         configuration = np.array([0.31, -1.17])
         dyn = _planar_2r_dynamics()
+        dq = np.array([0.1, 0.2])
+        ddq = np.array([0.05, 0.1])
+        g = np.array([0.0, -9.81, 0.0])
+        Ftip = np.array([0.0, 0.0, 0.3, 1.0, -0.5, 0.0])
         with use_backend("jax"):
             q = jnp.asarray(configuration, dtype=jnp.float64)
-            dq = jnp.asarray([0.1, 0.2], dtype=jnp.float64)
-            ddq = jnp.asarray([0.05, 0.1], dtype=jnp.float64)
-            g = jnp.asarray([0.0, -9.81, 0.0], dtype=jnp.float64)
-            Ftip = jnp.asarray([0.0, 0.0, 0.3, 1.0, -0.5, 0.0], dtype=jnp.float64)
 
             def idf(v):
-                return dyn.inverse_dynamics(v, dq, ddq, g, Ftip)
+                return dyn.inverse_dynamics(
+                    v,
+                    jnp.asarray(dq),
+                    jnp.asarray(ddq),
+                    jnp.asarray(g),
+                    jnp.asarray(Ftip),
+                )
 
             actual = np.asarray(jax.jacrev(idf)(q))
+
+        with use_backend("numpy"):
             expected = _central_jacobian(
-                lambda x: np.asarray(idf(jnp.asarray(x))), configuration
+                lambda x: np.asarray(dyn.inverse_dynamics(x, dq, ddq, g, Ftip)),
+                configuration,
             )
 
         assert np.all(np.isfinite(actual))
-        np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-7)
+        assert_close(actual, expected, tier="log_grad", rtol=1e-5, atol=1e-7)
 
     def test_mass_matrix_cache_is_bypassed_under_jax(self):
         """A traced mass matrix must not be served from the value-keyed cache.
@@ -998,7 +1081,7 @@ class TestJaxProductionGradientContract:
 
             grad = float(jax.grad(entry)(jnp.asarray(0.0, dtype=jnp.float64)))
 
-        np.testing.assert_allclose(grad, 1.0, rtol=1e-10, atol=1e-12)
+        assert_close(grad, 1.0, tier=log_tier(0.0), rtol=1e-10, atol=1e-12)
 
     @pytest.mark.parametrize("theta_val", [0.0, 1e-8, 1e-6, 1e-4, 1e-3, 1e-2])
     def test_matrix_log3_gradient_is_correct_near_the_identity(self, theta_val):
@@ -1025,7 +1108,7 @@ class TestJaxProductionGradientContract:
             actual = np.asarray(jax.jacrev(rotvec)(jnp.asarray(theta_val)))
 
         assert np.all(np.isfinite(actual)), f"non-finite gradient: {actual}"
-        np.testing.assert_allclose(actual, axis_np, rtol=1e-9, atol=1e-9)
+        assert_close(actual, axis_np, tier=log_tier(theta_val), rtol=1e-9, atol=1e-9)
 
     @pytest.mark.parametrize("theta_val", [0.0, 5e-7, 1e-6, 1e-3, 0.5])
     def test_matrix_log6_gradient_recovers_the_screw(self, theta_val):
@@ -1055,9 +1138,10 @@ class TestJaxProductionGradientContract:
             value = np.asarray(log6_vec(jnp.asarray(theta_val)))
             grad = np.asarray(jax.jacrev(log6_vec)(jnp.asarray(theta_val)))
 
-        np.testing.assert_allclose(value, screw * theta_val, atol=1e-12)
+        tier = log_tier(theta_val)
+        assert_close(value, screw * theta_val, tier=tier, rtol=1e-7, atol=1e-12)
         assert np.all(np.isfinite(grad))
-        np.testing.assert_allclose(grad, screw, rtol=1e-6, atol=1e-7)
+        assert_close(grad, screw, tier=tier, rtol=1e-6, atol=1e-7)
 
     @pytest.mark.parametrize(
         "theta_val", [0.0, 5e-7, 9.99e-7, 1e-6, 1.01e-6, 1e-3, 0.01, 0.0999, 0.1]
@@ -1094,14 +1178,11 @@ class TestJaxProductionGradientContract:
                 return utils.se3ToVec(utils.MatrixLog6(transform))
 
             actual = np.asarray(jax.jacrev(log6_vec)(jnp.asarray(theta_val)))
-            step = 1e-4
-            expected = (
-                np.asarray(log6_vec(jnp.asarray(theta_val + step)))
-                - np.asarray(log6_vec(jnp.asarray(theta_val - step)))
-            ) / (2 * step)
+
+        expected = _central_derivative(_numpy_log6_vec, theta_val, 1e-4)
 
         assert np.all(np.isfinite(actual))
-        np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-7)
+        assert_close(actual, expected, tier=log_tier(theta_val), rtol=1e-5, atol=1e-7)
 
     @pytest.mark.parametrize("theta_val", [0.1001, 0.5, 1.5, 3.0])
     def test_matrix_log6_translational_gradient_in_the_exact_branch(self, theta_val):
@@ -1134,14 +1215,11 @@ class TestJaxProductionGradientContract:
                 return utils.se3ToVec(utils.MatrixLog6(transform))
 
             actual = np.asarray(jax.jacrev(log6_vec)(jnp.asarray(theta_val)))
-            step = 1e-5
-            expected = (
-                np.asarray(log6_vec(jnp.asarray(theta_val + step)))
-                - np.asarray(log6_vec(jnp.asarray(theta_val - step)))
-            ) / (2 * step)
+
+        expected = _central_derivative(_numpy_log6_vec, theta_val, 1e-5)
 
         assert np.all(np.isfinite(actual))
-        np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-6)
+        assert_close(actual, expected, tier=log_tier(theta_val), rtol=1e-5, atol=1e-6)
 
     @pytest.mark.parametrize(
         "gap, step", [(1e-2, 1e-4), (1e-4, 1e-6)]
@@ -1174,15 +1252,13 @@ class TestJaxProductionGradientContract:
 
             theta_val = np.pi - gap
             actual = np.asarray(jax.jacrev(log6_vec)(jnp.asarray(theta_val)))
-            expected = (
-                np.asarray(log6_vec(jnp.asarray(theta_val + step)))
-                - np.asarray(log6_vec(jnp.asarray(theta_val - step)))
-            ) / (2 * step)
+
+        expected = _central_derivative(_numpy_log6_vec, theta_val, step)
 
         assert np.all(np.isfinite(actual))
         # A zero-gradient implementation must not survive this.
         assert np.abs(actual).max() > 1e-3, "gradient collapsed to zero near pi"
-        np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=1e-5)
+        assert_close(actual, expected, tier=log_tier(theta_val), rtol=1e-4, atol=1e-5)
 
     @pytest.mark.parametrize("gap", [1e-8, 0.0])
     def test_matrix_log6_gradient_is_finite_at_the_half_turn(self, gap):
@@ -1286,7 +1362,9 @@ class TestJaxProductionGradientContract:
             )
 
         assert np.all(np.isfinite(torch_grad))
-        np.testing.assert_allclose(torch_grad, jax_grad, rtol=1e-9, atol=1e-11)
+        assert_close(
+            torch_grad, jax_grad, tier=log_tier(theta_val), rtol=1e-9, atol=1e-11
+        )
 
     def test_matrix_log6_translational_gradient_at_zero_is_exact(self):
         """At theta = 0 the translational derivative is exactly ``-0.5 w_hat p``.
@@ -1317,9 +1395,14 @@ class TestJaxProductionGradientContract:
 
         # d/dtheta (theta G^-1 p) at 0 = -0.5 * (w_hat p); w_hat is z-skew here.
         w_hat = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
-        np.testing.assert_allclose(actual[:3], _LOG6_AXIS, rtol=1e-9, atol=1e-12)
-        np.testing.assert_allclose(
-            actual[3:], -0.5 * (w_hat @ _FIXED_P), rtol=1e-9, atol=1e-12
+        tier = log_tier(0.0)
+        assert_close(actual[:3], _LOG6_AXIS, tier=tier, rtol=1e-9, atol=1e-12)
+        assert_close(
+            actual[3:],
+            -0.5 * (w_hat @ _FIXED_P),
+            tier=tier,
+            rtol=1e-9,
+            atol=1e-12,
         )
 
     def test_extrapolate_from_current_gradient_keeps_the_angular_part(self):
@@ -1352,7 +1435,7 @@ class TestJaxProductionGradientContract:
             grad = np.asarray(jax.jacrev(guess)(jnp.asarray(0.0)))
 
         assert np.all(np.isfinite(grad))
-        np.testing.assert_allclose(grad, alpha * screw, rtol=1e-6, atol=1e-7)
+        assert_close(grad, alpha * screw, tier=log_tier(0.0), rtol=1e-6, atol=1e-7)
 
     def test_condition_number_gradient_matches_finite_difference(self):
         """``condition_number`` stays differentiable under a traced backend.
@@ -1394,12 +1477,14 @@ class TestJaxProductionGradientContract:
                 )
             )
 
-        expected = _central_jacobian(
-            lambda x: np.atleast_1d(float(analysis.condition_number(x))), configuration
-        ).reshape(-1)
+        with use_backend("numpy"):
+            expected = _central_jacobian(
+                lambda x: np.atleast_1d(float(analysis.condition_number(x))),
+                configuration,
+            ).reshape(-1)
 
         assert np.all(np.isfinite(actual))
-        np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-7)
+        assert_close(actual, expected, tier="log_grad", rtol=1e-5, atol=1e-7)
 
     @pytest.mark.parametrize("axis", TestProductionGradientContract._PI_AXES)
     def test_matrix_log3_gradient_is_finite_at_exactly_pi(self, axis):
@@ -1473,7 +1558,7 @@ class TestJaxProductionGradientContract:
 
         # d/dtheta log(exp(n * theta)) = n for theta in (0, pi).
         assert np.all(np.isfinite(actual))
-        np.testing.assert_allclose(actual, axis_np, rtol=1e-5, atol=1e-6)
+        assert_close(actual, axis_np, tier=log_tier(theta_val), rtol=1e-5, atol=1e-6)
 
     @pytest.mark.parametrize("theta_val", TestProductionGradientContract._EXP_THETAS)
     def test_matrix_exp3_gradient_sweep_matches_finite_difference(self, theta_val):
@@ -1488,14 +1573,10 @@ class TestJaxProductionGradientContract:
 
             actual = np.asarray(jax.jacrev(rotation)(jnp.asarray(theta_val)))
 
-            step = 1e-6
-            expected = (
-                np.asarray(rotation(jnp.asarray(theta_val + step)))
-                - np.asarray(rotation(jnp.asarray(theta_val - step)))
-            ) / (2 * step)
+        expected = _central_derivative(_numpy_exp3_flat, theta_val, 1e-6)
 
         assert np.all(np.isfinite(actual))
-        np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-7)
+        assert_close(actual, expected, tier=log_tier(theta_val), rtol=1e-5, atol=1e-7)
 
     @pytest.mark.parametrize("configuration", FK_CONFIGS)
     def test_forward_kinematics_jacobian_survives_jit(self, configuration):
@@ -1514,4 +1595,4 @@ class TestJaxProductionGradientContract:
             eager = np.asarray(jac(q))
             compiled = np.asarray(jax.jit(jac)(q))
 
-        np.testing.assert_allclose(compiled, eager, rtol=1e-12, atol=1e-14)
+        assert_close(compiled, eager, tier="log_grad", rtol=1e-12, atol=1e-14)
