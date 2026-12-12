@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).parent.parent / "scripts" / "assert_junit_no_skips.py"
 
 
@@ -56,6 +58,13 @@ def test_plain_usage_still_works(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_negative_count_is_a_usage_error(tmp_path: Path) -> None:
-    result = _run(_write_junit(tmp_path, 2), "--expected-tests=-1")
+@pytest.mark.parametrize(
+    "flag_args",
+    [("--expected-tests=-1",), ("--expected-tests", "-1")],
+    ids=["joined", "separate"],
+)
+def test_negative_count_is_a_usage_error(
+    tmp_path: Path, flag_args: tuple[str, ...]
+) -> None:
+    result = _run(_write_junit(tmp_path, 2), *flag_args)
     assert result.returncode == 2
