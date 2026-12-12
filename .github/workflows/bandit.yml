@@ -1,0 +1,49 @@
+name: Bandit
+
+# Runs Bandit directly and uploads SARIF to GitHub code scanning. (Codacy runs
+# its own Bandit pass, but its SARIF is not what shows up as the repo's
+# code-scanning alerts.) tests/ is left out: asserts there are B101 noise.
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: "41 4 * * 3"  # weekly, Wednesday 04:41 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  bandit:
+    name: Bandit SAST
+    # Fork PRs get a read-only token, so the SARIF upload would fail there.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      security-events: write  # upload SARIF results
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Bandit
+        run: python -m pip install --require-hashes -r .github/requirements/bandit.txt
+
+      # --exit-zero: findings are triaged in the Security tab, not by failing
+      # the job. A crash of Bandit itself still fails the step.
+      - name: Run Bandit
+        run: bandit -r ManipulaPy scripts fuzz -f sarif -o bandit.sarif --exit-zero
+
+      - name: Upload to code-scanning
+        uses: github/codeql-action/upload-sarif@cdf488f595d80d6e07e03d4674febd5ab45fa938 # v4.37.9
+        with:
+          sarif_file: bandit.sarif
+          category: bandit
