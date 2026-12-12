@@ -367,10 +367,12 @@ def main(argv: list[str]) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    clone = args.workdir / "ManipulaPy"
+    # Children run inside the clone, so every path handed to them is absolute.
+    workdir = args.workdir.resolve()
+    clone = workdir / "ManipulaPy"
     if not _prepare_clone(clone):
         return 2
-    args.workdir.mkdir(parents=True, exist_ok=True)
+    workdir.mkdir(parents=True, exist_ok=True)
     log = clone / "tpu-tolerances.jsonl"
     env = {**ENV, "MANIPULAPY_TOLERANCE_LOG": str(log)}
 

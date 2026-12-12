@@ -196,3 +196,34 @@ def test_run_suite_fails_on_an_unsuccessful_collection(
         capsys.readouterr().out
     )
     assert fake.suite_runs() == []
+
+
+_SHA = "a" * 40
+
+
+@pytest.fixture
+def fake_main(monkeypatch):
+    """Fake every child of ``main``: git, pip, the suites and the probe."""
+    fake = _FakeChildren()
+
+    def fake_git(*args, cwd=None):
+        if args[0] == "clone":
+            # git resolves the target against the parent's cwd (cwd=None).
+            script = Path(args[-1]) / "scripts" / "assert_junit_no_skips.py"
+            script.parent.mkdir(parents=True)
+            script.write_text("")
+        return 0, (_SHA + "\n" if args[0] == "rev-parse" else "")
+
+    monkeypatch.setattr(driver, "_git", fake_git)
+    monkeypatch.setattr(driver, "_stream", fake)
+    monkeypatch.setattr(driver, "_probe", lambda clone, env: None)
+    return fake
+
+
+def test_main_passes_with_a_relative_workdir(fake_main, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert driver.main([_SHA, "--workdir", "runs", "--suite", "contract"]) == 0
+    clone = (tmp_path / "runs" / "ManipulaPy").resolve()
+    assert (clone / "tpu-contract.xml").is_file()
+    logs = {env["MANIPULAPY_TOLERANCE_LOG"] for _, _, env in fake_main.calls if env}
+    assert logs == {str(clone / "tpu-tolerances.jsonl")}
