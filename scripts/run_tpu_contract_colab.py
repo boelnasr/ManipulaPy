@@ -368,8 +368,8 @@ def main(argv: list[str]) -> int:
     try:
         args = parser.parse_args(argv)
         sha = validate_sha(args.sha)
-    except SystemExit:
-        return 2
+    except SystemExit as exc:
+        return 0 if exc.code == 0 else 2  # --help exits 0, a usage error 2
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -417,7 +417,8 @@ def main(argv: list[str]) -> int:
     )
     _stream([sys.executable, "-c", banner], cwd=clone, env=env)
 
-    failed = [n for n in (args.suite or list(SUITES)) if not _run_suite(n, clone, env)]
+    suites = list(dict.fromkeys(args.suite or SUITES))  # once each, in order
+    failed = [n for n in suites if not _run_suite(n, clone, env)]
     _probe(clone, env)
     _print_tolerances(log)
     if failed:

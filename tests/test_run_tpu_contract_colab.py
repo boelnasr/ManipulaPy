@@ -284,3 +284,16 @@ def test_main_passes_with_a_relative_workdir(fake_main, tmp_path, monkeypatch):
     assert (clone / "tpu-contract.xml").is_file()
     logs = {env["MANIPULAPY_TOLERANCE_LOG"] for _, _, env in fake_main.calls if env}
     assert logs == {str(clone / "tpu-tolerances.jsonl")}
+
+
+def test_main_help_exits_zero(capsys):
+    assert driver.main(["--help"]) == 0
+    assert "usage:" in capsys.readouterr().out
+
+
+def test_main_runs_a_repeated_suite_once_in_the_given_order(fake_main, tmp_path):
+    argv = [_SHA, "--workdir", str(tmp_path)]
+    argv += ["--suite", "freeze", "--suite", "contract", "--suite", "freeze"]
+    assert driver.main(argv) == 0
+    xmls = [Path(cmd[-1].split("=", 1)[1]).name for cmd in fake_main.suite_runs()]
+    assert xmls == ["tpu-freeze.xml", "tpu-contract.xml"]
