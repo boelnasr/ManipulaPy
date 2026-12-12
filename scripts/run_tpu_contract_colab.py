@@ -235,11 +235,16 @@ def _git(*args: str, cwd: Path | None = None) -> tuple[int, str]:
     return _stream([git, *args], cwd=cwd)
 
 
-def _collect(clone: Path, args: list[str], env: dict[str, str]) -> list[str]:
-    cmd = [sys.executable, "-m", "pytest", *args, "--collect-only", "-q"]
-    cmd += ["-p", "no:cacheprovider"]
-    _, out = _stream(cmd, cwd=clone, env=env)
-    return collected_node_ids(out)
+def _collect(
+    clone: Path, args: list[str], env: dict[str, str]
+) -> tuple[int, list[str]]:
+    # The repo's addopts carry -v, which cancels a -q and turns the listing into
+    # a <Module>/<Function> tree. --verbosity=-1 is the plain -q listing, set
+    # outright, and wins because addopts are prepended to the command line.
+    cmd = [sys.executable, "-m", "pytest", *args, "--collect-only"]
+    cmd += ["-p", "no:cacheprovider", "--verbosity=-1"]
+    rc, out = _stream(cmd, cwd=clone, env=env)
+    return rc, collected_node_ids(out)
 
 
 def _rerun_nodes(clone: Path, nodes: list[str], env: dict[str, str]) -> None:
@@ -260,7 +265,14 @@ def _rerun_nodes(clone: Path, nodes: list[str], env: dict[str, str]) -> None:
 def _run_suite(name: str, clone: Path, env: dict[str, str]) -> bool:
     args = SUITES[name]
     print(f"\n=================== suite: {name}", flush=True)
-    nodes = _collect(clone, args, env)
+    collect_rc, nodes = _collect(clone, args, env)
+    if collect_rc != 0 or not nodes:
+        print(
+            f"suite {name}: collection failed (rc={collect_rc}, "
+            f"{len(nodes)} node ids); not running it",
+            flush=True,
+        )
+        return False
     xml = clone / f"tpu-{name}.xml"
     xml.unlink(missing_ok=True)
     rc, _ = _stream(

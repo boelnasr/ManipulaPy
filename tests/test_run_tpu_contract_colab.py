@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 
-_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "run_tpu_contract_colab.py"
+_REPO = Path(__file__).resolve().parents[1]
+_SCRIPT = _REPO / "scripts" / "run_tpu_contract_colab.py"
 
 
 def _load():
@@ -97,3 +99,100 @@ def test_probe_reports_timeout_for_a_hanging_case(tmp_path, monkeypatch, capsys)
     out = capsys.readouterr().out
     assert "hang" in out and "TIMEOUT" in out
     assert "ok" in out and "PASS" in out
+
+
+class _FakeChildren:
+    """Stands in for ``driver._stream``: answers each child command by its shape."""
+
+    def __init__(
+        self,
+        nodes=("tests/t.py::a", "tests/t.py::b"),
+        *,
+        collect_rc=0,
+        pytest_rc=0,
+        junit=True,
+        check_rc=0,
+        node_rc=None,
+    ):
+        self.nodes = list(nodes)
+        self.collect_rc = collect_rc
+        self.pytest_rc = pytest_rc
+        self.junit = junit
+        self.check_rc = check_rc
+        self.node_rc = node_rc or {}
+        self.calls = []
+
+    def __call__(self, cmd, cwd=None, env=None, timeout=None):
+        cmd = [str(part) for part in cmd]
+        self.calls.append((cmd, cwd, env))
+        # A child resolves relative paths against its own working directory.
+        here = Path(cwd) if cwd is not None else Path.cwd()
+        if "--collect-only" in cmd:
+            listing = "".join(f"{node}\n" for node in self.nodes)
+            return self.collect_rc, f"{listing}\n{len(self.nodes)} tests collected\n"
+        if cmd[1].endswith("assert_junit_no_skips.py"):
+            # python exits 2 when it cannot open the script.
+            return (self.check_rc if (here / cmd[1]).is_file() else 2), ""
+        junit = [
+            part.split("=", 1)[1] for part in cmd if part.startswith("--junitxml=")
+        ]
+        if junit:
+            if self.junit:
+                xml = here / junit[0]
+                xml.parent.mkdir(parents=True, exist_ok=True)
+                xml.write_text("<testsuites/>")
+            return self.pytest_rc, ""
+        if cmd[1:3] == ["-m", "pytest"]:
+            return self.node_rc.get(cmd[3], 0), ""
+        return 0, ""  # pip install, import jax, version banner
+
+    def suite_runs(self):
+        return [cmd for cmd, _, _ in self.calls if "--junitxml=" in " ".join(cmd)]
+
+    def checks(self):
+        return [cmd for cmd, _, _ in self.calls if cmd[1].endswith("no_skips.py")]
+
+
+@pytest.fixture
+def clone(tmp_path):
+    script = tmp_path / "scripts" / "assert_junit_no_skips.py"
+    script.parent.mkdir()
+    script.write_text("")
+    return tmp_path
+
+
+def test_collect_lists_node_ids_under_the_repo_addopts(tmp_path):
+    # Real pytest under the repo's own [tool.pytest.ini_options], whose -v
+    # cancels a bare -q and used to print a <Function> tree with no node ids.
+    shutil.copy(_REPO / "pyproject.toml", tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_probe.py").write_text(
+        "import pytest\n\n\n"
+        "def test_one():\n    pass\n\n\n"
+        "@pytest.mark.parametrize('x', [1, 2])\n"
+        "def test_two(x):\n    pass\n"
+    )
+    rc, nodes = driver._collect(
+        tmp_path, ["tests/test_probe.py"], {"PYTEST_ADDOPTS": ""}
+    )
+    assert rc == 0
+    assert nodes == [
+        "tests/test_probe.py::test_one",
+        "tests/test_probe.py::test_two[1]",
+        "tests/test_probe.py::test_two[2]",
+    ]
+
+
+@pytest.mark.parametrize(
+    "collect_rc, nodes", [(2, []), (4, ["tests/t.py::a"]), (0, [])]
+)
+def test_run_suite_fails_on_an_unsuccessful_collection(
+    clone, monkeypatch, capsys, collect_rc, nodes
+):
+    fake = _FakeChildren(nodes, collect_rc=collect_rc)
+    monkeypatch.setattr(driver, "_stream", fake)
+    assert driver._run_suite("contract", clone, {}) is False
+    assert f"suite contract: collection failed (rc={collect_rc}" in (
+        capsys.readouterr().out
+    )
+    assert fake.suite_runs() == []
