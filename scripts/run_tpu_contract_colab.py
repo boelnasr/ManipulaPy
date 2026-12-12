@@ -183,7 +183,11 @@ def collected_node_ids(collect_output: str) -> list[str]:
 
 
 def summarize_tolerances(lines: Iterable[str]) -> dict[str, dict[str, Any]]:
-    """Summarise tolerance-log JSON lines per tier."""
+    """Summarise tolerance-log JSON lines per tier.
+
+    A row whose errors are null (inputs that could not be compared) counts as
+    unmeasured and stays out of the maxima.
+    """
     tiers: dict[str, dict[str, Any]] = {}
     for line in lines:
         if not line.strip():
@@ -194,6 +198,7 @@ def summarize_tolerances(lines: Iterable[str]) -> dict[str, dict[str, Any]]:
             {
                 "count": 0,
                 "failed": 0,
+                "unmeasured": 0,
                 "max_rel": 0.0,
                 "max_abs": 0.0,
                 "worst_rel_test": None,
@@ -201,6 +206,9 @@ def summarize_tolerances(lines: Iterable[str]) -> dict[str, dict[str, Any]]:
         )
         tier["count"] += 1
         tier["failed"] += 0 if row["passed"] else 1
+        if row["max_abs"] is None or row["max_rel"] is None:
+            tier["unmeasured"] += 1
+            continue
         tier["max_abs"] = max(tier["max_abs"], row["max_abs"])
         if tier["worst_rel_test"] is None or row["max_rel"] > tier["max_rel"]:
             tier["max_rel"] = row["max_rel"]
@@ -364,6 +372,7 @@ def _print_tolerances(log: Path) -> None:
     for tier, s in sorted(summary.items()):
         print(
             f"  {tier:14s} count={s['count']} failed={s['failed']} "
+            f"unmeasured={s['unmeasured']} "
             f"max_rel={s['max_rel']:.3e} max_abs={s['max_abs']:.3e} "
             f"worst_rel_test={s['worst_rel_test']}"
         )

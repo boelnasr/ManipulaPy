@@ -66,6 +66,7 @@ def test_summarize_tolerances_reports_the_worst_case():
     assert summary["standard"] == {
         "count": 2,
         "failed": 1,
+        "unmeasured": 0,
         "max_rel": 4e-7,
         "max_abs": 5e-9,
         "worst_rel_test": "b",
@@ -73,6 +74,45 @@ def test_summarize_tolerances_reports_the_worst_case():
     assert summary["near_singular"]["count"] == 1
     assert summary["near_singular"]["failed"] == 0
     assert summary["near_singular"]["worst_rel_test"] == "c"
+
+
+def _unmeasured(test, tier):
+    # assert_close logs null errors when the inputs cannot be compared.
+    return {"test": test, "tier": tier, "max_abs": None, "max_rel": None}
+
+
+def test_summarize_tolerances_counts_unmeasured_rows_outside_the_maxima():
+    rows = [
+        {**_unmeasured("a", "standard"), "passed": False},
+        {"test": "b", "tier": "standard", "max_abs": 2e-9, "max_rel": 3e-8},
+        {**_unmeasured("c", "log_grad"), "passed": False},
+    ]
+    rows[1]["passed"] = True
+    summary = driver.summarize_tolerances(json.dumps(r) for r in rows)
+    assert summary["standard"] == {
+        "count": 2,
+        "failed": 1,
+        "unmeasured": 1,
+        "max_rel": 3e-8,
+        "max_abs": 2e-9,
+        "worst_rel_test": "b",
+    }
+    assert summary["log_grad"] == {
+        "count": 1,
+        "failed": 1,
+        "unmeasured": 1,
+        "max_rel": 0.0,
+        "max_abs": 0.0,
+        "worst_rel_test": None,
+    }
+
+
+def test_print_tolerances_survives_an_unmeasured_row(tmp_path, capsys):
+    log = tmp_path / "tpu-tolerances.jsonl"
+    log.write_text(json.dumps({**_unmeasured("a", "standard"), "passed": False}))
+    driver._print_tolerances(log)
+    out = capsys.readouterr().out
+    assert "standard       count=1 failed=1 unmeasured=1 max_rel=0.000e+00" in out
 
 
 def test_main_rejects_a_bad_sha_without_network():
