@@ -27,7 +27,7 @@ from ManipulaPy.backend import use_backend
 from ManipulaPy.backend.jax_backend import JaxBackend
 from ManipulaPy.kinematics import SerialManipulator
 from ManipulaPy.urdf_processor import URDFToSerialManipulator
-from tests._tpu_tolerance import assert_close
+from tests._tpu_tolerance import assert_close, cond_tier
 
 pytestmark = pytest.mark.tpu
 
@@ -146,6 +146,32 @@ def test_inverse_operations_float64_match_numpy(operation):
     expected = getattr(np.linalg, operation)(matrix)
     assert result.dtype == jnp.float64
     assert_close(np.asarray(result), expected, tier="standard", rtol=1e-11, atol=1e-12)
+
+
+@pytest.mark.parametrize("frame", ["space", "body"])
+def test_pinv_float64_of_a_singular_jacobian_matches_numpy(panda_contract, frame):
+    """pinv must zero a singular Jacobian's null singular value, as NumPy does.
+
+    No Panda joint axis has an x component at the zero configuration, so J has
+    rank 5 in either frame. J comes from the host, so only ``pinv`` runs on the
+    TPU. NumPy drops singular values below 1e-15 * max. Emulated float64 is
+    accurate to about 1e-8, so the TPU SVD can return the null value above that
+    cutoff, and inverting it would amplify noise instead of zeroing it.
+    """
+    robot, _, data = panda_contract
+    theta = np.zeros_like(data["thetas"][0])
+    jacobian = np.asarray(robot.jacobian(theta, frame=frame))
+    assert np.linalg.matrix_rank(jacobian) < min(jacobian.shape)
+    result = _sync(JaxBackend().pinv(jacobian))
+    assert result.dtype == jnp.float64
+    assert_close(
+        np.asarray(result),
+        np.linalg.pinv(jacobian),
+        tier=cond_tier(np.linalg.cond(jacobian)),
+        rtol=1e-11,
+        atol=1e-12,
+    )
+    assert result.device.platform == "tpu"
 
 
 @pytest.mark.parametrize("operation", ["fk", "jacobian"])
