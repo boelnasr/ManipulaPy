@@ -97,6 +97,29 @@ def _np_inexact_dtype(*operands: Any) -> "np.dtype":
     return np.result_type(_np_result_dtype(*operands), np.float16)
 
 
+def _on_tpu() -> bool:
+    """True when JAX's default backend is a TPU."""
+    return jax.default_backend() == "tpu"
+
+
+def _matmul_without_s64_dot(a: Any, b: Any) -> Any:
+    """``np.matmul`` for 64-bit integer operands without an s64 ``dot_general``.
+
+    XLA:TPU rewrites elementwise s64 ops but not an s64 ``dot_general``, so the
+    product is built from an elementwise multiply and a sum. Wrapping integer
+    arithmetic is associative modulo 2**64, so the result is bit-identical to
+    NumPy's, overflow included.
+    """
+    a2 = a[None, :] if a.ndim == 1 else a  # NumPy's 1-D promotion
+    b2 = b[:, None] if b.ndim == 1 else b
+    out = jnp.sum(a2[..., :, :, None] * b2[..., None, :, :], axis=-2)
+    if a.ndim == 1:
+        out = out[..., 0, :]
+    if b.ndim == 1:
+        out = out[..., 0]
+    return out
+
+
 class JaxBackend(ArrayBackend):
     """Backend backed by JAX arrays.
 
@@ -173,12 +196,12 @@ class JaxBackend(ArrayBackend):
     def _reject_tpu_complex(obj: Any, dtype: Optional[Any] = None) -> None:
         """Reject complex values before JAX transfers them to a TPU.
 
-        Complex device transfer is not part of the v1.4 TPU contract and has
+        Complex device transfer is not part of the the TPU contract and has
         hung on TPU runtimes instead of returning a useful unsupported-dtype
         error.  CPU and GPU behavior is deliberately unchanged; only a live
         TPU backend applies this fail-fast boundary.
         """
-        if jax.default_backend() != "tpu":
+        if not _on_tpu():
             return
         obj_dtype = getattr(obj, "dtype", None)
         source_dtype = (
@@ -329,7 +352,10 @@ class JaxBackend(ArrayBackend):
         return jnp.cross(*self._promote(a, b))
 
     def matmul(self, a: Any, b: Any) -> Any:
-        return jnp.matmul(*self._promote(a, b), precision=jax.lax.Precision.HIGHEST)
+        a, b = self._promote(a, b)
+        if _on_tpu() and a.dtype.kind in "iu" and a.dtype.itemsize == 8:
+            return _matmul_without_s64_dot(a, b)
+        return jnp.matmul(a, b, precision=jax.lax.Precision.HIGHEST)
 
     # -- reductions -----------------------------------------------------
     def sum(self, x: Any, axis: Optional[Any] = None) -> Any:

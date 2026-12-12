@@ -689,3 +689,92 @@ def test_iterative_inverse_kinematics_exact_half_turn_branch(axis):
     theta_jax = np.asarray(theta_jax)
     assert np.isfinite(theta_np).all() and np.isfinite(theta_jax).all()
     np.testing.assert_allclose(theta_jax, theta_np, rtol=1e-9, atol=1e-12)
+
+
+# --- int64 matmul on TPU without an s64 dot ---------------------------------
+def _tpu_matmul_setup(monkeypatch):
+    import jax
+
+    from ManipulaPy.backend import jax_backend
+
+    monkeypatch.setattr(jax_backend, "_on_tpu", lambda: True)
+    return jax, jax_backend.JaxBackend()
+
+
+@requires_jax
+def test_tpu_int64_matmul_avoids_dot_general(monkeypatch):
+    jax, backend = _tpu_matmul_setup(monkeypatch)
+    a = np.array([[1, 2], [3, 4]], dtype=np.int64)
+    b = np.array([[2, 0], [1, 2]], dtype=np.int64)
+
+    out = backend.matmul(a, b)
+
+    np.testing.assert_array_equal(np.asarray(out), [[4, 4], [10, 8]])
+    assert np.asarray(out).dtype == np.int64
+    assert "dot_general" not in str(jax.make_jaxpr(backend.matmul)(a, b))
+
+
+@requires_jax
+def test_tpu_int64_matmul_is_exact_for_large_values(monkeypatch):
+    _, backend = _tpu_matmul_setup(monkeypatch)
+    rng = np.random.default_rng(0)
+    a = rng.integers(-(2**40), 2**40, size=(3, 4), dtype=np.int64)
+    b = rng.integers(-(2**40), 2**40, size=(4, 2), dtype=np.int64)
+    np.testing.assert_array_equal(np.asarray(backend.matmul(a, b)), np.matmul(a, b))
+
+    # 2**63 wraps to int64 min in NumPy; the helper must wrap identically.
+    big = np.array([[2**62, 2**62]], dtype=np.int64)
+    two = np.array([[2], [2]], dtype=np.int64)
+    np.testing.assert_array_equal(
+        np.asarray(backend.matmul(big, two)), np.matmul(big, two)
+    )
+
+
+@requires_jax
+def test_tpu_int64_matmul_handles_vector_and_batched_shapes(monkeypatch):
+    _, backend = _tpu_matmul_setup(monkeypatch)
+    rng = np.random.default_rng(1)
+
+    def ints(*shape):
+        return rng.integers(-1000, 1000, size=shape, dtype=np.int64)
+
+    for sa, sb in [
+        ((4,), (4, 3)),
+        ((3, 4), (4,)),
+        ((4,), (4,)),
+        ((2, 3, 4), (4, 5)),
+        ((2, 3, 4), (2, 4, 5)),
+    ]:
+        a, b = ints(*sa), ints(*sb)
+        expected = np.matmul(a, b)
+        got = np.asarray(backend.matmul(a, b))
+        assert got.shape == expected.shape, (sa, sb)
+        np.testing.assert_array_equal(got, expected)
+
+
+@requires_jax
+def test_tpu_int64_matmul_under_jit(monkeypatch):
+    jax, backend = _tpu_matmul_setup(monkeypatch)
+    a = np.arange(12, dtype=np.int64).reshape(3, 4) - 5
+    b = np.arange(8, dtype=np.int64).reshape(4, 2) * 3
+    np.testing.assert_array_equal(
+        np.asarray(jax.jit(backend.matmul)(a, b)), np.asarray(backend.matmul(a, b))
+    )
+
+
+@requires_jax
+def test_matmul_routing_is_tpu_and_int64_only(monkeypatch):
+    jax, backend = _tpu_matmul_setup(monkeypatch)
+    from ManipulaPy.backend import jax_backend
+
+    def jaxpr(dtype):
+        m = np.ones((2, 2), dtype=dtype)
+        return str(jax.make_jaxpr(backend.matmul)(m, m))
+
+    with monkeypatch.context() as off:
+        off.setattr(jax_backend, "_on_tpu", lambda: False)
+        assert "dot_general" in jaxpr(np.int64)
+
+    assert "dot_general" not in jaxpr(np.int64)
+    assert "dot_general" in jaxpr(np.float64)
+    assert "dot_general" in jaxpr(np.int32)
