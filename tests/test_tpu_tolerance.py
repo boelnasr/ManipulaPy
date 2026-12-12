@@ -102,6 +102,21 @@ def test_assert_close_logging_does_not_wrap_unsigned_ints(tmp_path, monkeypatch)
     assert entry["max_abs"] == 255.0 and entry["passed"] is False
 
 
+@pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+def test_assert_close_logging_keeps_integer_differences_above_2_pow_53(
+    tmp_path, monkeypatch, dtype
+):
+    log = tmp_path / "tol.jsonl"
+    monkeypatch.setenv("MANIPULAPY_TOLERANCE_LOG", str(log))
+    actual = np.array([2**53 + 1], dtype=dtype)
+    desired = np.array([2**53], dtype=dtype)
+    # rtol 1e-7 accepts this pair; the log must still record the true error.
+    tt.assert_close(actual, desired, tier="standard")
+    entry = _last_entry(log)
+    assert entry["max_abs"] == 1.0 and entry["passed"] is True
+    assert entry["max_rel"] == pytest.approx(1.0 / 2**53)
+
+
 def test_assert_close_keeps_the_assertion_error_on_shape_mismatch(
     tmp_path, monkeypatch
 ):

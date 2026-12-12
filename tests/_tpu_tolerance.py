@@ -80,12 +80,16 @@ def _measure(
 ) -> tuple[float | None, float | None]:
     """Return ``(max_abs, max_rel)``, or ``(None, None)`` if not measurable.
 
-    Both arrays are promoted to at least float64 first, so bool and unsigned
-    inputs neither raise nor wrap around. Shapes that cannot broadcast (or
-    non-numeric data) give ``None``: the assertion outcome stays NumPy's.
+    Bool and integer pairs are differenced as exact Python integers, so
+    unsigned inputs neither wrap around nor lose precision above 2**53. Any
+    other pair is promoted to at least float64. Shapes that cannot broadcast
+    (or non-numeric data) give ``None``: the assertion outcome stays NumPy's.
     """
     try:
-        dtype = np.result_type(actual, desired, np.float64)
+        if actual.dtype.kind in "biu" and desired.dtype.kind in "biu":
+            dtype = object
+        else:
+            dtype = np.result_type(actual, desired, np.float64)
         actual = actual.astype(dtype)
         desired = desired.astype(dtype)
         diff = np.abs(actual - desired)
