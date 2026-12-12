@@ -49,6 +49,7 @@ from ManipulaPy.kinematics.ik_helpers import (
 from ManipulaPy.kinematics.trac_ik import TracIKSolver
 from ManipulaPy.singularity import Singularity
 from ManipulaPy.utils import extract_screw_list
+from tests._tpu_tolerance import assert_close, cond_tier
 
 
 def _real_jax_available() -> bool:
@@ -153,7 +154,7 @@ def test_workspace_heuristic_guess_builds_a_vector_under_jax():
     with use_backend("jax"):
         observed = np.asarray(workspace_heuristic_guess(T_desired, 3, _JOINT_LIMITS))
 
-    np.testing.assert_allclose(observed, expected, rtol=1e-12)
+    assert_close(observed, expected, rtol=1e-12, tier="standard")
     assert observed.dtype == np.float64
 
 
@@ -185,7 +186,7 @@ def test_random_and_midpoint_guesses_build_vectors_under_jax():
     midpoint = np.asarray(midpoint)
     rand = np.asarray(rand)
 
-    np.testing.assert_allclose(midpoint, np.zeros(3), atol=1e-12)
+    assert_close(midpoint, np.zeros(3), atol=1e-12, tier="standard")
     assert midpoint.dtype == np.float64 and rand.dtype == np.float64
     assert rand.shape == (3,)
     assert np.all(rand >= -3.0) and np.all(rand <= 3.0)
@@ -198,7 +199,7 @@ def test_midpoint_of_limits_leaves_open_limits_at_zero():
     with use_backend("jax"):
         observed = np.asarray(midpoint_of_limits(limits))
 
-    np.testing.assert_allclose(observed, [1.0, 0.0, 0.0], rtol=1e-12)
+    assert_close(observed, [1.0, 0.0, 0.0], rtol=1e-12, tier="standard")
 
 
 # --- immutability: clipping -------------------------------------------------
@@ -213,7 +214,7 @@ def test_clip_to_limits_accepts_a_backend_array_under_jax():
     with use_backend("jax"):
         clipped = _clip_to_limits(jnp.asarray([5.0, -5.0, 0.5]), _JOINT_LIMITS)
 
-    np.testing.assert_allclose(np.asarray(clipped), [3.0, -3.0, 0.5], rtol=1e-12)
+    assert_close(np.asarray(clipped), [3.0, -3.0, 0.5], tier="standard", rtol=1e-12)
 
 
 @requires_jax
@@ -228,7 +229,7 @@ def test_clip_to_limits_keeps_a_host_numpy_seed_on_the_host():
         clipped = _clip_to_limits(np.array([5.0, -5.0, 0.5]), _JOINT_LIMITS)
 
     assert isinstance(clipped, np.ndarray)
-    np.testing.assert_allclose(clipped, [3.0, -3.0, 0.5], rtol=1e-12)
+    assert_close(clipped, [3.0, -3.0, 0.5], rtol=1e-12, tier="standard")
 
 
 @requires_jax
@@ -276,7 +277,7 @@ def test_pinv_float32_cutoff_matches_numpy():
     expected = np.asarray(get_registered("numpy").pinv(matrix)) @ probe
     observed = np.asarray(get_registered("jax").pinv(jnp.asarray(matrix))) @ probe
 
-    np.testing.assert_allclose(observed, expected, rtol=1e-6)
+    assert_close(observed, expected, rtol=1e-6, tier="standard")
 
 
 @requires_jax
@@ -292,7 +293,7 @@ def test_clip_to_limits_ignores_limits_beyond_the_vector():
     with use_backend("jax"):
         clipped = np.asarray(_clip_to_limits(jnp.asarray([5.0, -5.0, 9.0]), limits))
 
-    np.testing.assert_allclose(clipped, [1.0, -1.0, 9.0], rtol=1e-12)
+    assert_close(clipped, [1.0, -1.0, 9.0], rtol=1e-12, tier="standard")
 
 
 # --- immutability: the IK iteration itself ---------------------------------
@@ -313,7 +314,9 @@ def test_iterative_inverse_kinematics_runs_under_jax():
         theta_jax, success_jax, _ = robot.iterative_inverse_kinematics(T_desired, seed)
 
     assert success_np and success_jax
-    np.testing.assert_allclose(np.asarray(theta_jax), np.asarray(theta_np), rtol=1e-6)
+    assert_close(
+        np.asarray(theta_jax), np.asarray(theta_np), tier="standard", rtol=1e-6
+    )
 
 
 @requires_jax
@@ -337,7 +340,9 @@ def test_iterative_inverse_kinematics_weighted_twist_scales_both_halves():
         )
 
     assert ok_np and ok_jax
-    np.testing.assert_allclose(np.asarray(theta_jax), np.asarray(theta_np), rtol=1e-6)
+    assert_close(
+        np.asarray(theta_jax), np.asarray(theta_np), tier="standard", rtol=1e-6
+    )
 
 
 @requires_jax
@@ -385,7 +390,9 @@ def test_trac_ik_dls_solver_matches_numpy_under_jax():
         )
 
     assert ok_np and ok_jax
-    np.testing.assert_allclose(np.asarray(theta_jax), np.asarray(theta_np), rtol=1e-6)
+    assert_close(
+        np.asarray(theta_jax), np.asarray(theta_np), tier="standard", rtol=1e-6
+    )
 
 
 @requires_jax
@@ -451,7 +458,7 @@ def test_trac_ik_solve_runs_through_the_slsqp_boundary_under_jax():
             T_desired, seed, 1e-4, 1e-4, math.inf, threading.Event()
         )
     assert success is success_np
-    np.testing.assert_allclose(np.asarray(theta), np.asarray(theta_np), atol=1e-5)
+    assert_close(np.asarray(theta), np.asarray(theta_np), atol=1e-5, tier="standard")
     # err is a function of theta, and the assertion above already accepts a
     # 1e-5 difference there. Measured on this fixture, perturbing theta by
     # exactly 1e-5 moves err by up to 3.8e-5, so a bound tighter than that
@@ -459,7 +466,7 @@ def test_trac_ik_solve_runs_through_the_slsqp_boundary_under_jax():
     # inside the band theta is already permitted to occupy. rtol=1e-5 allowed
     # only 1.4e-6 and failed on JAX CUDA at 1.8e-6 -- a point well within that
     # band, not a precision defect.
-    np.testing.assert_allclose(err, err_np, atol=1e-4)
+    assert_close(err, err_np, atol=1e-4, tier="standard")
 
 
 # Half-turn axes driving each possible ``argmax`` of the rotation-error
@@ -511,16 +518,16 @@ def test_trac_ik_half_turn_axis_matches_numpy(axis):
         V_jax, rot_jax, trans_jax = solver._default_error_func(T_current, T_desired)
 
     # The half turn puts the rotation error on the branch under test...
-    np.testing.assert_allclose(float(rot_np), np.pi, rtol=1e-9)
+    assert_close(float(rot_np), np.pi, rtol=1e-9, tier="near_singular")
     # ...and the recovered rotation vector is pi * n, up to the branch's sign
     # convention (the axis is fixed only up to sign at a half turn).
     omega_np = np.asarray(V_np)[:3]
     sign = np.sign(np.dot(omega_np, n)) or 1.0
-    np.testing.assert_allclose(omega_np, sign * np.pi * n, atol=1e-7)
+    assert_close(omega_np, sign * np.pi * n, atol=1e-7, tier="near_singular")
 
-    np.testing.assert_allclose(np.asarray(V_jax), np.asarray(V_np), atol=1e-9)
-    np.testing.assert_allclose(float(rot_jax), float(rot_np), rtol=1e-12)
-    np.testing.assert_allclose(float(trans_jax), float(trans_np), atol=1e-12)
+    assert_close(np.asarray(V_jax), np.asarray(V_np), atol=1e-9, tier="near_singular")
+    assert_close(float(rot_jax), float(rot_np), rtol=1e-12, tier="near_singular")
+    assert_close(float(trans_jax), float(trans_np), atol=1e-12, tier="near_singular")
 
 
 # --- core math parity -------------------------------------------------------
@@ -571,7 +578,7 @@ def test_core_math_matches_numpy_under_jax(call):
     with use_backend("jax"):
         observed = np.asarray(call(robot, dyn))
 
-    np.testing.assert_allclose(observed, expected, rtol=1e-8, atol=1e-10)
+    assert_close(observed, expected, rtol=1e-8, atol=1e-10, tier="standard")
 
 
 # --- remaining in-scope modules --------------------------------------------
@@ -585,7 +592,7 @@ def test_extract_screw_list_matches_numpy_under_jax():
     with use_backend("jax"):
         observed = np.asarray(extract_screw_list(omega, r_list))
 
-    np.testing.assert_allclose(observed, expected, rtol=1e-12)
+    assert_close(observed, expected, rtol=1e-12, tier="standard")
 
 
 @requires_jax
@@ -629,9 +636,8 @@ def test_condition_number_keeps_a_host_seed_on_the_host():
 
     assert isinstance(value, np.floating), f"host seed returned {type(value)}"
     assert isinstance(flag, (bool, np.bool_)), f"host seed returned {type(flag)}"
-    np.testing.assert_allclose(
-        float(value), float(Singularity(_robot()).condition_number(_THETA)), rtol=1e-12
-    )
+    reference = float(Singularity(_robot()).condition_number(_THETA))
+    assert_close(float(value), reference, tier=cond_tier(reference), rtol=1e-12)
 
 
 @requires_jax
@@ -646,9 +652,10 @@ def test_singularity_metrics_match_numpy_under_jax(method):
     with use_backend("jax"):
         observed = getattr(analysis, method)(_THETA)
 
-    np.testing.assert_allclose(
+    assert_close(
         np.asarray(observed, dtype=np.float64),
         np.asarray(expected, dtype=np.float64),
+        tier=cond_tier(analysis.condition_number(_THETA)),
         rtol=1e-8,
     )
 
@@ -688,7 +695,7 @@ def test_iterative_inverse_kinematics_exact_half_turn_branch(axis):
     theta_np = np.asarray(theta_np)
     theta_jax = np.asarray(theta_jax)
     assert np.isfinite(theta_np).all() and np.isfinite(theta_jax).all()
-    np.testing.assert_allclose(theta_jax, theta_np, rtol=1e-9, atol=1e-12)
+    assert_close(theta_jax, theta_np, rtol=1e-9, atol=1e-12, tier="near_singular")
 
 
 # --- int64 matmul on TPU without an s64 dot ---------------------------------
@@ -789,9 +796,10 @@ def test_tpu_float32_pinv_matches_numpy_shapes_and_cutoff(monkeypatch):
     cutoff[3, 0] = 1.0
     cutoff[4, 1] = np.float32(1e-15)
     probe = np.array([0, 0, 0, 0, 1, 0], dtype=np.float32)
-    np.testing.assert_allclose(
+    assert_close(
         np.asarray(backend.pinv(cutoff)) @ probe,
         np.linalg.pinv(cutoff) @ probe,
+        tier="standard",
         rtol=1e-6,
     )
 
@@ -800,8 +808,8 @@ def test_tpu_float32_pinv_matches_numpy_shapes_and_cutoff(monkeypatch):
     for m in (wide, rank_two):
         out = backend.pinv(m)
         assert np.asarray(out).dtype == np.float32
-        np.testing.assert_allclose(
-            np.asarray(out), np.linalg.pinv(m), rtol=1e-5, atol=1e-6
+        assert_close(
+            np.asarray(out), np.linalg.pinv(m), tier="standard", rtol=1e-5, atol=1e-6
         )
 
 
@@ -810,8 +818,10 @@ def test_tpu_float32_pinv_under_jit(monkeypatch):
     jax, backend = _tpu_matmul_setup(monkeypatch)
     m = np.random.default_rng(1).standard_normal((4, 3)).astype(np.float32)
 
-    np.testing.assert_allclose(
-        np.asarray(jax.jit(backend.pinv)(m)), np.asarray(backend.pinv(m))
+    assert_close(
+        np.asarray(jax.jit(backend.pinv)(m)),
+        np.asarray(backend.pinv(m)),
+        tier="standard",
     )
 
 
