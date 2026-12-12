@@ -38,7 +38,18 @@ SUITES: dict[str, list[str]] = {
     "contract": ["tests/test_tpu_contract.py"],
     "freeze": ["tests/test_public_api_freeze.py"],
     "callsites": ["tests/test_jax_call_sites.py"],
-    "gradients": ["tests/test_gradient_contract.py", "-k", "jax"],
+    # `-k jax` also matches the torch-vs-JAX parity tests. They need a working
+    # torch beside JAX, which a TPU host lacks (jax[tpu] pins libtpu 0.0.48,
+    # Colab's torch-tpu needs 0.0.50), so they would skip and fail the no-skip
+    # check. The marker's rule deselects them on single-backend axes, as the
+    # jax-cuda job does; the hosted cross-framework-parity job runs them.
+    "gradients": [
+        "tests/test_gradient_contract.py",
+        "-k",
+        "jax",
+        "-m",
+        "not cross_framework",
+    ],
 }
 
 # --maxfail=0 comes after the repo's addopts (--maxfail=10), so it wins: a

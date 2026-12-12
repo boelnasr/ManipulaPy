@@ -32,6 +32,18 @@ def test_validate_sha_accepts_only_full_lowercase_hex():
             driver.validate_sha(bad)
 
 
+def test_gradients_suite_deselects_the_cross_framework_tests():
+    # `-k jax` alone also selects the torch-vs-JAX parity tests, which skip on
+    # a TPU host without a working torch and so fail the no-skip check.
+    assert driver.SUITES["gradients"] == [
+        "tests/test_gradient_contract.py",
+        "-k",
+        "jax",
+        "-m",
+        "not cross_framework",
+    ]
+
+
 def test_collected_node_ids_reads_collect_only_output():
     out = "tests/a.py::t1\ntests/a.py::t2[x]\n\n2 tests collected in 0.10s\n"
     assert driver.collected_node_ids(out) == ["tests/a.py::t1", "tests/a.py::t2[x]"]
