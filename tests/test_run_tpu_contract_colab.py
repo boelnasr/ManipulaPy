@@ -297,3 +297,50 @@ def test_main_runs_a_repeated_suite_once_in_the_given_order(fake_main, tmp_path)
     assert driver.main(argv) == 0
     xmls = [Path(cmd[-1].split("=", 1)[1]).name for cmd in fake_main.suite_runs()]
     assert xmls == ["tpu-freeze.xml", "tpu-contract.xml"]
+
+
+def test_run_suite_passes_a_clean_run(clone, monkeypatch):
+    fake = _FakeChildren()
+    monkeypatch.setattr(driver, "_stream", fake)
+    assert driver._run_suite("contract", clone, {}) is True
+    (check,) = fake.checks()
+    assert check[-3:] == [str(clone / "tpu-contract.xml"), "--expected-tests", "2"]
+
+
+@pytest.mark.parametrize("rc", [-11, 134])
+def test_run_suite_reruns_each_node_after_a_crash(clone, monkeypatch, capsys, rc):
+    nodes = ["tests/t.py::a", "tests/t.py::b", "tests/t.py::c", "tests/t.py::d"]
+    rerun_rc = {nodes[1]: 1, nodes[2]: -6, nodes[3]: 134}
+    fake = _FakeChildren(nodes, pytest_rc=rc, junit=False, node_rc=rerun_rc)
+    monkeypatch.setattr(driver, "_stream", fake)
+    assert driver._run_suite("contract", clone, {}) is False
+    out = capsys.readouterr().out
+    assert f"suite contract: pytest rc={rc}, re-running each node alone" in out
+    assert "NODE tests/t.py::a -> passed" in out
+    assert "NODE tests/t.py::b -> failed" in out
+    assert "NODE tests/t.py::c -> crashed(-6)" in out
+    assert "NODE tests/t.py::d -> crashed(134)" in out
+    assert fake.checks() == []
+
+
+def test_run_suite_fails_and_reruns_when_the_junit_file_is_missing(
+    clone, monkeypatch, capsys
+):
+    fake = _FakeChildren(pytest_rc=0, junit=False)
+    monkeypatch.setattr(driver, "_stream", fake)
+    assert driver._run_suite("contract", clone, {}) is False
+    out = capsys.readouterr().out
+    assert "NODE tests/t.py::a -> passed" in out
+    assert "NODE tests/t.py::b -> passed" in out
+
+
+@pytest.mark.parametrize(
+    "outcome", [{"check_rc": 1}, {"pytest_rc": 1}], ids=["junit-check", "pytest"]
+)
+def test_run_suite_fails_when_the_junit_check_or_pytest_fails(
+    clone, monkeypatch, outcome
+):
+    fake = _FakeChildren(**outcome)
+    monkeypatch.setattr(driver, "_stream", fake)
+    assert driver._run_suite("contract", clone, {}) is False
+    assert len(fake.checks()) == 1  # the check still runs for the evidence
