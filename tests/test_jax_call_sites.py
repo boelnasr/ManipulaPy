@@ -778,3 +778,57 @@ def test_matmul_routing_is_tpu_and_int64_only(monkeypatch):
     assert "dot_general" not in jaxpr(np.int64)
     assert "dot_general" in jaxpr(np.float64)
     assert "dot_general" in jaxpr(np.int32)
+
+
+# --- float32 pinv on TPU routes through float64 -----------------------------
+@requires_jax
+def test_tpu_float32_pinv_matches_numpy_shapes_and_cutoff(monkeypatch):
+    _, backend = _tpu_matmul_setup(monkeypatch)
+
+    cutoff = np.zeros((6, 2), dtype=np.float32)
+    cutoff[3, 0] = 1.0
+    cutoff[4, 1] = np.float32(1e-15)
+    probe = np.array([0, 0, 0, 0, 1, 0], dtype=np.float32)
+    np.testing.assert_allclose(
+        np.asarray(backend.pinv(cutoff)) @ probe,
+        np.linalg.pinv(cutoff) @ probe,
+        rtol=1e-6,
+    )
+
+    wide = np.random.default_rng(0).standard_normal((2, 6)).astype(np.float32)
+    rank_two = np.array([[1, 2, 3], [2, 4, 6], [1, 0, 1]], dtype=np.float32)
+    for m in (wide, rank_two):
+        out = backend.pinv(m)
+        assert np.asarray(out).dtype == np.float32
+        np.testing.assert_allclose(
+            np.asarray(out), np.linalg.pinv(m), rtol=1e-5, atol=1e-6
+        )
+
+
+@requires_jax
+def test_tpu_float32_pinv_under_jit(monkeypatch):
+    jax, backend = _tpu_matmul_setup(monkeypatch)
+    m = np.random.default_rng(1).standard_normal((4, 3)).astype(np.float32)
+
+    np.testing.assert_allclose(
+        np.asarray(jax.jit(backend.pinv)(m)), np.asarray(backend.pinv(m))
+    )
+
+
+@requires_jax
+def test_tpu_float32_pinv_is_differentiable(monkeypatch):
+    jax, backend = _tpu_matmul_setup(monkeypatch)
+    m = np.array([[2, 0.5, 0], [0.1, 3, 0.2], [0, 0.4, 1.5]], dtype=np.float32)
+
+    grad = jax.grad(lambda x: backend.pinv(x).sum())(m)
+
+    assert grad.dtype == np.float32
+    assert np.isfinite(np.asarray(grad)).all()
+
+
+@requires_jax
+def test_float64_pinv_is_not_rerouted_on_tpu(monkeypatch):
+    jax, backend = _tpu_matmul_setup(monkeypatch)
+    m64 = np.eye(3, dtype=np.float64)
+
+    assert "f32" not in str(jax.make_jaxpr(backend.pinv)(m64))

@@ -268,6 +268,14 @@ class JaxBackend(ArrayBackend):
         # (max(M, N) * eps), so a small sv NumPy keeps would be zeroed instead;
         # pass the NumPy-compatible relative cutoff as rtol to match.
         a = self._promote_float(a)
+        if _on_tpu() and a.dtype == jnp.float32:
+            # XLA:TPU aborts compiling the float32 pinv (``Check failed:
+            # buffer != nullptr`` in TransposeFolding). Computing in float64
+            # also evaluates NumPy's cutoff in float64, so the float32
+            # nextafter step below isn't needed on this path.
+            return jnp.linalg.pinv(a.astype(jnp.float64), rtol=1e-15).astype(
+                jnp.float32
+            )
         rtol = 1e-15
         if a.dtype == jnp.float32:
             # NumPy evaluates ``s > rcond * max(s)`` in float64 even for float32
