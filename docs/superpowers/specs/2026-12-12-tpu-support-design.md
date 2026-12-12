@@ -1,6 +1,6 @@
 # Official TPU support for the JAX backend (1.5.0) — design
 
-Status: draft for approval, 2026-12-12. Branch: `release/v1.5.0` (renamed
+Status: approved by the owner, 2026-12-12. Branch: `release/v1.5.0` (renamed
 from `release/v1.4.3`). The release also carries the security fixes being made
 on the same branch.
 
