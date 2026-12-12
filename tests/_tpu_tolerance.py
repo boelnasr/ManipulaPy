@@ -75,6 +75,33 @@ def tolerance(tier: str, *, rtol: float, atol: float) -> dict[str, float]:
     return {"rtol": max(rtol, tier_rtol), "atol": max(atol, tier_atol)}
 
 
+def _measure(
+    actual: np.ndarray, desired: np.ndarray
+) -> tuple[float | None, float | None]:
+    """Return ``(max_abs, max_rel)``, or ``(None, None)`` if not measurable.
+
+    Both arrays are promoted to at least float64 first, so bool and unsigned
+    inputs neither raise nor wrap around. Shapes that cannot broadcast (or
+    non-numeric data) give ``None``: the assertion outcome stays NumPy's.
+    """
+    try:
+        dtype = np.result_type(actual, desired, np.float64)
+        actual = actual.astype(dtype)
+        desired = desired.astype(dtype)
+        diff = np.abs(actual - desired)
+        desired = np.broadcast_to(desired, diff.shape)
+        nonzero = desired != 0
+        max_abs = float(np.max(diff)) if diff.size else 0.0
+        max_rel = (
+            float(np.max(diff[nonzero] / np.abs(desired[nonzero])))
+            if np.any(nonzero)
+            else 0.0
+        )
+    except (TypeError, ValueError):
+        return None, None
+    return max_abs, max_rel
+
+
 def _log_measurement(
     tier: str,
     actual: np.ndarray,
@@ -85,17 +112,12 @@ def _log_measurement(
     path = os.environ.get("MANIPULAPY_TOLERANCE_LOG")
     if not path:
         return
-    diff = np.abs(actual - desired)
-    nonzero = desired != 0
+    max_abs, max_rel = _measure(actual, desired)
     entry = {
         "test": os.environ.get("PYTEST_CURRENT_TEST", "").removesuffix(" (call)"),
         "tier": tier,
-        "max_abs": float(np.max(diff)) if diff.size else 0.0,
-        "max_rel": (
-            float(np.max(diff[nonzero] / np.abs(desired[nonzero])))
-            if np.any(nonzero)
-            else 0.0
-        ),
+        "max_abs": max_abs,
+        "max_rel": max_rel,
         "rtol": tol["rtol"],
         "atol": tol["atol"],
         "passed": passed,

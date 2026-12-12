@@ -2,6 +2,8 @@
 """Tests for the per-platform TPU tolerance helper."""
 
 import json
+import sys
+import types
 
 import numpy as np
 import pytest
@@ -75,3 +77,61 @@ def test_assert_close_records_then_raises_on_failure(tmp_path, monkeypatch):
     with pytest.raises(AssertionError):
         tt.assert_close([1.0], [1.1], tier="standard", rtol=1e-6)
     assert json.loads(log.read_text().splitlines()[-1])["passed"] is False
+
+
+def _last_entry(log):
+    return json.loads(log.read_text().splitlines()[-1])
+
+
+def test_assert_close_logging_accepts_bool_inputs(tmp_path, monkeypatch):
+    log = tmp_path / "tol.jsonl"
+    monkeypatch.setenv("MANIPULAPY_TOLERANCE_LOG", str(log))
+    tt.assert_close([True], [True], tier="standard")
+    entry = _last_entry(log)
+    assert entry["passed"] is True and entry["max_abs"] == 0.0
+
+
+def test_assert_close_logging_does_not_wrap_unsigned_ints(tmp_path, monkeypatch):
+    log = tmp_path / "tol.jsonl"
+    monkeypatch.setenv("MANIPULAPY_TOLERANCE_LOG", str(log))
+    actual = np.array([0], dtype=np.uint8)
+    desired = np.array([255], dtype=np.uint8)
+    with pytest.raises(AssertionError):
+        tt.assert_close(actual, desired, tier="standard")
+    entry = _last_entry(log)
+    assert entry["max_abs"] == 255.0 and entry["passed"] is False
+
+
+def test_assert_close_keeps_the_assertion_error_on_shape_mismatch(
+    tmp_path, monkeypatch
+):
+    log = tmp_path / "tol.jsonl"
+    monkeypatch.setenv("MANIPULAPY_TOLERANCE_LOG", str(log))
+    with pytest.raises(AssertionError):
+        tt.assert_close(np.zeros(2), np.zeros(3), tier="standard")
+    entry = _last_entry(log)
+    assert entry["passed"] is False
+    assert entry["max_abs"] is None and entry["max_rel"] is None
+
+
+def test_on_tpu_reads_an_already_imported_jax(monkeypatch):
+    fake = types.SimpleNamespace(default_backend=lambda: "tpu")
+    monkeypatch.setitem(sys.modules, "jax", fake)
+    assert tt.on_tpu() is True
+    fake.default_backend = lambda: "cpu"
+    assert tt.on_tpu() is False
+
+
+def test_on_tpu_is_false_without_jax_in_sys_modules(monkeypatch):
+    monkeypatch.delitem(sys.modules, "jax", raising=False)
+    assert tt.on_tpu() is False
+
+
+def test_assert_close_uses_the_tier_tolerance_on_tpu(monkeypatch):
+    desired = np.array([1.0])
+    actual = desired * (1 + 5e-7)  # inside standard (1e-6), outside rtol=1e-8
+    monkeypatch.setattr(tt, "on_tpu", lambda: False)
+    with pytest.raises(AssertionError):
+        tt.assert_close(actual, desired, tier="standard", rtol=1e-8)
+    monkeypatch.setattr(tt, "on_tpu", lambda: True)
+    tt.assert_close(actual, desired, tier="standard", rtol=1e-8)
