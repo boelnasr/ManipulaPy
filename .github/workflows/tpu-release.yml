@@ -87,7 +87,7 @@ jobs:
           timeout --signal=TERM --kill-after=30s 24m \
             gcloud compute tpus tpu-vm ssh "$TPU_NAME" \
             --project="$PROJECT_ID" --zone="$TPU_ZONE" \
-            --command="git clone -q https://github.com/boelnasr/ManipulaPy.git /tmp/mp-driver && python3 /tmp/mp-driver/scripts/run_tpu_contract_colab.py ${GITHUB_SHA} --workdir ~"
+            --command="bash -lc 'set -euo pipefail; git clone -q https://github.com/boelnasr/ManipulaPy.git /tmp/mp-driver; git -C /tmp/mp-driver checkout -q ${GITHUB_SHA}; python3 /tmp/mp-driver/scripts/run_tpu_contract_colab.py ${GITHUB_SHA} --workdir ~'"
 
       - name: Collect TPU JUnit evidence
         if: always()
