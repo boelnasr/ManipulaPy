@@ -124,12 +124,12 @@ jax-cpu = ["jax[cpu]>=0.6.0; python_version >= '3.10'"]
 jax-cuda = [
     "jax[cuda12]>=0.6.0; sys_platform == 'linux' and python_version >= '3.10'",
 ]
-# There is deliberately no `jax-tpu` extra. Validating one on a real TPU v5e
-# showed XLA:TPU implements no float64 LU decomposition and no int64 dot, so
-# `inv`, `solve` and every dynamics path built on them raise UNIMPLEMENTED; and
-# float64 matmul that does run lands at float32 accuracy (~3e-8 against NumPy).
-# This backend enables jax_enable_x64 unconditionally, so TPU cannot satisfy its
-# contract. Restoring the extra requires a per-platform precision domain first.
+# JAX 0.11.2 is the version validated on TPU v5e, and it needs Python 3.12.
+# `jax[tpu]` pins `libtpu==0.0.48.*`. TPU float64 is emulated, so see the
+# Backends guide's accuracy tiers. Linux only; `all` keeps CPU JAX only.
+jax-tpu = [
+    "jax[tpu]>=0.11.2; sys_platform == 'linux' and python_version >= '3.12'",
+]
 
 # Convenience: install everything (no self-references — the resolver
 # handles direct deps more reliably than ``ManipulaPy[simulation,...]``).

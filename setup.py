@@ -83,6 +83,9 @@ setup(
         'jax-cuda': [
             "jax[cuda12]>=0.6.0; sys_platform == 'linux' and python_version >= '3.10'",
         ],
+        'jax-tpu': [
+            "jax[tpu]>=0.11.2; sys_platform == 'linux' and python_version >= '3.12'",
+        ],
         'all': [
             'pybullet>=3.2.5,<4.0',
             'trimesh>=3.9.14',
