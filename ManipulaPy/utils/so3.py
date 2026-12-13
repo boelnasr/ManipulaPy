@@ -114,7 +114,7 @@ def skew_symmetric_to_vector(matrix) -> NDArray:
     return b.stack((matrix[2, 1], matrix[0, 2], matrix[1, 0]))
 
 
-def _theta_over_sin_theta(b: Any, cos_theta: Any) -> Any:
+def _theta_over_sin_theta(b: Any, R: Any, cos_theta: Any) -> Any:
     """Return ``theta / sin(theta)`` as a locally smooth function of ``cos(theta)``.
 
     The rotation vector of a matrix logarithm is ``0.5 * (theta / sin theta) *
@@ -133,15 +133,29 @@ def _theta_over_sin_theta(b: Any, cos_theta: Any) -> Any:
     from the ``cos_theta = 1`` singularity so the inactive Taylor-region gradient
     stays finite (masking a value does not mask the gradient of a singular
     subexpression).
+
+    JAX on a TPU takes the exact form as ``atan2(s, cos_theta) / s`` with
+    ``s = |vee(R - R.T)| / 2``, the angle and sine of ``_log_angle``. A 0-d
+    ``arccos`` with a result above pi/2 is only float32-accurate there, which
+    left the log gradient 2e-5 off at theta = 3 (finding D5). A value error in
+    ``atan2`` cancels in the rotation vector's derivative instead, because
+    ``vee = 2 s n`` carries the same ``s``. Both ends stay finite without a
+    clamp: ``atan2``'s partials are bounded and ``s >= sqrt(1e-30) / 2``.
     """
     u = 1.0 - cos_theta
     near_zero = cos_theta > 1 - 5e-5
-    # Clamp BOTH endpoints: at an exact half turn about a coordinate axis
-    # cos_theta is exactly -1, so an unclamped arccos(-1) in this (inactive)
-    # generic branch has an infinite derivative, and ``where`` propagates
-    # 0 * inf = NaN into the selected half-turn branch.
-    c_safe = b.clip(cos_theta, -1.0 + 1e-7, 1.0 - 1e-7)
-    exact = b.arccos(c_safe) / b.sqrt(b.maximum(1 - c_safe * c_safe, b.asarray(1e-30)))
+    if _is_jax_on_tpu(b):
+        sin_theta = _log_sin(b, R)
+        exact = b.arctan2(sin_theta, cos_theta) / sin_theta
+    else:
+        # Clamp BOTH endpoints: at an exact half turn about a coordinate axis
+        # cos_theta is exactly -1, so an unclamped arccos(-1) in this (inactive)
+        # generic branch has an infinite derivative, and ``where`` propagates
+        # 0 * inf = NaN into the selected half-turn branch.
+        c_safe = b.clip(cos_theta, -1.0 + 1e-7, 1.0 - 1e-7)
+        exact = b.arccos(c_safe) / b.sqrt(
+            b.maximum(1 - c_safe * c_safe, b.asarray(1e-30))
+        )
     taylor = 1.0 + u / 3.0 + u * u * (4.0 / 45.0)
     return b.where(near_zero, taylor, exact)
 
@@ -180,9 +194,13 @@ def _log_angle(b: Any, R: Any, cos_theta: Any) -> Any:
     at an exact half turn, where ``vee`` vanishes and the log is a true branch
     point.
     """
+    return b.arctan2(_log_sin(b, R), cos_theta)
+
+
+def _log_sin(b: Any, R: Any) -> Any:
+    """Return ``sin theta = |vee(R - R.T)| / 2``, with ``|vee|^2`` floored."""
     vee = b.stack((R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]))
-    sin_theta = b.sqrt(b.maximum(b.sum(vee * vee), b.asarray(_tiny_floor(b)))) / 2
-    return b.arctan2(sin_theta, cos_theta)
+    return b.sqrt(b.maximum(b.sum(vee * vee), b.asarray(_tiny_floor(b)))) / 2
 
 
 def MatrixLog3(R) -> NDArray:
@@ -195,7 +213,7 @@ def MatrixLog3(R) -> NDArray:
     # 0.5 * (theta/sin theta) * (R - R.T): the small-angle branch is folded into
     # the Taylor-safe coefficient so the rotation vector is locally smooth (finite
     # gradient) through the identity, not just finite in value.
-    generic = 0.5 * _theta_over_sin_theta(b, cos_theta) * skew_part
+    generic = 0.5 * _theta_over_sin_theta(b, R, cos_theta) * skew_part
     # The generic 0.5 * (theta/sin theta) * (R - R.T) form is smooth in value but
     # numerically unstable in the backward pass as theta -> pi: the coefficient
     # theta/sin theta diverges while vee(R - R.T) -> 0, so the gradient is a large

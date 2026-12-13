@@ -390,6 +390,19 @@ def test_jax_log_gradient_matches_finite_difference_in_smooth_interior(axis, ang
     assert_close(actual, expected, tier=log_tier(angle), rtol=1e-5, atol=1e-7)
 
 
+def _primitive_names(jaxpr):
+    """Every primitive name in ``jaxpr``, nested ``jit`` sub-jaxprs included."""
+    names = set()
+    for eqn in jaxpr.eqns:
+        names.add(eqn.primitive.name)
+        for param in eqn.params.values():
+            for sub in param if isinstance(param, (list, tuple)) else (param,):
+                sub = getattr(sub, "jaxpr", sub)
+                if hasattr(sub, "eqns"):
+                    names |= _primitive_names(sub)
+    return names
+
+
 # --------------------------------------------------------------------------- #
 # Production-dispatch gradient contract (Torch backend, is_concrete=False).
 #
@@ -932,6 +945,16 @@ def _numpy_log6_vec(theta):
         return np.asarray(utils.se3ToVec(utils.MatrixLog6(transform)))
 
 
+def _jax_log6_vec(theta, axis=_LOG6_AXIS):
+    """The JAX counterpart of ``_numpy_log6_vec``; call it under the JAX backend."""
+    import jax.numpy as jnp
+
+    rot = utils.MatrixExp3(utils.VecToso3(jnp.asarray(axis, dtype=jnp.float64) * theta))
+    top = jnp.concatenate([rot, jnp.asarray(_FIXED_P).reshape(3, 1)], axis=1)
+    transform = jnp.concatenate([top, jnp.asarray([[0.0, 0.0, 0.0, 1.0]])], axis=0)
+    return utils.se3ToVec(utils.MatrixLog6(transform))
+
+
 def _numpy_exp3_flat(theta):
     """Host flattened ``MatrixExp3`` of a z rotation by ``theta``."""
     with use_backend("numpy"):
@@ -1031,6 +1054,91 @@ def _d4_functions(jnp):
             alpha=0.5,
         ),
     }
+
+
+def _model_tpu_transcendentals(monkeypatch, jax, jnp):
+    """Give the JAX backend's 0-d transcendentals the TPU's float32-level error.
+
+    The diagnostic run (finding D5) measured that on 0-d operands TPU ``cos``,
+    and ``arccos``/``arctan2`` with a result above pi/2, are only
+    float32-accurate, while ``sin``, ``sqrt``, division and the derivative
+    rules are float64. The model rounds those values to float32, keeps the
+    derivative rules exact and uses the modelled ``cos`` in ``sin``'s
+    derivative, as the TPU does. It tracks the TPU's log-gradient errors
+    within about 3.5x.
+    """
+    from ManipulaPy.backend import jax_backend
+
+    def float32_valued(value, inaccurate):
+        rounded = value.astype(jnp.float32).astype(value.dtype)
+        return jnp.where(inaccurate, rounded, value) if value.ndim == 0 else value
+
+    @jax.custom_jvp
+    def cos(x):
+        return float32_valued(jnp.cos(x), True)
+
+    @jax.custom_jvp
+    def sin(x):
+        return jnp.sin(x)
+
+    @jax.custom_jvp
+    def arccos(x):
+        value = jnp.arccos(x)
+        return float32_valued(value, value > np.pi / 2)
+
+    @jax.custom_jvp
+    def arctan2(y, x):
+        value = jnp.arctan2(y, x)
+        return float32_valued(value, value > np.pi / 2)
+
+    cos.defjvp(lambda p, t: (cos(p[0]), -jnp.sin(p[0]) * t[0]))
+    sin.defjvp(lambda p, t: (sin(p[0]), cos(p[0]) * t[0]))
+    arccos.defjvp(lambda p, t: (arccos(p[0]), -t[0] / jnp.sqrt(1 - p[0] * p[0])))
+    arctan2.defjvp(
+        lambda p, t: (
+            arctan2(*p),
+            (p[1] * t[0] - p[0] * t[1]) / (p[0] * p[0] + p[1] * p[1]),
+        )
+    )
+    backend = jax_backend.JaxBackend
+    monkeypatch.setattr(backend, "cos", lambda self, x: cos(self.asarray(x)))
+    monkeypatch.setattr(backend, "sin", lambda self, x: sin(self.asarray(x)))
+    monkeypatch.setattr(backend, "arccos", lambda self, x: arccos(self.asarray(x)))
+    monkeypatch.setattr(
+        backend,
+        "arctan2",
+        lambda self, y, x: arctan2(self.asarray(y), self.asarray(x)),
+    )
+
+
+# Every component of vee(R - R.T) is nonzero about this axis.
+_TPU_ROUTE_AXIS = np.array([1.0, 2.0, -1.0]) / np.sqrt(6.0)
+# Angles of the log tests, near 0 and near pi included. Above about 0.01 rad
+# at least one reformulated coefficient is active (theta / sin theta below
+# pi - 0.01, the Phi^2 one above 0.1).
+_TPU_ROUTE_ANGLES = (
+    (0.0, 1e-8, 1e-6, 1e-4, 1e-3, 1e-2)
+    + (0.0999, 0.1, 0.1001, 0.5, np.pi / 2, 1.5, 3.0, 3.1)
+    + (np.pi - 0.2, np.pi - 1e-2, np.pi - 1e-4, np.pi - 1e-8, np.pi)
+)
+
+
+def _log6_derivative_closed_form(n, theta):
+    """``d/dtheta`` of the log6 vector of ``(exp(n^ theta), _FIXED_P)``.
+
+    ``n`` is a unit axis and theta is in ``[0, pi)``. The angular part is
+    ``n``. The translational part is ``(-N/2 + c N^2) p`` with ``N = n^`` and
+    ``c = d/dtheta (1 - (theta/2) cot(theta/2)) = (theta - sin theta) /
+    (4 sin^2(theta/2))``. Below 0.1 rad the series ``theta/6 + theta^3/180 +
+    theta^5/5040 + theta^7/151200`` (good to 1e-14 there) replaces the
+    cancelling ``theta - sin theta``.
+    """
+    n_hat = np.array([[0.0, -n[2], n[1]], [n[2], 0.0, -n[0]], [-n[1], n[0], 0.0]])
+    if theta < 0.1:
+        c = theta / 6 + theta**3 / 180 + theta**5 / 5040 + theta**7 / 151200
+    else:
+        c = (theta - math.sin(theta)) / (4 * math.sin(theta / 2) ** 2)
+    return np.concatenate([n, (-0.5 * n_hat + c * n_hat @ n_hat) @ _FIXED_P])
 
 
 class TestJaxProductionGradientContract:
@@ -1646,6 +1754,136 @@ class TestJaxProductionGradientContract:
 
         assert_close(
             theta, math.sqrt(floor) / 2, tier=log_tier(0.0), rtol=1e-12, atol=0.0
+        )
+
+    @pytest.mark.parametrize(
+        "function, cpu_carriers",
+        [("MatrixLog3", {"acos"}), ("MatrixLog6", {"acos", "cos"})],
+    )
+    def test_tpu_route_log_takes_no_cos_or_acos(
+        self, monkeypatch, function, cpu_carriers
+    ):
+        """On a TPU the log's forward pass has no ``cos`` and no ``arccos``.
+
+        Those are the two 0-d ops the diagnostic run found only
+        float32-accurate on a TPU (finding D5): ``arccos`` in the
+        ``theta / sin theta`` coefficient and ``2 (1 - cos theta)`` in the
+        ``Phi^2`` coefficient of ``theta G^-1``. The TPU route takes
+        ``atan2(s, c) / s`` and ``4 sin^2(theta / 2)`` instead; the CPU route
+        keeps both carriers.
+        """
+        jax, jnp = _requires_jax()
+        from ManipulaPy.backend import jax_backend
+
+        size = 3 if function == "MatrixLog3" else 4
+
+        def primitives(tpu):
+            monkeypatch.setattr(jax_backend, "_on_tpu", lambda: tpu)
+            log = getattr(utils, function)
+            with use_backend("jax"):
+                # A fresh function per route: make_jaxpr caches traces per
+                # function.
+                jaxpr = jax.make_jaxpr(lambda T: log(T))(jnp.eye(size))
+            return _primitive_names(jaxpr.jaxpr)
+
+        assert cpu_carriers <= primitives(False)
+        assert {"acos", "cos"}.isdisjoint(primitives(True))
+
+    @pytest.mark.parametrize("theta_val", [0.1001, 0.5, 1.5, 3.0, 3.1])
+    def test_tpu_route_log6_gradient_survives_the_tpu_transcendental_model(
+        self, monkeypatch, theta_val
+    ):
+        """The TPU route meets the exact-branch gradient test under TPU error.
+
+        Under ``_model_tpu_transcendentals`` the CPU formulation misses the
+        source test's tolerance at 0.1001 (the translational part, from
+        ``2 (1 - cos theta)``: 6.4e-5) and at 3.1 (the ``arccos`` coefficient:
+        1.2e-3); the TPU v5e run measured 1.78e-5 at 0.1001. 3.1 extends the
+        source test's angles towards pi, where the model shows the ``arccos``
+        error growing; its step stays far from the cut at pi.
+        """
+        jax, jnp = _requires_jax()
+        from ManipulaPy.backend import jax_backend
+
+        monkeypatch.setattr(jax_backend, "_on_tpu", lambda: True)
+        _model_tpu_transcendentals(monkeypatch, jax, jnp)
+        with use_backend("jax"):
+            actual = np.asarray(jax.jacrev(_jax_log6_vec)(jnp.asarray(theta_val)))
+
+        expected = _central_derivative(_numpy_log6_vec, theta_val, 1e-5)
+
+        assert np.all(np.isfinite(actual))
+        assert_close(actual, expected, tier=log_tier(theta_val), rtol=1e-5, atol=1e-6)
+
+    @pytest.mark.parametrize("theta_val", _TPU_ROUTE_ANGLES)
+    def test_tpu_route_log_matches_the_cpu_formulation(self, monkeypatch, theta_val):
+        """The TPU route's log equals the host NumPy log, and its gradient is finite.
+
+        NumPy runs the CPU formulation on the host, and the rotation is built
+        there too, so the comparison measures float64 rounding on CPU and the
+        TPU log's own error on a TPU. The largest CPU difference, 2.7e-13 at
+        3.1, is the ``arccos`` form's conditioning. The gradient's values are
+        checked against the closed form below; at pi - 1e-8 and pi only its
+        finiteness is required, as in
+        ``test_matrix_log6_gradient_is_finite_at_the_half_turn``.
+        """
+        jax, jnp = _requires_jax()
+        from ManipulaPy.backend import jax_backend
+
+        with use_backend("numpy"):
+            transform = np.eye(4)
+            transform[:3, :3] = utils.MatrixExp3(
+                utils.VecToso3(_TPU_ROUTE_AXIS * theta_val)
+            )
+            transform[:3, 3] = _FIXED_P
+            expected = np.asarray(utils.se3ToVec(utils.MatrixLog6(transform)))
+        monkeypatch.setattr(jax_backend, "_on_tpu", lambda: True)
+        with use_backend("jax"):
+            actual = np.asarray(
+                utils.se3ToVec(utils.MatrixLog6(jnp.asarray(transform)))
+            )
+            grad = np.asarray(
+                jax.jacrev(lambda t: _jax_log6_vec(t, _TPU_ROUTE_AXIS))(
+                    jnp.asarray(theta_val)
+                )
+            )
+
+        tier = log_tier(theta_val)
+        assert_close(actual, expected, tier=tier, rtol=1e-11, atol=1e-12)
+        assert np.all(np.isfinite(grad)), f"non-finite gradient: {grad}"
+
+    @pytest.mark.parametrize(
+        "theta_val, tol",
+        [(t, 1e-9) for t in _TPU_ROUTE_ANGLES if t <= 1e-2]
+        + [(t, 1e-11) for t in _TPU_ROUTE_ANGLES if 1e-2 < t < np.pi - 1e-6],
+    )
+    def test_tpu_route_log_gradient_matches_the_closed_form(
+        self, monkeypatch, theta_val, tol
+    ):
+        """The TPU route's log6 gradient is the exact derivative to rounding.
+
+        The function is the exact-branch test's, about z with translation
+        ``_FIXED_P``. The CPU formulation meets the same closed form to 5.1e-11
+        (at pi - 0.01, through its ``arccos`` conditioning); the TPU route meets
+        it to 5.8e-14 wherever a reformulated coefficient is active. At 0.01
+        rad and below both routes share the log's Taylor coefficients, whose
+        derivative is good to 5.6e-10 there, hence 1e-9, the near-identity log3
+        test's tolerance.
+        """
+        jax, jnp = _requires_jax()
+        from ManipulaPy.backend import jax_backend
+
+        monkeypatch.setattr(jax_backend, "_on_tpu", lambda: True)
+        with use_backend("jax"):
+            grad = np.asarray(jax.jacrev(_jax_log6_vec)(jnp.asarray(theta_val)))
+
+        assert np.all(np.isfinite(grad)), f"non-finite gradient: {grad}"
+        assert_close(
+            grad,
+            _log6_derivative_closed_form(_LOG6_AXIS, theta_val),
+            tier=log_tier(theta_val),
+            rtol=tol,
+            atol=tol,
         )
 
     def test_condition_number_gradient_matches_finite_difference(self):
