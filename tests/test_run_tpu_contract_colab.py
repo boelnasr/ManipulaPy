@@ -71,8 +71,8 @@ def test_summarize_tolerances_reports_the_worst_case():
         "unmeasured": 0,
         "max_rel": 4e-7,
         "max_abs": 5e-9,
-        "pass_max_rel": 1e-8,  # Task 13 sets the tiers from passing rows only
-        "pass_max_abs": 1e-9,
+        "passed_max_rel": 1e-8,  # Task 13 sets the tiers from passing rows only
+        "passed_max_abs": 1e-9,
         "worst_rel_test": "b",
     }
     assert summary["near_singular"]["count"] == 1
@@ -99,8 +99,8 @@ def test_summarize_tolerances_counts_unmeasured_rows_outside_the_maxima():
         "unmeasured": 1,
         "max_rel": 3e-8,
         "max_abs": 2e-9,
-        "pass_max_rel": 3e-8,
-        "pass_max_abs": 2e-9,
+        "passed_max_rel": 3e-8,
+        "passed_max_abs": 2e-9,
         "worst_rel_test": "b",
     }
     assert summary["log_grad"] == {
@@ -109,8 +109,8 @@ def test_summarize_tolerances_counts_unmeasured_rows_outside_the_maxima():
         "unmeasured": 1,
         "max_rel": 0.0,
         "max_abs": 0.0,
-        "pass_max_rel": 0.0,
-        "pass_max_abs": 0.0,
+        "passed_max_rel": 0.0,
+        "passed_max_abs": 0.0,
         "worst_rel_test": None,
     }
 
@@ -135,7 +135,7 @@ def test_print_tolerances_shows_the_passing_only_maxima(tmp_path, capsys):
     assert (
         "  standard       count=2 failed=1 unmeasured=0 "
         "max_rel=6.000e-02 max_abs=5.000e-03 "
-        "pass_max_rel=3.000e-08 pass_max_abs=2.000e-09 worst_rel_test=b"
+        "passed_max_rel=3.000e-08 passed_max_abs=2.000e-09 worst_rel_test=b"
     ) in capsys.readouterr().out.splitlines()
 
 
