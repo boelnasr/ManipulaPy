@@ -16,16 +16,16 @@ authors = [
 description = "Differentiable, GPU-accelerated robotic manipulator analysis and control — kinematics, dynamics, planning and control on NumPy, CuPy, PyTorch, or JAX"
 readme = "README.md"
 license = {text = "AGPL-3.0-or-later"}
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Scientific/Engineering :: Physics",
@@ -113,16 +113,12 @@ cuda = ["cupy-cuda12x>=13.0,<14.0; sys_platform != 'darwin'"]
 # Floors are set to what the backends were actually validated against, not to
 # the oldest version that might import.
 pytorch = ["torch>=2.7.1"]
-# JAX 0.6 declares requires-python >=3.10, but this package supports >=3.9. An
-# unmarked JAX requirement therefore makes the extra unresolvable on 3.9 rather
-# than merely unavailable, so every JAX requirement carries a python_version
-# marker. On 3.9 these extras install as a no-op and the JAX backend is absent.
-jax-cpu = ["jax[cpu]>=0.6.0; python_version >= '3.10'"]
+jax-cpu = ["jax[cpu]>=0.6.0"]
 # jax[cuda12] pulls its nvidia-* wheels from PyPI proper, so no extra index is
 # needed — do NOT add one with --extra-index-url, which is dependency-confusion
 # bait. Linux only: jax publishes no CUDA wheels for macOS or Windows.
 jax-cuda = [
-    "jax[cuda12]>=0.6.0; sys_platform == 'linux' and python_version >= '3.10'",
+    "jax[cuda12]>=0.6.0; sys_platform == 'linux'",
 ]
 # JAX 0.11.2 is the version validated on TPU v5e, and it needs Python 3.12.
 # `jax[tpu]` pins `libtpu==0.0.48.*`. TPU float64 is emulated, so see the
@@ -142,9 +138,8 @@ all = [
     "scikit-learn>=1.5.0",
     "cupy-cuda12x>=13.0,<14.0; sys_platform != 'darwin'",
     # CPU JAX, not jax[cuda12]: `all` must stay installable on machines with no
-    # CUDA. GPU JAX is an explicit opt-in via [jax-cuda]. The python_version
-    # marker keeps `all` resolvable on 3.9, which JAX 0.6 does not support.
-    "jax[cpu]>=0.6.0; python_version >= '3.10'",
+    # CUDA. GPU JAX is an explicit opt-in via [jax-cuda].
+    "jax[cpu]>=0.6.0",
 ]
 
 # Alternative GPU options for legacy CUDA versions and AMD/PyCUDA paths.
@@ -175,11 +170,6 @@ dev = [
     "mypy>=0.950",
     "pre-commit>=2.15.0",
     "tox>=4.0.0",
-    # tests/test_packaging_metadata.py falls back to tomli where tomllib does
-    # not exist. It currently arrives only as a transitive dependency of
-    # coverage[toml]; declare it so the packaging gate cannot be broken by an
-    # unrelated dependency change.
-    "tomli>=1.2.0;python_version<'3.11'",
 ]
 
 # Documentation dependencies
@@ -202,7 +192,6 @@ ci = [
     "pytest-timeout>=2.1.0",
     "coverage[toml]>=6.0.0",
     "opencv-python-headless>=4.8.1.78",
-    "tomli>=1.2.0;python_version<'3.11'",
 ]
 
 # Testing combinations - now reference the main package since it includes everything
@@ -470,7 +459,7 @@ output = "coverage.json"
 
 [tool.black]
 line-length = 88
-target-version = ["py39", "py310", "py311", "py312"]
+target-version = ["py311", "py312", "py313", "py314"]
 include = "\\.pyi?$"
 extend-exclude = '''
 /(
@@ -533,7 +522,7 @@ skip_glob = [
 sections = ["FUTURE", "STDLIB", "THIRDPARTY", "FIRSTPARTY", "LOCALFOLDER"]
 
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false
@@ -569,7 +558,7 @@ module = [
 ignore_missing_imports = true
 
 [tool.ruff]
-target-version = "py39"
+target-version = "py311"
 line-length = 88
 select = [
     "E",  # pycodestyle errors
@@ -635,7 +624,7 @@ wrap-descriptions = 88
 legacy_tox_ini = """
 [tox]
 isolated_build = true
-envlist = py39,py310,py311,py312,coverage,docs,lint
+envlist = py311,py312,py313,py314,coverage,docs,lint
 
 [testenv]
 extras = 

@@ -3,13 +3,8 @@
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # Python 3.9 and 3.10
-    import tomli as tomllib
-
 
 PYPROJECT = Path(__file__).parents[1] / "pyproject.toml"
 
@@ -46,16 +41,23 @@ def test_accelerators_remain_optional_and_only_jax_tpu_installs_tpu_jax() -> Non
     )
 
 
+# Oldest Python each JAX floor used in the extras supports (its requires-python).
+# A new JAX floor must be recorded here before the test below accepts it.
+_JAX_FLOOR_MIN_PYTHON = {"0.6.0": 10, "0.11.2": 12}
+
+
 def test_every_jax_requirement_is_gated_off_unsupported_pythons() -> None:
     """No extra may become unresolvable on a supported Python.
 
-    ``requires-python`` admits 3.9, but JAX 0.6 declares ``>=3.10``. An
-    unmarked JAX requirement does not merely leave the backend unavailable
-    there -- it makes ``pip install "ManipulaPy[all]"`` fail to resolve on an
-    interpreter the project claims to support.
+    ``requires-python`` admits 3.11. JAX 0.6 declares ``>=3.10``, so
+    ``jax>=0.6.0`` needs no marker, but JAX 0.11.2 declares ``>=3.12``. An
+    unmarked requirement on a JAX floor newer than the project's own does not
+    merely leave the backend unavailable there -- it makes
+    ``pip install "ManipulaPy[...]"`` fail to resolve on an interpreter the
+    project claims to support.
     """
     project = _project_metadata()
-    assert project["requires-python"] == ">=3.9"
+    assert project["requires-python"] == ">=3.11"
 
     jax_requirements = [
         dependency
@@ -65,8 +67,11 @@ def test_every_jax_requirement_is_gated_off_unsupported_pythons() -> None:
     ]
     assert jax_requirements, "expected JAX to appear in at least one extra"
     for dependency in jax_requirements:
-        match = re.search(r"python_version >= '3\.(\d+)'", dependency)
-        assert match is not None and int(match.group(1)) >= 10, dependency
+        jax_floor = re.search(r">=\s*([\d.]+)", dependency).group(1)
+        needs = _JAX_FLOOR_MIN_PYTHON[jax_floor]
+        if needs > 11:
+            match = re.search(r"python_version >= '3\.(\d+)'", dependency)
+            assert match is not None and int(match.group(1)) >= needs, dependency
 
 
 SETUP_PY = Path(__file__).parents[1] / "setup.py"

@@ -78,10 +78,10 @@ setup(
             'torch>=2.7.1',
         ],
         'jax-cpu': [
-            "jax[cpu]>=0.6.0; python_version >= '3.10'",
+            "jax[cpu]>=0.6.0",
         ],
         'jax-cuda': [
-            "jax[cuda12]>=0.6.0; sys_platform == 'linux' and python_version >= '3.10'",
+            "jax[cuda12]>=0.6.0; sys_platform == 'linux'",
         ],
         'jax-tpu': [
             "jax[tpu]>=0.11.2; sys_platform == 'linux' and python_version >= '3.12'",
@@ -94,7 +94,7 @@ setup(
             'torch>=2.7.1',
             'scikit-learn>=1.5.0',
             "cupy-cuda12x>=13.0,<14.0; sys_platform != 'darwin'",
-            "jax[cpu]>=0.6.0; python_version >= '3.10'",
+            "jax[cpu]>=0.6.0",
         ],
         'gpu-cuda11': [
             "cupy-cuda11x>=13.0,<14.0; sys_platform != 'darwin'",
@@ -127,7 +127,6 @@ setup(
             'mypy>=0.950',
             'pre-commit>=2.15.0',
             'tox>=4.0.0',
-            "tomli>=1.2.0;python_version<'3.11'",
         ],
         'docs': [
             'sphinx>=8.0.0,<9.0.0',
@@ -146,7 +145,6 @@ setup(
             'pytest-timeout>=2.1.0',
             'coverage[toml]>=6.0.0',
             'opencv-python-headless>=4.8.1.78',
-            "tomli>=1.2.0;python_version<'3.11'",
         ],
         'test-minimal': [
             'ManipulaPy[minimal,dev]',
@@ -164,10 +162,10 @@ setup(
         'Development Status :: 4 - Beta',
         'Intended Audience :: Science/Research',
         'Programming Language :: Python :: 3',
-        'Programming Language :: Python :: 3.9',
-        'Programming Language :: Python :: 3.10',
         'Programming Language :: Python :: 3.11',
         'Programming Language :: Python :: 3.12',
+        'Programming Language :: Python :: 3.13',
+        'Programming Language :: Python :: 3.14',
         'License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)',
         'Topic :: Scientific/Engineering :: Artificial Intelligence',
         'Topic :: Scientific/Engineering :: Physics',
@@ -179,7 +177,7 @@ setup(
     ],
     
     # Python version requirements
-    python_requires=">=3.9",
+    python_requires=">=3.11",
     
     # Legacy package-data path follows MANIFEST.in: URDF/docs only, not meshes.
     include_package_data=True,

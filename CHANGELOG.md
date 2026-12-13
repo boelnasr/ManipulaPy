@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.5.0] — Unreleased
 
 ### Changed
+- **Python 3.11–3.14 are supported; 3.9 and 3.10 are dropped.**
+  `requires-python` is now `>=3.11`, and the classifiers and the CI
+  regression matrix cover 3.11, 3.12, 3.13 and 3.14. Python 3.9 reached end
+  of life in October 2025 and 3.10 in October 2026; pip keeps users on those
+  versions at 1.4.x. The `python_version` markers that existed only for them
+  (on the JAX extras and `tomli`) are gone. Python 3.15 waits for CuPy and
+  numba to publish 3.15 wheels.
 - **NumPy 2.5 is supported: `numba` is now bounded `>=0.60,<0.68`** in
   `pyproject.toml` (core and `minimal` extras), `setup.py` and
   `requirements.txt`. This is the deliberate raise that 1.4.1 promised.
