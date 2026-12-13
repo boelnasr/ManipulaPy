@@ -11,6 +11,7 @@ import pytest
 
 import ManipulaPy.control as control
 import ManipulaPy.control.manipulator_controller as implementation
+from tests._class_namespace import class_namespace
 
 
 PACKAGE_NAMES = frozenset(
@@ -141,7 +142,7 @@ def test_historical_module_package_and_class_surfaces_are_exact():
     cls = implementation.ManipulatorController
     assert _names(control) == PACKAGE_NAMES
     assert _names(implementation) == IMPLEMENTATION_NAMES
-    assert frozenset(cls.__dict__) == CLASS_NAMES
+    assert class_namespace(cls) == CLASS_NAMES
     assert cls.__bases__ == (object,)
     assert cls.__mro__ == (cls, object)
 

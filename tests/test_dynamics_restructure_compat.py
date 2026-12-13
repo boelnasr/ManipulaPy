@@ -17,6 +17,7 @@ import ManipulaPy.dynamics.id_fd as id_fd
 import ManipulaPy.dynamics.manipulator_dynamics as implementation
 import ManipulaPy.dynamics.mass_matrix as mass_matrix
 from ManipulaPy.kinematics import SerialManipulator
+from tests._class_namespace import class_namespace
 
 
 _BASE_IMPLEMENTATION_NAMES = frozenset(
@@ -130,7 +131,7 @@ def test_facade_and_class_names_are_frozen():
     assert implementation_names == (
         _BASE_IMPLEMENTATION_NAMES | _RESTRUCTURING_IMPLEMENTATION_NAMES
     )
-    assert frozenset(implementation.ManipulatorDynamics.__dict__) == _BASE_CLASS_NAMES
+    assert class_namespace(implementation.ManipulatorDynamics) == _BASE_CLASS_NAMES
 
 
 def test_historical_package_namespace_and_star_import_are_frozen():

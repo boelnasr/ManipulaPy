@@ -13,6 +13,7 @@ import numpy as np
 import ManipulaPy
 import ManipulaPy.kinematics as kinematics
 import ManipulaPy.kinematics.serial_manipulator as implementation
+from tests._class_namespace import class_namespace
 from tests._signature_norm import canonical_signature
 
 
@@ -221,7 +222,7 @@ def test_serial_manipulator_identity_surface_and_mro_are_preserved():
     assert ManipulaPy.SerialManipulator is cls
     assert cls.__bases__ == (object,)
     assert cls.__mro__ == (cls, object)
-    assert set(vars(cls)) == EXPECTED_CLASS_NAMESPACE
+    assert class_namespace(cls) == EXPECTED_CLASS_NAMESPACE
 
 
 def test_moved_method_owners_descriptors_and_signatures_are_preserved():
