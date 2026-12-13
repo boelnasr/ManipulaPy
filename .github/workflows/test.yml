@@ -100,7 +100,9 @@ jobs:
 
   non-tpu-regression:
     name: non-tpu-regression (${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    # ubuntu-latest (26.04) has no Python 3.9 build; the package still
+    # declares requires-python >=3.9, so its floor runs on 24.04.
+    runs-on: ${{ matrix.python-version == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -438,7 +440,8 @@ jobs:
 
   build-check:
     name: build-check
-    runs-on: ubuntu-latest
+    # Builds on the Python 3.9 floor, which ubuntu-latest (26.04) lacks.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
