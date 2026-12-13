@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Canonicalise NumPy-version-variant spellings in rendered signatures.
+"""Canonicalise NumPy- and Python-version-variant spellings in rendered signatures.
+
+The Python axis is narrower: 3.14 renders ``typing.Union``/``Optional`` as
+``X | Y`` / ``X | None``, which is rewritten to the pre-3.14 ``Union[...]`` /
+``Optional[...]`` spelling (see ``_legacy_unions``). The rest of this docstring
+covers the NumPy axis.
 
 ``numpy.typing.NDArray[np.float64]`` is an alias whose repr embeds NumPy's own
 shape type-parameter, and NumPy has respelled it four times across 2.x:
@@ -46,7 +51,7 @@ import ast
 import inspect
 import re
 import textwrap
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, List, Tuple
 
 # Every shape spelling NumPy 2.x has shipped, times the typing.-prefix variants
 # inspect.formatannotation can produce. Enumerated literally (never a wildcard)
@@ -84,10 +89,91 @@ def _expand_bare_ndarray(match: "re.Match[str]") -> str:
     return f"{_CANONICAL_PREFIX}numpy.dtype[{match.group(1)}]]"
 
 
+# Python 3.14 renders ``typing.Union``/``Optional`` with PEP 604 syntax
+# (``X | Y``, ``X | None``); 3.13 and earlier spell the same objects
+# ``Union[X, Y]``, ``Optional[X]`` and ``Union[X, Y, NoneType]``. The interpreter
+# picks the spelling, so 3.14's is rewritten to the older one, which is what the
+# checked-in goldens contain. What the author wrote (``Optional[X]`` or
+# ``X | None``) is still frozen by the annotation-source facet.
+_UNION_SEPARATOR = " | "
+# Separators between the pieces of a rendered signature that can hold an
+# annotation: parameters and type arguments, ``name: annotation``,
+# ``annotation = default`` and the return arrow.
+_PIECE_SEPARATORS = (", ", ": ", " = ", " -> ")
+_CLOSERS = {"[": "]", "(": ")", "{": "}"}
+
+
+def _legacy_union(operands: List[str]) -> str:
+    """Spell a union the way ``typing`` renders it on Python 3.13 and earlier."""
+    if "None" in operands:
+        others = [operand for operand in operands if operand != "None"]
+        if len(others) == 1:
+            return f"Optional[{others[0]}]"
+        operands = [
+            "NoneType" if operand == "None" else operand for operand in operands
+        ]
+    return f"Union[{', '.join(operands)}]"
+
+
+def _end_of_quoted(text: str, start: int) -> int:
+    """Index just past the string literal that opens at ``text[start]``."""
+    quote, i = text[start], start + 1
+    while i < len(text) and text[i] != quote:
+        i += 2 if text[i] == "\\" else 1
+    return i + 1
+
+
+def _legacy_unions(text: str, i: int = 0, closer: str = "") -> Tuple[str, int]:
+    """Rewrite the ``X | Y`` unions in ``text[i:]`` up to ``closer``.
+
+    Returns the rewritten text and the index just past ``closer``. Bracketed
+    groups recurse, and quoted defaults are copied verbatim, so a ``|`` inside a
+    string is never read as a union.
+    """
+    out: List[str] = []
+    operands: List[str] = []
+    current: List[str] = []
+
+    def finish_piece() -> None:
+        operands.append("".join(current))
+        out.append(_legacy_union(operands) if len(operands) > 1 else operands[0])
+        operands.clear()
+        current.clear()
+
+    while i < len(text) and text[i] != closer:
+        char = text[i]
+        if char in "'\"":
+            end = _end_of_quoted(text, i)
+            current.append(text[i:end])
+            i = end
+        elif char in _CLOSERS:
+            inner, i = _legacy_unions(text, i + 1, _CLOSERS[char])
+            current.append(char + inner + _CLOSERS[char])
+        elif text.startswith(_UNION_SEPARATOR, i):
+            operands.append("".join(current))
+            current.clear()
+            i += len(_UNION_SEPARATOR)
+        else:
+            separator = next(
+                (sep for sep in _PIECE_SEPARATORS if text.startswith(sep, i)), None
+            )
+            if separator is None:
+                current.append(char)
+                i += 1
+            else:
+                finish_piece()
+                out.append(separator)
+                i += len(separator)
+    finish_piece()
+    return "".join(out), i + 1
+
+
 def canonical_signature(text: str) -> str:
-    """Return ``text`` with NumPy ndarray shape parameters canonicalised."""
+    """Return ``text`` with NumPy ndarray shape parameters and Python 3.14's
+    union spelling canonicalised."""
     text = _BARE_NDARRAY_RE.sub(_expand_bare_ndarray, text)
-    return _SHAPE_RE.sub(_CANONICAL_PREFIX, text)
+    text = _SHAPE_RE.sub(_CANONICAL_PREFIX, text)
+    return _legacy_unions(text)[0]
 
 
 # Recorded instead of an annotation map when the source text cannot be read

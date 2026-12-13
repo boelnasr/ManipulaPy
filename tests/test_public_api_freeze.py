@@ -34,7 +34,7 @@ import sys
 import warnings
 from math import pi
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -573,6 +573,49 @@ def test_normaliser_still_reports_real_signature_drift() -> None:
         assert canonical_signature(variant) != canonical_signature(
             bare
         ), f"normalisation hid real drift in the NumPy 2.5 spelling: {label}"
+
+
+def test_normaliser_collapses_union_spellings_across_python_versions() -> None:
+    """Python 3.14 renders ``Union``/``Optional`` as ``X | Y``; 3.13 and earlier
+    as ``Union[X, Y]`` / ``Optional[X]``. Both normalise to the older spelling,
+    which the golden holds, and a real change inside a union stays visible."""
+
+    def probe(arr, opt=None, many=None, pair=None, flag="a | b"):
+        raise NotImplementedError
+
+    probe.__annotations__ = {
+        "arr": Union[int, List[float]],
+        "opt": Optional[int],
+        "many": Union[int, List[float], None],
+        "pair": Tuple[Optional[int], bool],
+        "flag": str,
+        "return": Optional[Tuple[int, bool]],
+    }
+    expected = (
+        "(arr: Union[int, List[float]], opt: Optional[int] = None, "
+        "many: Union[int, List[float], NoneType] = None, "
+        "pair: Tuple[Optional[int], bool] = None, flag: str = 'a | b') "
+        "-> Optional[Tuple[int, bool]]"
+    )
+    # Rendered by the running interpreter, so this is the 3.14 rewrite on 3.14
+    # and a no-op elsewhere.
+    assert canonical_signature(str(inspect.signature(probe))) == expected
+    # The Python 3.14 rendering, spelled out, on every interpreter.
+    py314 = (
+        "(arr: int | List[float], opt: int | None = None, "
+        "many: int | List[float] | None = None, "
+        "pair: Tuple[int | None, bool] = None, flag: str = 'a | b') "
+        "-> Tuple[int, bool] | None"
+    )
+    assert canonical_signature(py314) == expected
+
+    for label, variant in {
+        "changed union member": py314.replace("opt: int | None", "opt: float | None"),
+        "dropped None": py314.replace("opt: int | None", "opt: int"),
+        "added union member": py314.replace("arr: int |", "arr: int | str |"),
+    }.items():
+        assert variant != py314, f"negative control {label!r} changed nothing"
+        assert canonical_signature(variant) != expected, label
 
 
 # ---------------------------------------------------------------------------
