@@ -16,7 +16,7 @@ from ManipulaPy import utils
 from ManipulaPy.backend import get_backend, use_backend
 from ManipulaPy.dynamics import ManipulatorDynamics
 
-from tests._tpu_tolerance import assert_close, log_tier
+from tests._tpu_tolerance import assert_close, log_tier, on_tpu
 
 
 def _to_host(value):
@@ -305,8 +305,14 @@ def _jax_functions(jax, jnp):
 
     def rotation_log(rotation_matrix):
         cosine = jnp.clip((jnp.trace(rotation_matrix) - 1) / 2, -1.0, 1.0)
-        angle = jnp.arccos(cosine)
         vee = jnp.stack((rotation_matrix[2, 1] - rotation_matrix[1, 2], rotation_matrix[0, 2] - rotation_matrix[2, 0], rotation_matrix[1, 0] - rotation_matrix[0, 1]))
+        if on_tpu():
+            # A 0-d arccos above pi/2 is only float32-accurate on a TPU
+            # (finding D5, case A); atan2 of the sine, as production does.
+            sine = jnp.sqrt(jnp.maximum(jnp.sum(vee * vee), 1e-30)) / 2
+            angle = jnp.arctan2(sine, cosine)
+        else:
+            angle = jnp.arccos(cosine)
         generic = vee / jnp.maximum(2 * jnp.sin(angle), 1e-12)
         c0 = jnp.stack((1 + rotation_matrix[0, 0], rotation_matrix[1, 0], rotation_matrix[2, 0]))
         c1 = jnp.stack((rotation_matrix[0, 1], 1 + rotation_matrix[1, 1], rotation_matrix[2, 1]))
@@ -401,6 +407,69 @@ def _primitive_names(jaxpr):
                 if hasattr(sub, "eqns"):
                     names |= _primitive_names(sub)
     return names
+
+
+def test_jax_prototype_log_angle_is_atan2_on_tpu(monkeypatch):
+    """On a TPU the prototype's angle is ``atan2(|vee|/2, cos)``, not ``arccos``.
+
+    A 0-d ``arccos`` with a result above pi/2 is only float32-accurate on a
+    TPU, and the axis normalisation amplifies it past the log_grad tier at
+    pi - 0.2 (finding D5, case A). The prototype is this file's own reference
+    implementation, so its reformulation lives here, behind ``on_tpu``.
+    """
+    jax = pytest.importorskip("jax", exc_type=ImportError)
+    jax.config.update("jax_enable_x64", True)
+    jnp = pytest.importorskip("jax.numpy", exc_type=ImportError)
+    _, _, rotation_log, _ = _jax_functions(jax, jnp)
+
+    def primitives(tpu):
+        monkeypatch.setitem(globals(), "on_tpu", lambda: tpu)
+        # A fresh function per route: make_jaxpr caches traces per function.
+        jaxpr = jax.make_jaxpr(lambda R: rotation_log(R))(jnp.eye(3))
+        return _primitive_names(jaxpr.jaxpr)
+
+    cpu_route, tpu_route = primitives(False), primitives(True)
+    assert "acos" in cpu_route and "atan2" not in cpu_route
+    assert "atan2" in tpu_route and "acos" not in tpu_route
+
+
+@pytest.mark.parametrize("axis, angle", LOG_CASES + SMOOTH_LOG_CASES)
+def test_jax_prototype_tpu_angle_matches_the_cpu_log(monkeypatch, axis, angle):
+    """On the TPU route the prototype's log agrees with the CPU one to rounding.
+
+    Values at the singular endpoints and in the smooth interior are compared
+    with the host NumPy log that the forward-parity test uses. In the interior,
+    where the derivative exists, the derivative of ``axis * angle`` is compared
+    with its exact value ``axis``. Both references are host values, so on a TPU
+    the test still compares against float64.
+    """
+    jax = pytest.importorskip("jax", exc_type=ImportError)
+    jax.config.update("jax_enable_x64", True)
+    jnp = pytest.importorskip("jax.numpy", exc_type=ImportError)
+    monkeypatch.setitem(globals(), "on_tpu", lambda: True)
+    _, rotation, rotation_log, skew = _jax_functions(jax, jnp)
+    axis_array = jnp.asarray(axis, dtype=jnp.float64)
+    out_axis, out_angle = rotation_log(rotation(axis_array, jnp.asarray(angle)))
+    expected_axis, expected_angle, expected_matrix = _expected_log(axis, angle)
+
+    tier = log_tier(angle)
+    assert_close(np.asarray(out_axis), expected_axis, tier=tier, rtol=0, atol=1e-12)
+    assert_close(np.asarray(out_angle), expected_angle, tier=tier, rtol=0, atol=1e-12)
+    assert_close(
+        np.asarray(skew(out_axis * out_angle)),
+        expected_matrix,
+        tier=tier,
+        rtol=0,
+        atol=1e-12,
+    )
+    if 0 < angle < np.pi:
+
+        def rotvec(value):
+            out_axis, out_angle = rotation_log(rotation(axis_array, value))
+            return out_axis * out_angle
+
+        grad = np.asarray(jax.jacrev(rotvec)(jnp.asarray(angle)))
+        assert_close(grad, axis, tier=tier, rtol=0, atol=1e-12)
 
 
 # --------------------------------------------------------------------------- #
