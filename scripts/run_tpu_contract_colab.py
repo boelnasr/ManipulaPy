@@ -203,7 +203,9 @@ def summarize_tolerances(lines: Iterable[str]) -> dict[str, dict[str, Any]]:
     """Summarise tolerance-log JSON lines per tier.
 
     A row whose errors are null (inputs that could not be compared) counts as
-    unmeasured and stays out of the maxima.
+    unmeasured and stays out of the maxima. ``max_rel``/``max_abs`` cover every
+    measured row; ``pass_max_rel``/``pass_max_abs`` only the passing ones, the
+    rows a tier's tolerance is set from.
     """
     tiers: dict[str, dict[str, Any]] = {}
     for line in lines:
@@ -218,6 +220,8 @@ def summarize_tolerances(lines: Iterable[str]) -> dict[str, dict[str, Any]]:
                 "unmeasured": 0,
                 "max_rel": 0.0,
                 "max_abs": 0.0,
+                "pass_max_rel": 0.0,
+                "pass_max_abs": 0.0,
                 "worst_rel_test": None,
             },
         )
@@ -227,6 +231,9 @@ def summarize_tolerances(lines: Iterable[str]) -> dict[str, dict[str, Any]]:
             tier["unmeasured"] += 1
             continue
         tier["max_abs"] = max(tier["max_abs"], row["max_abs"])
+        if row["passed"]:
+            tier["pass_max_rel"] = max(tier["pass_max_rel"], row["max_rel"])
+            tier["pass_max_abs"] = max(tier["pass_max_abs"], row["max_abs"])
         if tier["worst_rel_test"] is None or row["max_rel"] > tier["max_rel"]:
             tier["max_rel"] = row["max_rel"]
             tier["worst_rel_test"] = row["test"]
@@ -437,6 +444,8 @@ def _print_tolerances(log: Path) -> None:
             f"  {tier:14s} count={s['count']} failed={s['failed']} "
             f"unmeasured={s['unmeasured']} "
             f"max_rel={s['max_rel']:.3e} max_abs={s['max_abs']:.3e} "
+            f"pass_max_rel={s['pass_max_rel']:.3e} "
+            f"pass_max_abs={s['pass_max_abs']:.3e} "
             f"worst_rel_test={s['worst_rel_test']}"
         )
     if not summary:

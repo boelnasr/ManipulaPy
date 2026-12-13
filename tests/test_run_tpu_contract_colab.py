@@ -71,6 +71,8 @@ def test_summarize_tolerances_reports_the_worst_case():
         "unmeasured": 0,
         "max_rel": 4e-7,
         "max_abs": 5e-9,
+        "pass_max_rel": 1e-8,  # Task 13 sets the tiers from passing rows only
+        "pass_max_abs": 1e-9,
         "worst_rel_test": "b",
     }
     assert summary["near_singular"]["count"] == 1
@@ -97,6 +99,8 @@ def test_summarize_tolerances_counts_unmeasured_rows_outside_the_maxima():
         "unmeasured": 1,
         "max_rel": 3e-8,
         "max_abs": 2e-9,
+        "pass_max_rel": 3e-8,
+        "pass_max_abs": 2e-9,
         "worst_rel_test": "b",
     }
     assert summary["log_grad"] == {
@@ -105,6 +109,8 @@ def test_summarize_tolerances_counts_unmeasured_rows_outside_the_maxima():
         "unmeasured": 1,
         "max_rel": 0.0,
         "max_abs": 0.0,
+        "pass_max_rel": 0.0,
+        "pass_max_abs": 0.0,
         "worst_rel_test": None,
     }
 
@@ -115,6 +121,22 @@ def test_print_tolerances_survives_an_unmeasured_row(tmp_path, capsys):
     driver._print_tolerances(log)
     out = capsys.readouterr().out
     assert "standard       count=1 failed=1 unmeasured=1 max_rel=0.000e+00" in out
+
+
+def test_print_tolerances_shows_the_passing_only_maxima(tmp_path, capsys):
+    rows = [
+        {"test": "a", "tier": "standard", "max_abs": 2e-9, "max_rel": 3e-8},
+        {"test": "b", "tier": "standard", "max_abs": 5e-3, "max_rel": 6e-2},
+    ]
+    rows[0]["passed"], rows[1]["passed"] = True, False
+    log = tmp_path / "tpu-tolerances.jsonl"
+    log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    driver._print_tolerances(log)
+    assert (
+        "  standard       count=2 failed=1 unmeasured=0 "
+        "max_rel=6.000e-02 max_abs=5.000e-03 "
+        "pass_max_rel=3.000e-08 pass_max_abs=2.000e-09 worst_rel_test=b"
+    ) in capsys.readouterr().out.splitlines()
 
 
 def test_main_rejects_a_bad_sha_without_network():
