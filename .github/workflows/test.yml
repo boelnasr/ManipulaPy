@@ -100,14 +100,12 @@ jobs:
 
   non-tpu-regression:
     name: non-tpu-regression (${{ matrix.python-version }})
-    # ubuntu-latest (26.04) has no Python 3.9 build; the package still
-    # declares requires-python >=3.9, so its floor runs on 24.04.
-    runs-on: ${{ matrix.python-version == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,21 +114,19 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       # tests/test_docs_design.py builds the docs with Sphinx, so the docs extra
-      # has to be present for that contract to run rather than fail. Sphinx 8
-      # requires Python >= 3.10, so 3.9 installs the base set and the one
-      # Sphinx-invoking test skips there.
+      # has to be present for that contract to run rather than fail.
       - name: Install regression dependencies
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
         run: |
-          if python -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)"; then
-            # nbsphinx shells out to pandoc to convert the notebooks' markdown
-            # cells. It is a system binary, not a wheel, so installing the docs
-            # extra alone leaves the build failing with PandocMissing.
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends pandoc
-            python -m pip install --require-hashes -r .github/requirements/regression-py310.txt
-          else
-            python -m pip install --require-hashes -r .github/requirements/regression-py39.txt
-          fi
+          # nbsphinx shells out to pandoc to convert the notebooks' markdown
+          # cells. It is a system binary, not a wheel, so installing the docs
+          # extra alone leaves the build failing with PandocMissing.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pandoc
+          # One lock per interpreter: 3.11 installs regression-py311.txt, etc.
+          python -m pip install --require-hashes \
+            -r ".github/requirements/regression-py${PYTHON_VERSION//./}.txt"
           python -m pip install --no-deps --no-build-isolation -e .
       - name: Run the complete non-TPU regression suite
         run: |
@@ -440,15 +436,15 @@ jobs:
 
   build-check:
     name: build-check
-    # Builds on the Python 3.9 floor, which ubuntu-latest (26.04) lacks.
-    runs-on: ubuntu-24.04
+    # Builds on the Python 3.11 floor.
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: "3.9"
+          python-version: "3.11"
       - name: Install build tools
         run: |
           python -m pip install --require-hashes -r .github/requirements/build-check.txt

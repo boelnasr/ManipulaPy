@@ -19,27 +19,28 @@ u() { # u <out> <python-version> <uv args...>
     --no-header -q -o "$D/$out" ${EXTRA[@]+"${EXTRA[@]}"}
 }
 # Locks that read pyproject.toml are per-interpreter and pinned to Linux x86_64
-# (every CI runner). A universal resolve would span the project's whole
-# requires-python (>=3.9), which pip>=26.1 and the per-version extras cannot meet.
+# (every CI runner), so each holds exactly what one CI interpreter installs.
 p() { # p <out> <python-version> <uv args...>
   out=$1; py=$2; shift 2
   uv pip compile "$@" --python-version "$py" --python-platform x86_64-manylinux_2_28 \
     --generate-hashes --no-header -q -o "$D/$out" ${EXTRA[@]+"${EXTRA[@]}"}
 }
 
-u lint.txt          3.10 $D/lint.in
+u lint.txt          3.11 $D/lint.in
 u bandit.txt        3.12 $D/bandit.in
 u build-publish.txt 3.12 $D/build-tools-publish.in
-u build-check.txt   3.9  $D/build-tools-check.in
+u build-check.txt   3.11 $D/build-tools-check.in
 # The torch wheel is locked on its own (hashes of the PyTorch CPU index files,
 # --no-deps); its dependencies are in the PyPI locks above via torch-cpu-deps.in.
 # Install with: pip install --require-hashes --no-deps --index-url $PT -r torch-cpu.txt
-u torch-cpu.txt 3.9 $D/torch-cpu.in --default-index $PT --no-deps
+u torch-cpu.txt 3.11 $D/torch-cpu.in --default-index $PT --no-deps
 
 P="pyproject.toml $D/project-tools.in"
 p fuzz.txt            3.11 $P $D/fuzz-tools.in $D/pip.in
-p regression-py39.txt 3.9  $P $D/pip-py39.in --extra dev
-p regression-py310.txt 3.10 $P $D/pip.in --extra dev --extra docs
+p regression-py311.txt 3.11 $P $D/pip.in --extra dev --extra docs
+p regression-py312.txt 3.12 $P $D/pip.in --extra dev --extra docs
+p regression-py313.txt 3.13 $P $D/pip.in --extra dev --extra docs
+p regression-py314.txt 3.14 $P $D/pip.in --extra dev --extra docs
 p test-numpy.txt      3.12 $P $D/pip.in --extra dev
 p test-torch.txt      3.12 $P $D/pip.in --extra dev --extra pytorch
 p test-jax.txt        3.12 $P $D/pip.in --extra dev --extra jax-cpu

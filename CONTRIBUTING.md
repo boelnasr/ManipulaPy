@@ -87,9 +87,9 @@ Dependabot also opens update PRs for them.
 - All changes to `main` land through a pull request. Direct pushes are disabled by
   branch protection.
 - A PR is mergeable only once its required checks are green: `numpy-cpu`,
-  `torch-cpu`, `jax-cpu`, `non-tpu-regression (3.9)`,
-  `non-tpu-regression (3.10)`, `non-tpu-regression (3.11)`,
-  `non-tpu-regression (3.12)`, `build-check`, and
+  `torch-cpu`, `jax-cpu`, `non-tpu-regression (3.11)`,
+  `non-tpu-regression (3.12)`, `non-tpu-regression (3.13)`,
+  `non-tpu-regression (3.14)`, `build-check`, and
   `Code Linting and Autoformat`. The
   self-hosted GPU checks are day-to-day opt-in checks and become mandatory
   exact-SHA evidence through the release gate described below.
