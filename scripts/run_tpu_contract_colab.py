@@ -19,6 +19,7 @@ processes, because the unit tests import this file on a NumPy-only CI.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -287,18 +288,50 @@ def _prepare_clone(clone: Path) -> bool:
     return True
 
 
+def _running_driver() -> tuple[str, str, bytes] | None:
+    """Return ``(path, how it was found, source bytes)`` of this driver, or None.
+
+    ``colab run`` executes the source without defining ``__file__``, so
+    ``sys.argv[0]`` is tried next if it names a readable file.
+    """
+    candidates = []
+    try:
+        candidates.append((__file__, "__file__"))
+    except NameError:
+        pass
+    if sys.argv and sys.argv[0]:
+        candidates.append((sys.argv[0], "sys.argv[0]"))
+    for path, how in candidates:
+        try:
+            return path, how, Path(path).read_bytes()
+        except OSError:  # missing, unreadable, or a directory
+            continue
+    return None
+
+
 def _driver_copy_line(clone: Path) -> str:
     """Say whether this running driver is byte-identical to the clone's copy.
 
     ``colab run`` uploads the local file, which can differ from the driver at
-    the tested SHA, so the evidence log records which of the two ran.
+    the tested SHA, so the evidence log records which of the two ran. If the
+    running copy cannot be read, the line gives the tested copy's sha256 for
+    the owner to compare with the local file.
     """
     tested = clone / "scripts" / "run_tpu_contract_colab.py"
     try:
-        same = Path(__file__).read_bytes() == tested.read_bytes()
-    except (NameError, OSError) as exc:  # NameError: source exec'd, no file
+        tested_bytes = tested.read_bytes()
+    except OSError as exc:
         return f"Driver: cannot compare with {tested} ({exc})"
-    return f"Driver: {'identical to' if same else 'DIFFERS from'} {tested}"
+    running = _running_driver()
+    if running is None:
+        digest = hashlib.sha256(tested_bytes).hexdigest()
+        return (
+            f"Driver: running copy not found; sha256 of {tested} is {digest}, "
+            "compare it with a local `sha256sum scripts/run_tpu_contract_colab.py`"
+        )
+    path, how, running_bytes = running
+    verdict = "identical to" if running_bytes == tested_bytes else "DIFFERS from"
+    return f"Driver: {verdict} {tested} (running copy {path}, from {how})"
 
 
 def _git(*args: str, cwd: Path | None = None) -> tuple[int, str]:

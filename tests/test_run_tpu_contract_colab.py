@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -389,6 +391,64 @@ def test_driver_copy_line_compares_with_the_tested_commit(tmp_path, copy, verdic
         tested.parent.mkdir()
         tested.write_bytes(copy)
     assert driver._driver_copy_line(tmp_path).startswith(f"{verdict}{tested}")
+
+
+def _tested_driver(clone, data=b"# driver at the tested commit\n"):
+    tested = clone / "scripts" / "run_tpu_contract_colab.py"
+    tested.parent.mkdir()
+    tested.write_bytes(data)
+    return tested
+
+
+def test_driver_copy_line_names_file_as_the_running_copy(tmp_path):
+    tested = _tested_driver(tmp_path, _SCRIPT.read_bytes())
+    assert driver._driver_copy_line(tmp_path) == (
+        f"Driver: identical to {tested} (running copy {_SCRIPT}, from __file__)"
+    )
+
+
+@pytest.mark.parametrize("file_state", ["undefined", "unreadable"])
+@pytest.mark.parametrize(
+    ("running", "verdict"),
+    [
+        (b"# driver at the tested commit\n", "identical to"),
+        (b"# local\n", "DIFFERS from"),
+    ],
+    ids=["identical", "differs"],
+)
+def test_driver_copy_line_falls_back_to_argv0(
+    tmp_path, monkeypatch, file_state, running, verdict
+):
+    # `colab run` executes the source without defining __file__.
+    if file_state == "undefined":
+        monkeypatch.delattr(driver, "__file__")
+    else:
+        monkeypatch.setattr(driver, "__file__", str(tmp_path / "gone.py"))
+    uploaded = tmp_path / "uploaded.py"
+    uploaded.write_bytes(running)
+    monkeypatch.setattr(sys, "argv", [str(uploaded), _SHA])
+    tested = _tested_driver(tmp_path)
+    assert driver._driver_copy_line(tmp_path) == (
+        f"Driver: {verdict} {tested} (running copy {uploaded}, from sys.argv[0])"
+    )
+
+
+@pytest.mark.parametrize(
+    "argv", [[], [""], ["-c", _SHA], ["missing.py", _SHA], ["scripts", _SHA]]
+)
+def test_driver_copy_line_prints_the_tested_sha256_without_a_running_file(
+    tmp_path, monkeypatch, argv
+):
+    monkeypatch.delattr(driver, "__file__")
+    monkeypatch.chdir(tmp_path)  # "scripts" is then a directory, not a file
+    monkeypatch.setattr(sys, "argv", argv)
+    data = b"# driver at the tested commit\n"
+    tested = _tested_driver(tmp_path, data)
+    assert driver._driver_copy_line(tmp_path) == (
+        f"Driver: running copy not found; sha256 of {tested} is "
+        f"{hashlib.sha256(data).hexdigest()}, compare it with a local "
+        "`sha256sum scripts/run_tpu_contract_colab.py`"
+    )
 
 
 def test_main_help_exits_zero(capsys):
