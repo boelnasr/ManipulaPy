@@ -24,8 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `inf` on NumPy 2.5.4+.** From 2.5.4, NumPy's SVD raises for any non-finite
   input; earlier releases returned NaN singular values when the input held
   `inf` but no NaN. The NumPy backend's `svdvals` now keeps the earlier
-  result, so `condition_number` still reports an infinite condition number,
-  as `np.linalg.cond` does. A NaN Jacobian still raises `LinAlgError` on every
+  result, per matrix: in a batch, a matrix holding `inf` gives NaN singular
+  values and the finite matrices keep theirs. So `condition_number` still
+  reports an infinite condition number, as `np.linalg.cond` does. A NaN Jacobian still raises `LinAlgError` on every
   NumPy version (NumPy 2.5.4's own `np.linalg.cond` returns NaN there).
 - **The NumPy backend's `cross` accepts 2-component vectors on NumPy 2.5.**
   NumPy 2.0 deprecated and 2.5 removed 2-component operands in `np.cross`.

@@ -2504,6 +2504,47 @@ def test_numpy_svdvals_non_finite_result_is_numpy_version_independent(dtype):
         NumpyBackend().svdvals(J)
 
 
+def _svd_raising_on_non_finite(real_svd):
+    """np.linalg.svd as NumPy >= 2.5.4 behaves: raise for non-finite input."""
+
+    def svd(a, *args, **kwargs):
+        if not np.isfinite(np.asarray(a)).all():
+            raise np.linalg.LinAlgError("non-finite input (NumPy >= 2.5.4)")
+        return real_svd(a, *args, **kwargs)
+
+    return svd
+
+
+@pytest.mark.parametrize("numpy_254_svd", [False, True])
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_numpy_svdvals_inf_batch_keeps_its_finite_matrices(
+    monkeypatch, dtype, numpy_254_svd
+):
+    """Before NumPy 2.5.4, svd worked per matrix: in a batch, a matrix
+    holding inf gave NaN singular values and the finite matrices kept
+    theirs; a NaN anywhere raised. svdvals keeps that on every version."""
+    if numpy_254_svd:
+        monkeypatch.setattr(
+            np.linalg, "svd", _svd_raising_on_non_finite(np.linalg.svd)
+        )
+    inf_matrix = np.diag(np.array([np.inf, 1.0], dtype=dtype))
+    batch = np.stack([np.eye(2, dtype=dtype), inf_matrix])
+
+    values = NumpyBackend().svdvals(batch)
+    assert values.dtype == dtype
+    np.testing.assert_array_equal(values[0], [1.0, 1.0])
+    assert np.isnan(values[1]).all()
+
+    nested = NumpyBackend().svdvals(np.stack([batch, batch[::-1]]))
+    assert nested.shape == (2, 2, 2)
+    np.testing.assert_array_equal(nested[1, 1], [1.0, 1.0])
+    assert np.isnan(nested[1, 0]).all()
+
+    nan_matrix = np.diag(np.array([np.nan, 1.0], dtype=dtype))
+    with pytest.raises(np.linalg.LinAlgError):
+        NumpyBackend().svdvals(np.concatenate([batch, nan_matrix[None]]))
+
+
 @pytest.mark.parametrize(
     "a, b, expected",
     [
