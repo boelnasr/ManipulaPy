@@ -49,7 +49,7 @@ from ManipulaPy.kinematics.ik_helpers import (
 )
 from ManipulaPy.kinematics.trac_ik import TracIKSolver
 from ManipulaPy.singularity import Singularity
-from ManipulaPy.utils import extract_screw_list
+from ManipulaPy.utils import MatrixLog3, extract_screw_list, skew_symmetric_to_vector
 from tests._tpu_tolerance import assert_close, cond_tier
 
 
@@ -1057,3 +1057,218 @@ def test_tpu_check_is_true_only_for_the_jax_backend_on_a_tpu(monkeypatch):
     monkeypatch.setattr(jax_backend, "_on_tpu", lambda: True)
     assert _is_jax_on_tpu(jax_backend.JaxBackend()) is True
     assert _is_jax_on_tpu(NumpyBackend()) is False
+
+
+# --- the IK's rotation-error angle on TPU (findings D6, D7) -------------------
+# FK errors the TPU v5e diagnostic run measured. Where the D6 solve stopped,
+# trace(R_err) was 9.2e-9 above 3. At the first iteration of the [axis0]
+# half-turn solve (D7), R_err had this diagonal and this vee(R_err - R_err^T).
+_D6_TRACE_EXCESS = 9.2e-9
+_D7_R_ERR_DIAG = (1.0000000227056347, -0.9999999865243359, -0.9999999997124598)
+_D7_VEE = (5.3822869913668255e-09, 1.78405085821641e-09, -2.696330039125318e-10)
+_IK_SEED = np.array([0.15, -0.25, 0.35])
+_IK_WEIGHTS = [
+    pytest.param({}, id="unweighted"),
+    pytest.param(dict(weight_orientation=1.0, weight_position=2.0), id="weighted"),
+]
+
+
+def _offset_rotation_error(monkeypatch, robot, T_desired, offset):
+    """Make the IK's ``R_err = R^T R_desired`` come out ``offset`` larger.
+
+    FK's rotation ``R`` gets ``R_desired offset^T`` added, so ``R_err`` gains
+    exactly ``offset`` at every joint vector. This puts the TPU's FK error on
+    any platform; FK's position and the Jacobian are untouched. Returns the
+    list of joint vectors FK is then called at.
+    """
+    fk = robot.forward_kinematics
+    pad = np.zeros((4, 4))
+    pad[:3, :3] = np.asarray(T_desired)[:3, :3] @ np.asarray(offset).T
+    iterates = []
+
+    def offset_fk(theta, frame="space"):
+        iterates.append(np.asarray(theta))
+        return fk(theta, frame=frame) + pad
+
+    monkeypatch.setattr(robot, "forward_kinematics", offset_fk)
+    return iterates
+
+
+def _record_values(monkeypatch, owner, name):
+    """Record the value of every call of ``owner.name``, which still runs."""
+    values = []
+    original = getattr(owner, name)
+
+    def recorded(*args):
+        value = original(*args)
+        values.append(float(value))
+        return value
+
+    monkeypatch.setattr(owner, name, recorded)
+    return values
+
+
+def _solve_reading_angles(monkeypatch, robot, T_desired, seed, tpu, **kwargs):
+    """Solve the IK under JAX with the TPU check patched to ``tpu``.
+
+    Returns ``(theta, success, iterations)`` and the values of every
+    ``arccos`` and ``arctan2`` call, which in the IK come only from the
+    rotation-error angle.
+    """
+    from ManipulaPy.backend import jax_backend
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jax_backend, "_on_tpu", lambda: tpu)
+        angles = {
+            name: _record_values(patch, jax_backend.JaxBackend, name)
+            for name in ("arccos", "arctan2")
+        }
+        with use_backend("jax"):
+            theta, success, iterations = robot.iterative_inverse_kinematics(
+                T_desired, seed, **kwargs
+            )
+    return (np.asarray(theta), success, iterations), angles
+
+
+def _host_rotation_angle(theta, T_desired):
+    """|log3| of the rotation from ``theta``'s pose to ``T_desired``, in NumPy."""
+    T = _robot().forward_kinematics(np.asarray(theta), frame="space")
+    R_err = T[:3, :3].T @ np.asarray(T_desired)[:3, :3]
+    return float(np.linalg.norm(skew_symmetric_to_vector(MatrixLog3(R_err))))
+
+
+@requires_jax
+@pytest.mark.parametrize("weights", _IK_WEIGHTS)
+def test_tpu_ik_rotation_error_takes_the_atan2_angle(monkeypatch, weights):
+    """On a TPU the IK reads its rotation error with atan2 and solves as NumPy.
+
+    There the angle is ``_log_angle``'s ``atan2(|vee(R_err - R_err^T)| / 2,
+    cos)``, not ``arccos(cos)`` (findings D6, D7). Forced on CPU, the route
+    takes NumPy's iteration count and joint vector, at the tolerance of
+    ``test_iterative_inverse_kinematics_runs_under_jax``. JAX off a TPU, and
+    the NumPy backend even with the TPU check patched, keep ``arccos``.
+    """
+    from ManipulaPy.backend import jax_backend
+    from ManipulaPy.backend.numpy_backend import NumpyBackend
+
+    robot = _robot()
+    T_desired = robot.forward_kinematics(_THETA, frame="space")
+    with monkeypatch.context() as patch:
+        patch.setattr(jax_backend, "_on_tpu", lambda: True)
+        numpy_angles = {
+            name: _record_values(patch, NumpyBackend, name)
+            for name in ("arccos", "arctan2")
+        }
+        theta_np, ok_np, iterations_np = robot.iterative_inverse_kinematics(
+            T_desired, _IK_SEED, **weights
+        )
+    (theta, ok, iterations), angles = _solve_reading_angles(
+        monkeypatch, robot, T_desired, _IK_SEED, True, **weights
+    )
+    _, off_tpu_angles = _solve_reading_angles(
+        monkeypatch, robot, T_desired, _IK_SEED, False, max_iterations=1, **weights
+    )
+
+    assert numpy_angles["arctan2"] == [] and numpy_angles["arccos"]
+    assert off_tpu_angles["arctan2"] == [] and off_tpu_angles["arccos"]
+    assert angles["arccos"] == [] and len(angles["arctan2"]) == iterations
+    assert ok_np and ok and iterations == iterations_np
+    assert_close(theta, np.asarray(theta_np), tier="standard", rtol=1e-6)
+
+
+@requires_jax
+@pytest.mark.parametrize("weights", _IK_WEIGHTS)
+def test_tpu_ik_stopping_sees_sub_microradian_rotation(monkeypatch, weights):
+    """With the TPU's FK trace error the atan2 angle stops the IK where NumPy does.
+
+    Finding D6: on the TPU v5e run FK left trace(R_err) at 3 + 9.2e-9 where
+    the pose was 1.36e-6 rad from the target. ``arccos`` read the clipped
+    trace as a rotation error of 0, so the solver stopped one iteration
+    before NumPy (10 vs 11, weighted 15 vs 16) and reported success with a
+    rotation error above ``eomg``. That trace error, injected here, does the
+    same on the arccos route.
+
+    It leaves vee(R_err - R_err^T) exact, so at every iterate the atan2 angle
+    reads the pose's rotation error (|log3| on the host, without the
+    injection), and the solve takes NumPy's iterations and joint vector. The
+    injection raises cos by half the trace excess, 4.6e-9 (less where the
+    clip holds it at 1), and d atan2(s, cos) / d cos = -sin(theta), so the
+    angle moves by at most 4.6e-9 * sin(theta), a relative 4.6e-9; hence
+    rtol 1e-7.
+    """
+    robot = _robot()
+    T_desired = np.asarray(robot.forward_kinematics(_THETA, frame="space"))
+    theta_np, ok_np, iterations_np = robot.iterative_inverse_kinematics(
+        T_desired, _IK_SEED, **weights
+    )
+    iterates = _offset_rotation_error(
+        monkeypatch, robot, T_desired, _D6_TRACE_EXCESS / 3 * np.eye(3)
+    )
+
+    (theta_acos, ok_acos, iterations_acos), acos = _solve_reading_angles(
+        monkeypatch, robot, T_desired, _IK_SEED, False, **weights
+    )
+    iterates.clear()
+    (theta, ok, iterations), atan2 = _solve_reading_angles(
+        monkeypatch, robot, T_desired, _IK_SEED, True, **weights
+    )
+
+    eomg = 1e-6  # the solver's default
+    # The arccos route reproduces D6: it reads 0 and stops short of eomg.
+    assert ok_acos and iterations_acos < iterations_np
+    assert acos["arccos"][-1] == 0.0
+    assert _host_rotation_angle(theta_acos, T_desired) > eomg
+    # The atan2 route stops where NumPy does, inside eomg.
+    assert ok_np and ok and iterations == iterations_np
+    assert _host_rotation_angle(theta, T_desired) < eomg
+    assert_close(theta, np.asarray(theta_np), tier="standard", rtol=1e-6)
+    assert_close(
+        atan2["arctan2"],
+        [_host_rotation_angle(t, T_desired) for t in iterates],
+        tier="near_singular",
+        rtol=1e-7,
+    )
+
+
+@requires_jax
+def test_tpu_ik_half_turn_branch_survives_trace_noise(monkeypatch):
+    """At a half turn with the TPU's FK error the atan2 angle keeps NumPy's branch.
+
+    Finding D7: on the TPU v5e run R_err at the first iteration of
+    ``test_iterative_inverse_kinematics_exact_half_turn_branch[axis0]`` had
+    trace -1 + 3.6e-8 and |vee| = 5.7e-9. ``arccos`` read pi - 1.9e-4, so
+    the solver took the generic branch with vee's noise as its axis, and
+    theta after three iterations was 0.30 rad from NumPy's. That R_err,
+    injected here, does the same on the arccos route. The atan2 angle reads
+    pi - |vee| / 2 = pi - 2.8e-9, inside the branch's 1e-6 of pi, and
+    argmax(diag(R_err)) = 0 gives NumPy's axis e_x.
+
+    The injected error, at most 2.3e-8 in any entry of R_err, stays in every
+    iteration, so each step may move theta from NumPy's by that order
+    (measured 1.3e-9 after three); 1e-6 bounds the three steps with margin.
+    """
+    robot = _robot()
+    seed = np.array([0.1, -0.2, 0.15])
+    pose = np.asarray(robot.forward_kinematics(seed, frame="space"))
+    T_desired = pose @ np.diag([1.0, -1.0, -1.0, 1.0])
+    theta_np, _, _ = robot.iterative_inverse_kinematics(
+        T_desired, seed, max_iterations=3
+    )
+    v = _D7_VEE
+    skew = np.array([[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]])
+    offset = np.diag(_D7_R_ERR_DIAG) - np.diag([1.0, -1.0, -1.0]) + skew / 2
+    _offset_rotation_error(monkeypatch, robot, T_desired, offset)
+
+    (theta_acos, _, _), acos = _solve_reading_angles(
+        monkeypatch, robot, T_desired, seed, False, max_iterations=3
+    )
+    (theta, _, _), atan2 = _solve_reading_angles(
+        monkeypatch, robot, T_desired, seed, True, max_iterations=3
+    )
+
+    assert np.pi - acos["arccos"][0] > 1e-4
+    assert np.max(np.abs(theta_acos - np.asarray(theta_np))) > 0.1
+    assert_close(
+        theta, np.asarray(theta_np), tier="near_singular", rtol=1e-6, atol=1e-6
+    )
+    assert abs(np.pi - atan2["arctan2"][0]) < 1e-6

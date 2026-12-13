@@ -32,6 +32,8 @@ from typing import Any, List, Optional, Tuple, Union
 import numpy as np
 from numpy.typing import NDArray
 
+from ..backend._platform import _is_jax_on_tpu
+from ..utils.so3 import _log_angle
 from . import serial_manipulator as _runtime
 
 
@@ -99,7 +101,15 @@ class _InverseKinematicsConcern:
             R_err = backend.matmul(R_curr.T, R_target)
 
             trace_val = backend.clip((backend.trace(R_err) - 1) / 2, -1, 1)
-            angle = backend.arccos(trace_val)
+            if _is_jax_on_tpu(backend):
+                # TPU FK leaves trace(R_err) up to a few 1e-8 off. arccos reads
+                # that as 0 near the target, stopping short of eomg (finding
+                # D6), and as pi - 1.9e-4 at a half turn, off its branch (D7).
+                # The atan2 angle takes its sine from vee(R_err - R_err^T),
+                # which TPU FK leaves accurate to a few 1e-9.
+                angle = _log_angle(backend, R_err, trace_val)
+            else:
+                angle = backend.arccos(trace_val)
             rot_err = backend.abs(angle)
 
             # Extract rotation axis
