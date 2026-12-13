@@ -140,7 +140,7 @@ def _theta_over_sin_theta(b: Any, R: Any, cos_theta: Any) -> Any:
     left the log gradient 2e-5 off at theta = 3 (finding D5). A value error in
     ``atan2`` cancels in the rotation vector's derivative instead, because
     ``vee = 2 s n`` carries the same ``s``. Both ends stay finite without a
-    clamp: ``atan2``'s partials are bounded and ``s >= sqrt(1e-30) / 2``.
+    clamp: ``atan2``'s partials are bounded and ``s >= sqrt(1e-35) / 2``.
     """
     u = 1.0 - cos_theta
     near_zero = cos_theta > 1 - 5e-5
@@ -166,13 +166,17 @@ def _tiny_floor(b: Any) -> float:
     1e-300 everywhere except JAX on a TPU. TPU float64 keeps float32's
     exponent range, so 1e-300 is 0 there; a ``sqrt`` floored at 0 then has an
     infinite partial, which reverse mode multiplies by a masked branch's zero
-    cotangent into NaN (finding D4). 1e-30 survives with eight decades to
-    spare, and ``1 / sqrt(1e-30)**2 = 1e30`` stays below float32's maximum.
-    Where ``|vee|^2`` is below it (``sin theta < 5e-16``: theta under 5e-16,
-    or ``theta = pi`` in float64 exactly) the angle's derivative through
-    ``sin theta`` is 0 on a TPU.
+    cotangent into NaN (finding D4). The TPU run measured the gradient of
+    ``sqrt(max(v * v, floor))`` at ``v = 0`` finite for floors from 1e-37 to
+    1e-12 and NaN from 1e-38 down. 1e-35 sits three decades above that flush
+    point, and ``1 / sqrt(1e-35)**2 = 1e35`` stays below float32's maximum.
+    It also sits three decades below ``|vee|^2 = 6.0e-32``, which an exp-built
+    half turn has at theta = pi: a 1e-30 floor bound there and zeroed the
+    rotation vector's and the angle's derivatives. Only where ``|vee|^2`` is
+    below 1e-35 (theta under about 1.6e-18) is the angle's derivative through
+    ``sin theta`` 0 on a TPU.
     """
-    return 1e-30 if _is_jax_on_tpu(b) else 1e-300
+    return 1e-35 if _is_jax_on_tpu(b) else 1e-300
 
 
 def _log_angle(b: Any, R: Any, cos_theta: Any) -> Any:

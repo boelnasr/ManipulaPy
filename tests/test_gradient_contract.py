@@ -1800,13 +1800,13 @@ class TestJaxProductionGradientContract:
         assert [c for c in constants if 0.0 < abs(c) < tiny] == []
 
     @pytest.mark.parametrize("jitted", [False, True])
-    @pytest.mark.parametrize("on_tpu, floor", [(True, 1e-30), (False, 1e-300)])
+    @pytest.mark.parametrize("on_tpu, floor", [(True, 1e-35), (False, 1e-300)])
     def test_log_angle_floor_follows_the_tpu_check(
         self, monkeypatch, on_tpu, floor, jitted
     ):
         """At the identity theta = atan2(sqrt(floor) / 2, 1) reads the floor.
 
-        The TPU route takes 1e-30, which survives float32's exponent range
+        The TPU route takes 1e-35, which survives float32's exponent range
         (``so3._tiny_floor``); every other platform keeps 1e-300.
         """
         jax, jnp = _requires_jax()
@@ -1824,6 +1824,54 @@ class TestJaxProductionGradientContract:
         assert_close(
             theta, math.sqrt(floor) / 2, tier=log_tier(0.0), rtol=1e-12, atol=0.0
         )
+
+    @pytest.mark.parametrize("axis", TestProductionGradientContract._PI_AXES)
+    def test_tpu_route_log_gradients_at_exactly_pi_match_the_cpu_route(
+        self, monkeypatch, axis
+    ):
+        """The TPU floor does not bind at an exact half turn.
+
+        An exp-built half turn has ``|vee|^2`` of about 6e-32, which a 1e-30
+        floor clamps: the rotation vector's and the angle's derivatives came out
+        as 1e-31 instead of the axis and 1. The TPU floor, 1e-35, sits below it,
+        so both routes agree to float64 rounding.
+        """
+        jax, jnp = _requires_jax()
+
+        axis_np = np.asarray(axis, dtype=float)
+
+        def gradients(tpu):
+            constants = _simulate_tpu_flush(monkeypatch, on_tpu=tpu)
+            with use_backend("jax"):
+
+                def rotation(t):
+                    return utils.MatrixExp3(
+                        utils.VecToso3(jnp.asarray(axis_np, dtype=jnp.float64) * t)
+                    )
+
+                def rotvec(t):
+                    return utils.skew_symmetric_to_vector(
+                        utils.MatrixLog3(rotation(t))
+                    )
+
+                def angle(t):
+                    return utils.rotation_logm(rotation(t))[1]
+
+                pi = jnp.asarray(np.pi)
+                return (
+                    np.asarray(jax.jacrev(rotvec)(pi)),
+                    np.asarray(jax.grad(angle)(pi)),
+                    constants,
+                )
+
+        cpu_rotvec, cpu_angle, _ = gradients(False)
+        tpu_rotvec, tpu_angle, constants = gradients(True)
+
+        tier = log_tier(np.pi)
+        assert_close(tpu_rotvec, cpu_rotvec, tier=tier, rtol=1e-12, atol=1e-12)
+        assert_close(tpu_angle, cpu_angle, tier=tier, rtol=1e-12, atol=1e-12)
+        tiny = np.finfo(np.float32).tiny
+        assert [c for c in constants if 0.0 < abs(c) < tiny] == []
 
     @pytest.mark.parametrize(
         "function, cpu_carriers",
