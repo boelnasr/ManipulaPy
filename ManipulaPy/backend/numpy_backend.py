@@ -32,6 +32,25 @@ import numpy as np
 from .base import ArrayBackend
 
 
+def _cross(a: Any, b: Any) -> Any:
+    """np.cross with its pre-2.0 meaning for 2-component operands.
+
+    NumPy 2.0 deprecated and NumPy 2.5 removed 2-component vectors in
+    np.cross. Keep their old result on every NumPy version: a missing z
+    component is 0, and two 2-vectors give the scalar z-component.
+    """
+    a, b = np.asarray(a), np.asarray(b)
+    la = a.shape[-1] if a.ndim else None
+    lb = b.shape[-1] if b.ndim else None
+    if la == 2 and lb == 2:
+        return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+    if la == 2:
+        a = np.concatenate([a, np.zeros_like(a[..., :1])], axis=-1)
+    if lb == 2:
+        b = np.concatenate([b, np.zeros_like(b[..., :1])], axis=-1)
+    return np.cross(a, b)
+
+
 class NumpyBackend(ArrayBackend):
     """Host-CPU backend backed by NumPy."""
 
@@ -138,7 +157,7 @@ class NumpyBackend(ArrayBackend):
         return np.where(condition, x, y)
 
     def cross(self, a: Any, b: Any) -> Any:
-        return np.cross(a, b)
+        return _cross(a, b)
 
     def matmul(self, a: Any, b: Any) -> Any:
         return np.matmul(a, b)

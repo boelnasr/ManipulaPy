@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   result, so `condition_number` still reports an infinite condition number,
   as `np.linalg.cond` does. A NaN Jacobian still raises `LinAlgError` on every
   NumPy version (NumPy 2.5.4's own `np.linalg.cond` returns NaN there).
+- **The NumPy backend's `cross` accepts 2-component vectors on NumPy 2.5.**
+  NumPy 2.0 deprecated and 2.5 removed 2-component operands in `np.cross`.
+  `cross` keeps their earlier meaning on every NumPy version: a missing z
+  component is 0, and two 2-vectors give the scalar z-component. So it
+  matches the Torch backend again, and NumPy 2.0–2.4 no longer warn. The
+  Torch backend's NumPy fallback for bool, unsigned and complex inputs uses
+  the same rule.
 
 ## [1.4.2] — 2026-10-13
 

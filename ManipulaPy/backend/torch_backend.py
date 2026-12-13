@@ -41,6 +41,7 @@ import numpy as np
 import torch
 
 from .base import ArrayBackend
+from .numpy_backend import _cross as _numpy_cross
 
 
 # --- NumPy <-> Torch dtype bridge ------------------------------------------
@@ -604,7 +605,7 @@ class TorchBackend(ArrayBackend):
         ta, tb = self.asarray(a), self.asarray(b)
         # torch.linalg.cross rejects bool/unsigned/complex dtypes NumPy accepts.
         if self._needs_fallback(ta, tb):
-            return self._numpy_fallback(np.cross, a, b)
+            return self._numpy_fallback(_numpy_cross, a, b)
         # np.cross promotes operands by np.result_type; cast both first so the
         # scalar-z and 3-vector results carry the NumPy dtype.
         a, b = self._promote_pair(ta, tb)

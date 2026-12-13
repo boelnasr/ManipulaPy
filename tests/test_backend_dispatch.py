@@ -610,13 +610,14 @@ def test_torch_trace_batched_matches_numpy():
 
 @requires_torch
 def test_torch_cross_two_component_matches_numpy():
-    """cross accepts 2-component vectors (scalar z-cross) like np.cross
-    while keeping the 3-vector fast path (Finding 4)."""
+    """cross accepts 2-component vectors (scalar z-cross) like NumpyBackend,
+    which keeps np.cross's pre-2.5 meaning, while keeping the 3-vector fast
+    path (Finding 4)."""
     backend = be.get_registered("torch")
     a2, b2 = np.array([1.0, 2.0]), np.array([3.0, 4.0])
     np.testing.assert_allclose(
         backend.to_numpy(backend.cross(backend.array(a2), backend.array(b2))),
-        np.cross(a2, b2),
+        NumpyBackend().cross(a2, b2),
     )
     a3, b3 = np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
     np.testing.assert_allclose(
@@ -2501,6 +2502,38 @@ def test_numpy_svdvals_non_finite_result_is_numpy_version_independent(dtype):
     J[1, 1] = np.nan
     with pytest.raises(np.linalg.LinAlgError):
         NumpyBackend().svdvals(J)
+
+
+@pytest.mark.parametrize(
+    "a, b, expected",
+    [
+        ([1.0, 2.0], [3.0, 4.0], -2.0),
+        ([1.0, 2.0], [3.0, 4.0, 5.0], [10.0, -5.0, -2.0]),
+        ([1.0, 2.0, 3.0], [4.0, 5.0], [-15.0, 12.0, -3.0]),
+        ([[1.0, 2.0], [0.0, 1.0]], [[3.0, 4.0], [1.0, 0.0]], [-2.0, -1.0]),
+    ],
+)
+def test_numpy_cross_two_component_result_is_numpy_version_independent(
+    a, b, expected
+):
+    """NumPy 2.0 deprecated and NumPy 2.5 removed 2-component operands to
+    np.cross; cross keeps their old meaning (a missing z is 0, two 2-vectors
+    give the scalar z) on every NumPy version, without a warning."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = NumpyBackend().cross(np.array(a), np.array(b))
+    np.testing.assert_array_equal(out, expected)
+
+
+def test_numpy_cross_two_component_dtype_follows_promotion():
+    """The 2-component paths keep np.cross's dtype: the promotion of both
+    operand dtypes."""
+    a, b = np.array([1, 2], dtype=np.int32), np.array([3, 4], dtype=np.int32)
+    assert NumpyBackend().cross(a, b).dtype == np.int32
+    c = np.array([3.0, 4.0, 5.0], dtype=np.float32)
+    assert NumpyBackend().cross(a, c).dtype == np.float64
 
 
 def test_condition_number_nan_jacobian_raises_like_numpy_cond():
