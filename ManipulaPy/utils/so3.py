@@ -11,6 +11,7 @@ from typing import Any, Tuple
 from numpy.typing import NDArray
 
 from ManipulaPy.backend import get_backend
+from ManipulaPy.backend._platform import _is_jax_on_tpu
 from ManipulaPy.backend.numpy_backend import NumpyBackend
 
 
@@ -145,6 +146,21 @@ def _theta_over_sin_theta(b: Any, cos_theta: Any) -> Any:
     return b.where(near_zero, taylor, exact)
 
 
+def _tiny_floor(b: Any) -> float:
+    """Return the floor for a log-code argument that may vanish.
+
+    1e-300 everywhere except JAX on a TPU. TPU float64 keeps float32's
+    exponent range, so 1e-300 is 0 there; a ``sqrt`` floored at 0 then has an
+    infinite partial, which reverse mode multiplies by a masked branch's zero
+    cotangent into NaN (finding D4). 1e-30 survives with eight decades to
+    spare, and ``1 / sqrt(1e-30)**2 = 1e30`` stays below float32's maximum.
+    Where ``|vee|^2`` is below it (``sin theta < 5e-16``: theta under 5e-16,
+    or ``theta = pi`` in float64 exactly) the angle's derivative through
+    ``sin theta`` is 0 on a TPU.
+    """
+    return 1e-30 if _is_jax_on_tpu(b) else 1e-300
+
+
 def _log_angle(b: Any, R: Any, cos_theta: Any) -> Any:
     """Return the rotation angle ``theta`` in ``[0, pi]``, conditioned for autograd.
 
@@ -165,7 +181,7 @@ def _log_angle(b: Any, R: Any, cos_theta: Any) -> Any:
     point.
     """
     vee = b.stack((R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]))
-    sin_theta = b.sqrt(b.maximum(b.sum(vee * vee), b.asarray(1e-300))) / 2
+    sin_theta = b.sqrt(b.maximum(b.sum(vee * vee), b.asarray(_tiny_floor(b)))) / 2
     return b.arctan2(sin_theta, cos_theta)
 
 

@@ -15,6 +15,7 @@ from .so3 import (
     MatrixExp3,
     MatrixLog3,
     VecToso3,
+    _tiny_floor,
     skew_symmetric,
     skew_symmetric_to_vector,
 )
@@ -85,8 +86,11 @@ def _log6_phi_sq_coeff(b: Any, theta_sq: Any) -> Any:
         + theta_sq**3 / 1209600
     )
     theta = b.sqrt(b.maximum(theta_sq, b.asarray(5e-3)))
+    # theta >= sqrt(5e-3) keeps the denominator above 4.9e-3, so the floor never
+    # binds; it is still the TPU-safe one, as 1e-300 is 0 on a TPU.
+    den_floor = b.asarray(_tiny_floor(b))
     exact = (
-        1 - theta * b.sin(theta) / b.maximum(2 * (1 - b.cos(theta)), b.asarray(1e-300))
+        1 - theta * b.sin(theta) / b.maximum(2 * (1 - b.cos(theta)), den_floor)
     ) / (theta * theta)
     return b.where(theta_sq < 1e-2, small, exact)
 

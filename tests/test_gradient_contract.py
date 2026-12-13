@@ -953,6 +953,86 @@ def _requires_jax():
     return jax, pytest.importorskip("jax.numpy", exc_type=ImportError)
 
 
+def _simulate_tpu_flush(monkeypatch, on_tpu):
+    """Flush the JAX backend's float constants as a TPU does, and record them.
+
+    TPU float64 keeps float32's exponent range: anything below float32's
+    smallest normal (about 1.2e-38) is 0 there, 1e-300 included (finding D4).
+    Every floor in the log code reaches the device through
+    ``JaxBackend.asarray``, so flushing its Python-float arguments reproduces
+    that on CPU. ``on_tpu`` sets the TPU check the code reads. Returns the
+    list the constants are recorded in, before the flush.
+    """
+    from ManipulaPy.backend import jax_backend
+
+    monkeypatch.setattr(jax_backend, "_on_tpu", lambda: on_tpu)
+    tiny = float(np.finfo(np.float32).tiny)
+    constants = []
+    real_asarray = jax_backend.JaxBackend.asarray
+
+    def asarray(self, obj, dtype=None):
+        if isinstance(obj, float):
+            constants.append(obj)
+            if abs(obj) < tiny:
+                obj = 0.0
+        return real_asarray(self, obj, dtype=dtype)
+
+    monkeypatch.setattr(jax_backend.JaxBackend, "asarray", asarray)
+    return constants
+
+
+_D4_SCREW = np.array([0.0, 0.0, 1.0, 1.0, 2.0, 3.0])
+# jacrev at t = 0 of each _d4_functions entry and the (rtol, atol) of the test
+# it comes from; at the identity w_hat p is axis x p.
+_D4_EXPECTED = {
+    "log3": (_LOG6_AXIS, 1e-9, 1e-9),
+    "log6_screw": (_D4_SCREW, 1e-6, 1e-7),
+    "log6_fixed_p": (
+        np.concatenate([_LOG6_AXIS, -0.5 * np.cross(_LOG6_AXIS, _FIXED_P)]),
+        1e-9,
+        1e-12,
+    ),
+    "extrapolate": (0.5 * _D4_SCREW, 1e-6, 1e-7),
+}
+
+
+def _d4_functions(jnp):
+    """The functions of the angle t behind finding D4's five TPU failures.
+
+    They are those of the near-identity log3 test, the screw test, the two
+    fixed-translation tests (finite-difference and closed-form) and the
+    extrapolate test, which all failed with NaN gradients at t = 0 on TPU.
+    """
+    from ManipulaPy.kinematics.ik_helpers import extrapolate_from_current
+
+    axis = jnp.asarray(_LOG6_AXIS, dtype=jnp.float64)
+    screw = jnp.asarray(_D4_SCREW, dtype=jnp.float64)
+
+    def fixed_p(t):
+        rot = utils.MatrixExp3(utils.VecToso3(axis * t))
+        top = jnp.concatenate([rot, jnp.asarray(_FIXED_P).reshape(3, 1)], axis=1)
+        return jnp.concatenate([top, jnp.asarray([[0.0, 0.0, 0.0, 1.0]])], axis=0)
+
+    def exp6(t):
+        return utils.MatrixExp6(utils.VecTose3(screw * t))
+
+    return {
+        "log3": lambda t: utils.skew_symmetric_to_vector(
+            utils.MatrixLog3(utils.MatrixExp3(utils.VecToso3(axis * t)))
+        ),
+        "log6_screw": lambda t: utils.se3ToVec(utils.MatrixLog6(exp6(t))),
+        "log6_fixed_p": lambda t: utils.se3ToVec(utils.MatrixLog6(fixed_p(t))),
+        "extrapolate": lambda t: extrapolate_from_current(
+            jnp.zeros(6, dtype=jnp.float64),
+            jnp.eye(4, dtype=jnp.float64),
+            exp6(t),
+            lambda q: jnp.eye(6, dtype=jnp.float64),
+            [(None, None)] * 6,
+            alpha=0.5,
+        ),
+    }
+
+
 class TestJaxProductionGradientContract:
     """jax.grad/jacrev through production dispatch matches finite differences.
 
@@ -1496,6 +1576,77 @@ class TestJaxProductionGradientContract:
 
         assert np.all(np.isfinite(grad))
         assert_close(grad, alpha * screw, tier=log_tier(0.0), rtol=1e-6, atol=1e-7)
+
+    @pytest.mark.parametrize("case", sorted(_D4_EXPECTED))
+    def test_flushed_cpu_log_floor_gives_the_tpu_nan_at_the_identity(
+        self, monkeypatch, case
+    ):
+        """The flush simulation reproduces finding D4 with the CPU floor.
+
+        ``_log_angle`` takes ``sqrt(max(|vee|^2, 1e-300))``. Flushed to 0, the
+        floor ties the zero ``|vee|^2`` at the identity and the sqrt's partial
+        is infinite; theta feeds only the masked half-turn branch, so reverse
+        mode multiplies that branch's zero cotangent by inf. CPU and GPU keep
+        the 1e-300 floor, where nothing flushes it.
+        """
+        jax, jnp = _requires_jax()
+
+        constants = _simulate_tpu_flush(monkeypatch, on_tpu=False)
+        with use_backend("jax"):
+            function = _d4_functions(jnp)[case]
+            grad = np.asarray(jax.jacrev(function)(jnp.asarray(0.0)))
+
+        assert 1e-300 in constants
+        assert np.isnan(grad).any(), f"the flush did not reach the floor: {grad}"
+
+    @pytest.mark.parametrize("case", sorted(_D4_EXPECTED))
+    def test_tpu_route_log_gradients_at_the_identity_survive_the_flush(
+        self, monkeypatch, case
+    ):
+        """On the TPU route no log floor flushes and the gradients are exact.
+
+        The computations of finding D4's five TPU failures, at t = 0 under the
+        flush simulation, against the closed forms and tolerances those tests
+        use. No constant the code creates may fall below float32's range.
+        """
+        jax, jnp = _requires_jax()
+
+        constants = _simulate_tpu_flush(monkeypatch, on_tpu=True)
+        with use_backend("jax"):
+            function = _d4_functions(jnp)[case]
+            grad = np.asarray(jax.jacrev(function)(jnp.asarray(0.0)))
+
+        assert np.all(np.isfinite(grad)), f"non-finite gradient: {grad}"
+        expected, rtol, atol = _D4_EXPECTED[case]
+        assert_close(grad, expected, tier=log_tier(0.0), rtol=rtol, atol=atol)
+        tiny = np.finfo(np.float32).tiny
+        assert [c for c in constants if 0.0 < abs(c) < tiny] == []
+
+    @pytest.mark.parametrize("jitted", [False, True])
+    @pytest.mark.parametrize("on_tpu, floor", [(True, 1e-30), (False, 1e-300)])
+    def test_log_angle_floor_follows_the_tpu_check(
+        self, monkeypatch, on_tpu, floor, jitted
+    ):
+        """At the identity theta = atan2(sqrt(floor) / 2, 1) reads the floor.
+
+        The TPU route takes 1e-30, which survives float32's exponent range
+        (``so3._tiny_floor``); every other platform keeps 1e-300.
+        """
+        jax, jnp = _requires_jax()
+        from ManipulaPy.backend import jax_backend
+
+        monkeypatch.setattr(jax_backend, "_on_tpu", lambda: on_tpu)
+        with use_backend("jax"):
+
+            def angle(R):
+                return utils.rotation_logm(R)[1]
+
+            run = jax.jit(angle) if jitted else angle
+            theta = float(run(jnp.eye(3, dtype=jnp.float64)))
+
+        assert_close(
+            theta, math.sqrt(floor) / 2, tier=log_tier(0.0), rtol=1e-12, atol=0.0
+        )
 
     def test_condition_number_gradient_matches_finite_difference(self):
         """``condition_number`` stays differentiable under a traced backend.
