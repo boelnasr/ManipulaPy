@@ -1131,6 +1131,92 @@ def test_tpu_pinv_derivatives_follow_a_dropped_nonzero_singular_value(
         assert_close(got / scale, fd / scale, **tol)
 
 
+def _with_singular_values(shape, values, seed):
+    """A ``shape`` matrix with singular values ``values`` and random vectors."""
+    rng = np.random.default_rng(seed)
+    u, _ = np.linalg.qr(rng.standard_normal((shape[0], shape[0])))
+    v, _ = np.linalg.qr(rng.standard_normal((shape[1], shape[1])))
+    return (u[:, : len(values)] * values) @ v[:, : len(values)].T
+
+
+# name: (matrix, number of singular values the TPU pinv keeps)
+_TPU_PINV_HESSIAN_INPUTS = {
+    "identity": (np.eye(3), 3),
+    "repeated_kept_tall": (_with_singular_values((5, 4), [2, 2, 1, 1], 1), 4),
+    "repeated_kept_wide": (_with_singular_values((4, 5), [2, 2, 1, 1], 2), 4),
+    "repeated_zero_dropped": (_with_singular_values((5, 4), [1, 1, 0, 0], 3), 2),
+    "repeated_dropped_tall": (
+        _with_singular_values((6, 5), [1, 1e-3, 1e-3, 5e-8, 5e-8], 4),
+        3,
+    ),
+    "repeated_dropped_wide": (
+        _with_singular_values((5, 6), [1, 1e-3, 1e-3, 5e-8, 5e-8], 5),
+        3,
+    ),
+}
+
+
+@requires_jax
+@pytest.mark.parametrize("name", list(_TPU_PINV_HESSIAN_INPUTS))
+def test_tpu_pinv_second_derivatives_at_repeated_singular_values(monkeypatch, name):
+    """Every nesting of jacfwd and jacrev gives pinv's Hessian, under jit too.
+
+    The previous rule differentiated the route's singular vectors, whose JVP
+    divides by ``s_i**2 - s_j**2``, so a repeated singular value made the
+    Hessian NaN (``grad(grad(sum(pinv(t * I))))`` was NaN, not 6). Near these
+    inputs the route's pinv is the rank-k truncated pinv, with k the number of
+    values above the 1e-7 floor (asserted). That branch is smooth on the scale
+    ``r`` of the smallest kept value, which is also about its gap to the
+    largest dropped one. So the reference is NumPy's rank-k pinv by central
+    differences, Richardson-extrapolated from steps ``1e-3 r`` and ``2e-3 r``;
+    the route measured within 4.3e-8 of the largest entry. The dropped 5e-8
+    values are 5e-5 of the kept 1e-3 pair, which puts the kept-dropped
+    coupling terms 50 times above the tolerance. Golub-Pereyra's derivative is
+    no reference at a rank-deficient input: it holds the rank fixed, while a
+    perturbation lifts a zero singular value that the cutoff then drops.
+    """
+    jax, backend, seen = _tpu_svd_route(monkeypatch)
+    m, k = _TPU_PINV_HESSIAN_INPUTS[name]
+    s = np.linalg.svd(m, compute_uv=False)
+    assert np.sum(s > 1e-7 * s[0]) == k
+    r = s[k - 1]
+
+    def rank_k_pinv(x):
+        u, sv, vh = np.linalg.svd(x, full_matrices=False)
+        return (vh[:k].T / sv[:k]) @ u[:, :k].T
+
+    def second_differences(step):
+        fd = np.zeros(m.shape[::-1] + m.shape + m.shape)
+        for i in np.ndindex(*m.shape):
+            for j in np.ndindex(*m.shape):
+                e_i, e_j = np.zeros(m.shape), np.zeros(m.shape)
+                e_i[i], e_j[j] = step, step
+                fd[(...,) + i + j] = (
+                    rank_k_pinv(m + e_i + e_j)
+                    - rank_k_pinv(m + e_i - e_j)
+                    - rank_k_pinv(m - e_i + e_j)
+                    + rank_k_pinv(m - e_i - e_j)
+                ) / (4 * step**2)
+        return fd
+
+    # The step**2 error terms of the two cancel.
+    fd = (4 * second_differences(1e-3 * r) - second_differences(2e-3 * r)) / 3
+    scale = np.max(np.abs(fd))
+    # Autodiff output, at the near_singular tier for an ill-conditioned input.
+    tier = "log_grad" if cond_tier(np.linalg.cond(m)) == "standard" else "near_singular"
+
+    nestings = [
+        outer(inner(backend.pinv))
+        for outer in (jax.jacfwd, jax.jacrev)
+        for inner in (jax.jacfwd, jax.jacrev)
+    ]
+    for hessian in nestings + [jax.jit(jax.hessian(backend.pinv))]:
+        seen.clear()
+        got = np.asarray(hessian(m))
+        assert seen, "the TPU SVD route did not run"
+        assert_close(got / scale, fd / scale, tier=tier, rtol=1e-6, atol=1e-6)
+
+
 @requires_jax
 def test_tpu_svd_route_under_jit(monkeypatch):
     jax, backend, seen = _tpu_svd_route(monkeypatch)

@@ -255,8 +255,8 @@ def _tpu_svd_jvp(
     return (u, s, vh), (du, ds, dv.mT)
 
 
-def _tpu_pinv_svd(a: Any, rtol: float) -> Tuple[Any, Any, Any, Any, Any]:
-    """The route's ``u, s, vh`` of float64 ``a``, the kept mask and ``1/s``.
+def _tpu_pinv_svd(a: Any, rtol: float) -> Tuple[Any, Any, Any, Any]:
+    """The route's ``u, s, vh`` of float64 ``a`` and ``1/s`` on the kept values.
 
     pinv keeps the singular values above ``max(rtol, 1e-7) * s_max``; ``1/s``
     is 0 for the others. The 1e-7 floor (``_TPU_PINV_RTOL_FLOOR``) sits above
@@ -264,52 +264,99 @@ def _tpu_pinv_svd(a: Any, rtol: float) -> Tuple[Any, Any, Any, Any, Any]:
     """
     u, s, vh = _tpu_svd(a, False, True)
     keep = s > max(rtol, _TPU_PINV_RTOL_FLOOR) * s[..., :1]
-    return u, s, vh, keep, jnp.where(keep, 1.0 / jnp.where(keep, s, 1.0), 0.0)
+    return u, s, vh, jnp.where(keep, 1.0 / jnp.where(keep, s, 1.0), 0.0)
 
 
-@functools.partial(jax.custom_jvp, nondiff_argnums=(1,))
 def _tpu_pinv(a: Any, rtol: float) -> Any:
-    """Pseudo-inverse of float64 ``a`` from the TPU SVD route (``_tpu_pinv_svd``)."""
-    u, _, vh, _, s_inv = _tpu_pinv_svd(a, rtol)
-    return (vh.mT * s_inv[..., None, :]) @ u.mT
+    """Pseudo-inverse of float64 ``a`` from the TPU SVD route (``_tpu_pinv_svd``).
 
-
-@_tpu_pinv.defjvp
-def _tpu_pinv_jvp(rtol: float, primals: Any, tangents: Any) -> Any:
-    """Derivative of the truncated pseudo-inverse ``V_k S_k^-1 U_k^T`` returned.
-
-    The Golub-Pereyra rule ``jnp.linalg.pinv`` uses assumes the Moore-Penrose
-    inverse, so it misses how ``da`` turns the kept singular vectors towards
-    dropped ones whose singular value is nonzero, which the 1e-7 floor makes
-    common. In the SVD basis, with ``dP = U^T da V`` and ``Y = V^T dpinv U``,
-    ``Y_ab`` is ``-dP_ab / (s_a s_b)`` for two kept values,
-    ``(dP_ba + q dP_ab) / (r**2 (1 - q**2))`` for a kept ``r`` and a dropped
-    ``q * r``, and 0 for two dropped ones. Outside U's and V's span it is
-    Golub-Pereyra's, which this equals when every dropped value is 0. The
-    kept set changes only where a value crosses the cutoff, and pinv is not
-    differentiable there.
+    The SVD is taken of ``stop_gradient(a)``: a derivative of any order is
+    taken at the same ``a``, so ``_tpu_pinv_parts``' rule reuses this SVD and
+    never differentiates it.
     """
-    (a,), (da,) = primals, tangents
-    u, s, vh, keep, s_inv = _tpu_pinv_svd(a, rtol)
-    v = vh.mT
-    p = (v * s_inv[..., None, :]) @ u.mT
-    dp = u.mT @ da @ v
-    inv_a, inv_b = s_inv[..., :, None], s_inv[..., None, :]
-    mixed = keep[..., :, None] != keep[..., None, :]
-    # In a mixed pair only the kept value has a nonzero 1/s, and it is the
-    # larger of the two.
-    r_inv = jnp.maximum(inv_a, inv_b)
-    q = jnp.where(mixed, jnp.minimum(s[..., :, None], s[..., None, :]) * r_inv, 0.0)
-    y = jnp.where(
-        mixed, (dp.mT + q * dp) * r_inv**2 / ((1 - q) * (1 + q)), -inv_a * dp * inv_b
-    )
-    dpinv = v @ y @ u.mT
+    return _tpu_pinv_parts(a, *_tpu_pinv_svd(jax.lax.stop_gradient(a), rtol))[0]
+
+
+# Doublings of the series in _tpu_pinv_parts_jvp: they sum its first 2**32
+# terms, which leaves a relative error of q**(2**33) for a ratio q of the
+# largest dropped to the smallest kept singular value, below rounding for
+# q < 1 - 5e-9.
+_TPU_PINV_SERIES_DOUBLINGS = 32
+
+
+def _tpu_pinv_series(left: Any, x: Any, right: Any) -> Any:
+    """``sum_p left**p @ x @ right**p`` by repeated squaring (Smith's method).
+
+    The caller scales one factor to a spectral radius of at most 1 and the
+    other to below 1, so every power stays bounded.
+    """
+
+    def double(_: int, carry: Any) -> Any:
+        x, left, right = carry
+        return x + left @ x @ right, left @ left, right @ right
+
+    return jax.lax.fori_loop(0, _TPU_PINV_SERIES_DOUBLINGS, double, (x, left, right))[0]
+
+
+@jax.custom_jvp
+def _tpu_pinv_parts(a: Any, u: Any, s: Any, vh: Any, s_inv: Any) -> Any:
+    """``pinv(a)`` and the dropped part ``U_d S_d V_d^T`` of ``a``.
+
+    Both come from the route's SVD ``u, s, vh, s_inv`` of ``a``
+    (``_tpu_pinv_svd``). The rule differentiates along ``a`` only.
+    """
+    p = (vh.mT * s_inv[..., None, :]) @ u.mT
+    return p, (u * jnp.where(s_inv > 0, 0.0, s)[..., None, :]) @ vh
+
+
+@_tpu_pinv_parts.defjvp
+def _tpu_pinv_parts_jvp(primals: Any, tangents: Any) -> Any:
+    """Derivative of the truncated pinv ``P = V_k S_k^-1 U_k^T`` and of ``A_d``.
+
+    Golub-Pereyra, the rule ``jnp.linalg.pinv`` uses, assumes the
+    Moore-Penrose inverse. It misses how ``da`` turns the kept singular
+    vectors towards dropped ones whose singular value is nonzero, which the
+    1e-7 floor makes common. With ``A_k = A - A_d``, ``Pi_V = P A`` and
+    ``Pi_U = A P``, ``dP = Z + W - P da P``. Here ``Z = Pi_V Z`` solves
+    ``(A_k^T A_k) Z - Z (A_d A_d^T) = Pi_V (da^T + P da A_d^T)(I - Pi_U)``
+    and ``W = W Pi_U`` solves
+    ``W (A_k A_k^T) - (A_d^T A_d) W = (I - Pi_V)(da^T + A_d^T da P) Pi_U``.
+    The cutoff separates the kept and dropped spectra, so
+    ``Z = sum_p G^(p+1) R N^p`` converges, with ``G = P P^T``,
+    ``N = A_d A_d^T`` and ``R`` the right-hand side, and likewise ``W``. It
+    reduces to Golub-Pereyra when every dropped value is 0. ``dA_d`` follows:
+    ``(I - Pi_U) da (I - Pi_V) - A_k Z A_d - A_d W A_k``.
+
+    Every term is a product of ``P``, ``A_d`` and ``A``, and the tangent
+    enters only through products. A higher derivative therefore
+    differentiates this rule again, never a singular vector, and divides by
+    no gap between equal singular values. Calling a custom_jvp function on
+    ``da`` instead would be wrong in reverse mode, where JAX traces that
+    function's primal and drops its rule. The kept set changes only where a
+    value crosses the cutoff, and pinv is not differentiable there.
+    """
+    a, _, _, _, s_inv = primals
+    da = tangents[0]
+    p, a_d = _tpu_pinv_parts(*primals)
     m, n = a.shape[-2:]
-    if m > n:
-        dpinv = dpinv + (p @ p.mT) @ (da.mT - (da.mT @ u) @ u.mT)
-    if n > m:
-        dpinv = dpinv + (da.mT - v @ (vh @ da.mT)) @ (p.mT @ p)
-    return p, dpinv
+    perp_u = jnp.eye(m, dtype=a.dtype) - a @ p  # I - Pi_U
+    perp_v = jnp.eye(n, dtype=a.dtype) - p @ a  # I - Pi_V
+    g_v, g_u = p @ p.mT, p.mT @ p
+    # 1 / (smallest kept singular value)**2: G / scale and N * scale keep
+    # every power of the series bounded. The sum does not depend on scale.
+    scale = jnp.max(s_inv, axis=-1)[..., None, None] ** 2
+    scale = jnp.where(scale > 0, scale, 1.0)
+    z = _tpu_pinv_series(
+        g_v / scale, g_v @ (da.mT + p @ da @ a_d.mT) @ perp_u, a_d @ a_d.mT * scale
+    )
+    w = _tpu_pinv_series(
+        a_d.mT @ a_d * scale, perp_v @ (da.mT + a_d.mT @ da @ p) @ g_u, g_u / scale
+    )
+    a_k = a - a_d
+    return (p, a_d), (
+        z + w - p @ da @ p,
+        perp_u @ da @ perp_v - a_k @ z @ a_d - a_d @ w @ a_k,
+    )
 
 
 class JaxBackend(ArrayBackend):
