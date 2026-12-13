@@ -388,7 +388,20 @@ class JaxBackend(ArrayBackend):
         return jnp.where(self.asarray(condition), *self._promote(x, y))
 
     def cross(self, a: Any, b: Any) -> Any:
-        return jnp.cross(*self._promote(a, b))
+        # jax 0.12 (like NumPy 2.5) removed 2-component operands from
+        # jnp.cross. Keep their old meaning on every JAX version, as
+        # NumpyBackend.cross does: a missing z is 0, two 2-vectors give the
+        # scalar z. Shapes are static, so this stays jit-traceable.
+        a, b = self._promote(a, b)
+        la = a.shape[-1] if a.ndim else None
+        lb = b.shape[-1] if b.ndim else None
+        if la == 2 and lb == 2:
+            return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+        if la == 2:
+            a = jnp.concatenate([a, jnp.zeros_like(a[..., :1])], axis=-1)
+        if lb == 2:
+            b = jnp.concatenate([b, jnp.zeros_like(b[..., :1])], axis=-1)
+        return jnp.cross(a, b)
 
     def matmul(self, a: Any, b: Any) -> Any:
         a, b = self._promote(a, b)

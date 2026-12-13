@@ -2577,6 +2577,56 @@ def test_numpy_cross_two_component_dtype_follows_promotion():
     assert NumpyBackend().cross(a, c).dtype == np.float64
 
 
+def _jnp_cross_raising_on_non_3(real_cross):
+    """jnp.cross as jax 0.12 behaves: only 3-component operands are accepted."""
+
+    def cross(a, b, *args, **kwargs):
+        if a.shape[-1] != 3 or b.shape[-1] != 3:
+            raise ValueError("Dimension must be 3 for cross product")
+        return real_cross(a, b, *args, **kwargs)
+
+    return cross
+
+
+@requires_jax
+@pytest.mark.parametrize("jax_012_cross", [False, True])
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ([1.0, 2.0], [3.0, 4.0]),
+        ([1.0, 2.0], [3.0, 4.0, 5.0]),
+        ([1.0, 2.0, 3.0], [4.0, 5.0]),
+        ([[1.0, 2.0], [0.0, 1.0]], [[3.0, 4.0], [1.0, 0.0]]),
+        ([1, 2], [3, 4]),
+        ([1, 2], [3.0, 4.0, 5.0]),
+        ([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]),
+    ],
+)
+@pytest.mark.parametrize("jitted", [False, True])
+def test_jax_cross_matches_numpy_for_two_component_operands(
+    monkeypatch, a, b, jax_012_cross, jitted
+):
+    """jax 0.12 removed 2-component operands from jnp.cross; JaxBackend.cross
+    keeps the NumPy result (values, shape, dtype) on every JAX version and
+    under jit."""
+    import jax
+    import jax.numpy as jnp
+
+    from ManipulaPy.backend.jax_backend import JaxBackend
+
+    if jax_012_cross:
+        monkeypatch.setattr(jnp, "cross", _jnp_cross_raising_on_non_3(jnp.cross))
+    backend = JaxBackend()
+    a, b = np.array(a), np.array(b)
+    fn = jax.jit(backend.cross) if jitted else backend.cross
+
+    out = fn(a, b)
+    expected = NumpyBackend().cross(a, b)
+    assert out.shape == expected.shape
+    assert out.dtype == expected.dtype
+    np.testing.assert_array_equal(np.asarray(out), expected)
+
+
 def test_condition_number_nan_jacobian_raises_like_numpy_cond():
     """np.linalg.cond raised LinAlgError for NaN input (SVD does not converge)
     until NumPy 2.5.4, which returns NaN instead; the migrated path keeps the
