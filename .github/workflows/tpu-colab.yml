@@ -1,0 +1,114 @@
+name: TPU Colab Contract
+
+# Runs scripts/run_tpu_contract_colab.py on a Colab TPU v5e through the colab
+# CLI, from the self-hosted runner labelled `colab-tpu` on the owner's machine.
+# This is evidence, not a gate: publish.yml and gpu-release-gate.yml do not read
+# tpu-axes-passed, and branch protection does not require it. Publishing stays
+# gated on live GPU evidence alone.
+#
+# The Google credential is Application Default Credentials kept only on the
+# runner, under its own Linux user. This workflow uses no GitHub secret.
+# Runner setup: docs/ACCELERATOR_CI_SETUP.md. Design:
+# docs/superpowers/specs/2026-12-13-tpu-colab-runner-design.md.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: ["release/**"]
+  # Pull requests run only while they carry the `tpu` label; see the job's if.
+  pull_request:
+    types: [opened, synchronize, labeled]
+
+permissions:
+  contents: read
+
+# Runs for one ref queue rather than overlap, and a newer queued run replaces
+# an older queued one. A run in progress is not cancelled: colab releases the
+# TPU VM in a finally block that a killed client may never reach, and a
+# cancelled run leaves no evidence for its commit.
+concurrency:
+  group: manipulapy-tpu-colab-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tpu-axes-passed:
+    name: tpu-axes-passed
+    # Fork pull requests never reach the self-hosted runner (the GPU jobs'
+    # guard). A `labeled` event counts only for the `tpu` label itself, so
+    # adding another label to a tpu pull request does not start a second run.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'tpu') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'tpu'))
+    runs-on: [self-hosted, colab-tpu]
+    # The last full run took about 10 minutes of suites plus the install, so
+    # about 15 minutes with VM allocation and the op probe. The driver's own
+    # limits (900 s per test, 60 s per probe case, 900 s of silence for colab)
+    # bound each piece, not the total, so the run step stops colab after 45
+    # minutes, three times a normal run. The job limit leaves room after that
+    # for the VM teardown and the log upload.
+    timeout-minutes: 60
+    env:
+      # On pull_request, GITHUB_SHA is the merge commit, which the driver's
+      # plain clone of the repository cannot check out; test the head commit.
+      TESTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+      LOG: tpu-colab.log
+    steps:
+      - name: Checkout the tested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        with:
+          # colab run uploads the driver from this checkout, so it is the copy
+          # at the tested commit.
+          ref: ${{ env.TESTED_SHA }}
+          persist-credentials: false
+
+      - name: Check the colab CLI
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          command -v colab
+          colab version
+
+      - name: Run the TPU contract on a Colab TPU v5e
+        timeout-minutes: 50
+        run: |
+          set -euo pipefail
+          echo "Testing commit ${TESTED_SHA}"
+          # SIGINT, not SIGTERM: colab releases the VM in a finally block, which
+          # a KeyboardInterrupt runs and a default SIGTERM skips.
+          rc=0
+          timeout --signal=INT --kill-after=2m 45m \
+            colab --auth adc run --tpu v5e1 --timeout 900 \
+            scripts/run_tpu_contract_colab.py "$TESTED_SHA" 2>&1 | tee "$LOG" || rc=$?
+          # The next steps judge the log; the exit status is only context.
+          echo "colab run exited with status ${rc}"
+
+      - name: Upload the TPU log
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 2
+        with:
+          name: tpu-colab-${{ env.TESTED_SHA }}-${{ github.run_attempt }}
+          path: ${{ env.LOG }}
+          if-no-files-found: warn
+
+      - name: Require RESULT PASS
+        run: |
+          set -euo pipefail
+          # The driver ends with RESULT: PASS, PARTIAL or FAIL. Only PASS is
+          # evidence. No RESULT line at all (no TPU capacity, a crash, the
+          # timeout) fails too.
+          last="$(grep -a '^RESULT:' "$LOG" | tail -n 1 | tr -d '\r')" || true
+          echo "Last result line: ${last:-none}"
+          case "$last" in
+            "RESULT: PASS"*)
+              echo "TPU contract passed for ${TESTED_SHA}"
+              ;;
+            *)
+              echo "::error::no RESULT: PASS for ${TESTED_SHA}; see the uploaded log"
+              exit 1
+              ;;
+          esac
