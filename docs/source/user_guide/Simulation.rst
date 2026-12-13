@@ -7,7 +7,7 @@ real-time control, trajectory playback, collision checking, data logging, and GP
 computations through CuPy integration.
 
 .. note::
-   This guide assumes Python 3.10+, PyBullet 3.2.5+, CuPy 12.0+, and Matplotlib 3.5+.
+   This guide assumes Python 3.11+, PyBullet 3.2.5+, CuPy 12.0+, and Matplotlib 3.5+.
    For optimal performance, CUDA-capable GPU is recommended but not required.
 
 .. note::

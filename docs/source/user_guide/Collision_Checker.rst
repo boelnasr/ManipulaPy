@@ -19,7 +19,7 @@ using URDF meshes.
    :backlinks: none
 
 .. note::
-   Examples target **Python 3.10+**, **SciPy 1.10+**, and ManipulaPy's native
+   Examples target **Python 3.11+**, **SciPy 1.10+**, and ManipulaPy's native
    URDF parser for loading URDF meshes and building convex hulls for collision
    tests.
 

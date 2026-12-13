@@ -18,7 +18,7 @@ System Requirements
    * - Component
      - Requirement
    * - Python
-     - 3.9 -- 3.12 (3.12 added in v1.3.2)
+     - 3.11 -- 3.14 (3.13 and 3.14 added, 3.9 and 3.10 dropped in v1.5.0)
    * - OS
      - Linux, macOS, Windows
    * - GPU (optional)

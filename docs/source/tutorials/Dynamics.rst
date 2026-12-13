@@ -1,10 +1,10 @@
 Dynamics Tutorial: Worked Examples
 ==================================
 
-This comprehensive guide covers robot dynamics computations in ManipulaPy, compatible with Python 3.9 through 3.12.
+This comprehensive guide covers robot dynamics computations in ManipulaPy, compatible with Python 3.11 through 3.14.
 
 .. note::
-   This guide is compatible with Python 3.9 through 3.12 and includes performance improvements that work across supported versions.
+   This guide is compatible with Python 3.11 through 3.14 and includes performance improvements that work across supported versions.
 
 Introduction to Robot Dynamics
 -------------------------------

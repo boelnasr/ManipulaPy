@@ -1,10 +1,10 @@
 Dynamics User Guide
 ===================
 
-This comprehensive guide covers robot dynamics computations in ManipulaPy, optimized for Python 3.10.12.
+This comprehensive guide covers robot dynamics computations in ManipulaPy, on Python 3.11 or newer.
 
 .. note::
-   This guide is written for Python 3.10.12 users and includes version-specific optimizations and performance improvements.
+   This guide is written for Python 3.11+ users and includes performance improvements.
 
 .. note::
    **New in v1.4:** ``ManipulatorDynamics`` dispatches through the compute

@@ -89,7 +89,7 @@ System Requirements
 
 - NVIDIA GPU drivers (latest recommended)
 - CUDA Toolkit 11.0+ or 12.0+
-- Python 3.9+
+- Python 3.11+
 
 Installation Options
 ~~~~~~~~~~~~~~~~~~~~~~~

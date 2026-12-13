@@ -67,7 +67,7 @@ If you want to contribute or modify the library:
 .. note::
    **System Requirements:**
 
-   - Python 3.9 or higher
+   - Python 3.11 or higher
    - Core (auto-installed): NumPy, SciPy, matplotlib, numba, pillow
    - Optional extras (install on demand):
 

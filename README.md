@@ -5,7 +5,7 @@
 [![PyPI](https://img.shields.io/pypi/v/ManipulaPy)](https://pypi.org/project/ManipulaPy/)
 [![Downloads](https://static.pepy.tech/badge/ManipulaPy)](https://pepy.tech/project/ManipulaPy)
 [![GitHub stars](https://img.shields.io/github/stars/boelnasr/ManipulaPy?style=flat&color=yellow)](https://github.com/boelnasr/ManipulaPy/stargazers)
-[![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 ![CI](https://github.com/boelnasr/ManipulaPy/actions/workflows/test.yml/badge.svg?branch=main)
 [![Coverage badge](https://raw.githubusercontent.com/boelnasr/ManipulaPy/python-coverage-comment-action-data/badge.svg)](https://github.com/boelnasr/ManipulaPy/tree/python-coverage-comment-action-data)
@@ -82,7 +82,7 @@ CUDA/GPU features are not available on macOS — the `[cuda]` extra is skipped a
 
 | | Supported | Notes |
 |---|---|---|
-| **Python** | 3.9 – 3.12 | CI matrix runs all four; 3.12 added in v1.3.2 |
+| **Python** | 3.11 – 3.14 | CI matrix runs all four; 3.13 and 3.14 added, 3.9 and 3.10 dropped in v1.5.0 |
 | **OS** | Linux (primary) · macOS · Windows | CUDA extras Linux-only |
 | **CPU stack** | NumPy ≥ 2.0,< 3.0 · SciPy ≥ 1.13 · Numba ≥ 0.60 · Matplotlib ≥ 3.9 · Pillow ≥ 8.0 | Installed by default |
 | **GPU stack** | CUDA 12.x via `[cuda]` · CUDA 11.x via `[gpu-cuda11]` | NVIDIA, compute capability ≥ 6.0 |
@@ -533,7 +533,7 @@ Bug reports, feature requests, and pull requests welcome. The flow is documented
 1. Fork → branch → make the change → `python -m pytest tests/ -q` should be green.
 2. New behavior needs a regression test in `tests/test_v132_regressions.py` (or a sibling file).
 3. Surgical edits over speculative refactors.
-4. Open a PR against `main`. CI runs Python 3.9 – 3.12.
+4. Open a PR against `main`. CI runs Python 3.11 – 3.14.
 
 ---
 

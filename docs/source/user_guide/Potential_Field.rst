@@ -1,10 +1,10 @@
 Potential Field Module User Guide
 =================================
 
-This comprehensive guide covers the potential field path-planning tools in ManipulaPy, optimized for Python 3.10.12.
+This comprehensive guide covers the potential field path-planning tools in ManipulaPy, on Python 3.11 or newer.
 
 .. note::
-   This guide is written for Python 3.10.12 users and includes version-specific examples 
+   This guide is written for Python 3.11+ users and includes examples
    and performance tips.
 
 .. note::

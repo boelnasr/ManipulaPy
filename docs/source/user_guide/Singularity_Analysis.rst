@@ -8,7 +8,7 @@ and workspace optimization.
 
 .. note::
    This guide assumes familiarity with robotics fundamentals, linear algebra, and 
-   Python 3.10+ with NumPy, SciPy, Matplotlib, and optionally CUDA/Numba for acceleration.
+   Python 3.11+ with NumPy, SciPy, Matplotlib, and optionally CUDA/Numba for acceleration.
 
 .. note::
    **New in v1.4:** the singularity analysis math dispatches through the
