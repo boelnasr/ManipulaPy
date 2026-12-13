@@ -28,6 +28,7 @@ Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-
 """
 
 import math
+import sys
 import threading
 import types
 from unittest import mock
@@ -1022,3 +1023,37 @@ def test_tpu_velocity_dynamics_match_numpy_on_the_jacfwd_route(monkeypatch, call
 
     assert differentiated == [dyn.mass_matrix]
     assert_close(observed, expected, rtol=1e-8, atol=1e-10, tier="standard")
+
+
+# --- the shared TPU check -----------------------------------------------------
+def test_tpu_check_is_shared_from_the_backend_without_importing_jax(monkeypatch):
+    """Dynamics, the log code and the IK share one TPU check.
+
+    It lives under ``ManipulaPy.backend`` so ``utils`` and ``kinematics`` need
+    not import ``dynamics``; ``dynamics.cache`` keeps the name, which
+    ``_mass_matrix_derivatives`` calls. The check looks the JAX backend up in
+    ``sys.modules`` and never imports it, so a NumPy-only install stays
+    NumPy-only and runs on other backends never set JAX's x64 flag.
+    """
+    from ManipulaPy.backend import _platform
+    from ManipulaPy.backend.numpy_backend import NumpyBackend
+    from ManipulaPy.dynamics import cache
+
+    monkeypatch.delitem(sys.modules, "ManipulaPy.backend.jax_backend", raising=False)
+
+    assert cache._is_jax_on_tpu is _platform._is_jax_on_tpu
+    assert _platform._is_jax_on_tpu(NumpyBackend()) is False
+    assert "ManipulaPy.backend.jax_backend" not in sys.modules
+
+
+@requires_jax
+def test_tpu_check_is_true_only_for_the_jax_backend_on_a_tpu(monkeypatch):
+    from ManipulaPy.backend import jax_backend
+    from ManipulaPy.backend._platform import _is_jax_on_tpu
+    from ManipulaPy.backend.numpy_backend import NumpyBackend
+
+    monkeypatch.setattr(jax_backend, "_on_tpu", lambda: False)
+    assert _is_jax_on_tpu(jax_backend.JaxBackend()) is False
+    monkeypatch.setattr(jax_backend, "_on_tpu", lambda: True)
+    assert _is_jax_on_tpu(jax_backend.JaxBackend()) is True
+    assert _is_jax_on_tpu(NumpyBackend()) is False

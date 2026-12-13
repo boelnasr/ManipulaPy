@@ -2,29 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Concrete-backend cache helpers for manipulator dynamics."""
 
-import sys
 from typing import Any, List, Tuple, Union
 
 import numpy as np
 from numpy.typing import NDArray
 
+from ..backend._platform import _is_jax_on_tpu
 from . import manipulator_dynamics as _runtime
-
-
-def _is_jax_on_tpu(backend: Any) -> bool:
-    """True when ``backend`` is the JAX backend and JAX runs on a TPU.
-
-    The JAX backend module is looked up rather than imported: an instance of
-    its class can only exist once it is imported, and importing it here would
-    fail on a NumPy-only install and flip JAX's process-global x64 switch in
-    runs on other backends.
-    """
-    jax_backend = sys.modules.get("ManipulaPy.backend.jax_backend")
-    return (
-        jax_backend is not None
-        and isinstance(backend, jax_backend.JaxBackend)
-        and jax_backend._on_tpu()
-    )
 
 
 class _CacheConcern:
