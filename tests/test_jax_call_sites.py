@@ -1044,8 +1044,8 @@ def test_tpu_pinv_applies_the_1e_7_cutoff_floor(monkeypatch):
 def test_tpu_svd_route_gradients_match_closed_forms(monkeypatch, shape):
     """Reverse mode through the route matches closed forms that need no SVD.
 
-    QDWH's while_loop cannot be transposed, so the route carries JAX's SVD and
-    pinv JVP rules. With ``x = U S V^T``: ``sum(s**4) = sum((x^T x)**2)``,
+    QDWH's while_loop cannot be transposed, so the route carries JAX's SVD JVP
+    rule and pinv's own. With ``x = U S V^T``: ``sum(s**4) = sum((x^T x)**2)``,
     ``U S**3 V^T = x x^T x``, and a full-rank pinv solves the normal equations.
     """
     jax, backend, seen = _tpu_svd_route(monkeypatch)
@@ -1086,6 +1086,49 @@ def test_tpu_svd_route_gradients_match_closed_forms(monkeypatch, shape):
             rtol=1e-10,
             atol=1e-11,
         )
+
+
+@requires_jax
+@pytest.mark.parametrize(
+    "shape", [(6, 4), (4, 6), (4, 4)], ids=["tall", "wide", "square"]
+)
+def test_tpu_pinv_derivatives_follow_a_dropped_nonzero_singular_value(
+    monkeypatch, shape
+):
+    """Forward and reverse mode differentiate the truncated pinv the route returns.
+
+    The singular values are (1, 0.5, 1e-6, 3e-8): pinv on TPU drops the
+    nonzero 3e-8 under its 1e-7 floor, yet a perturbation still turns the kept
+    1e-6 pair towards it. The Golub-Pereyra rule misses that and was measured
+    2.5e-2..2.8e-2 of the largest derivative off. The reference is central
+    differences of NumPy's ``pinv(rcond=1e-7)``, whose 3e-10 step keeps every
+    singular value on its side of the cutoff (asserted); the route measured
+    within 3.5e-7 of the largest derivative.
+    """
+    jax, backend, seen = _tpu_svd_route(monkeypatch)
+    rng = np.random.default_rng(11)
+    u, _ = np.linalg.qr(rng.standard_normal((shape[0], shape[0])))
+    v, _ = np.linalg.qr(rng.standard_normal((shape[1], shape[1])))
+    m = (u[:, :4] * [1.0, 0.5, 1e-6, 3e-8]) @ v[:, :4].T
+    step = 3e-10
+    fd = np.zeros(shape[::-1] + shape)
+    for index in np.ndindex(*shape):
+        e = np.zeros(shape)
+        e[index] = step
+        for x in (m + e, m - e):
+            s = np.linalg.svd(x, compute_uv=False)
+            assert np.sum(s > 1e-7 * s[0]) == 3, "the step crossed the cutoff"
+        fd[(...,) + index] = (
+            np.linalg.pinv(m + e, rcond=1e-7) - np.linalg.pinv(m - e, rcond=1e-7)
+        ) / (2 * step)
+    scale = np.max(np.abs(fd))
+    tol = dict(tier=cond_tier(np.linalg.cond(m)), rtol=1e-5, atol=1e-5)
+
+    for jac in (jax.jacfwd, jax.jacrev):
+        seen.clear()
+        got = np.asarray(jac(backend.pinv)(m))
+        assert seen, "the TPU SVD route did not run"
+        assert_close(got / scale, fd / scale, **tol)
 
 
 @requires_jax
