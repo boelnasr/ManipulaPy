@@ -3,7 +3,7 @@ name: CI Tests
 on:
   push:
     branches: [main, develop, release/v1.4]
-    tags: ["v1.4.*"]
+    tags: ["v*.*.*"]
   pull_request:
     branches: [main, develop, release/v1.4]
 
