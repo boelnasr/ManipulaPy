@@ -50,7 +50,8 @@ _MOVED_METHOD_HASHES = {
     "_concrete_cache_key": "96bd46837d447c74b367698b223917dde1f8edceb9b760ed4b25b8a492388f79",
     "mass_matrix": "a8da8827c2754a286fe44b78ffd0a42a25998551dcfc7043e6cb1db60c2e4b63",
     "_mass_matrix_legacy": "214865b010e6365ee6478be8b6adf4d77b876601957a25bd13c0954a8c0fa83b",
-    "_mass_matrix_derivatives": "957fde1c4094b30c4cd61c5113ca05875b9fb2541c42b9cb57e486106811bc25",
+    # Not the pre-split AST: the TPU-only jax.jacfwd route (finding D3) came later.
+    "_mass_matrix_derivatives": "fafd5d8ff249220c7fb8b5a6199980f855a0a5b470b4218f6eabc8a06c1a43ca",
     "partial_derivative": "078f7bd17e4d4e9a083a24dc59c167b4bdd9f868874b14056f141c1bb335b898",
     "velocity_quadratic_forces": "a5ddf2956722f91a452944b49fb9bc613bc564bf202ce7b4b7ad4aad171ca177",
     "gravity_forces": "b1ef9b0e1753d49e554ece7bf6a46fc5461eb8ee1ddca5c7860ed5c71080f0fd",

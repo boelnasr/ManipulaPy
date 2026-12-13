@@ -1047,6 +1047,66 @@ class TestJaxProductionGradientContract:
         assert np.all(np.isfinite(actual))
         assert_close(actual, expected, tier="log_grad", rtol=1e-5, atol=1e-7)
 
+    def test_inverse_dynamics_jit_and_jacrev_on_the_tpu_route(self, monkeypatch):
+        """jit and jacrev go through the TPU-only jacfwd of the mass matrix.
+
+        On TPU ``_mass_matrix_derivatives`` is ``jax.jacfwd`` of the mass
+        matrix, so ``jacrev`` of inverse dynamics is reverse-over-forward. The
+        route is forced here by patching ``_on_tpu``; the spy proves it ran.
+        Inputs and the Jacobian tolerance are the nonzero-velocity test's above;
+        the torques use the core-math parity tolerance, and jit-vs-eager the FK
+        jit test's.
+        """
+        jax, jnp = _requires_jax()
+        from ManipulaPy.backend import jax_backend
+
+        monkeypatch.setattr(jax_backend, "_on_tpu", lambda: True)
+        differentiated = []
+        real_jacfwd = jax.jacfwd
+
+        def spy(fun, *args, **kwargs):
+            differentiated.append(fun)
+            return real_jacfwd(fun, *args, **kwargs)
+
+        monkeypatch.setattr(jax, "jacfwd", spy)
+
+        configuration = np.array([0.31, -1.17])
+        dyn = _planar_2r_dynamics()
+        dq = np.array([0.1, 0.2])
+        ddq = np.array([0.05, 0.1])
+        g = np.array([0.0, -9.81, 0.0])
+        Ftip = np.array([0.0, 0.0, 0.3, 1.0, -0.5, 0.0])
+        with use_backend("jax"):
+            q = jnp.asarray(configuration, dtype=jnp.float64)
+
+            def idf(v):
+                return dyn.inverse_dynamics(
+                    v,
+                    jnp.asarray(dq),
+                    jnp.asarray(ddq),
+                    jnp.asarray(g),
+                    jnp.asarray(Ftip),
+                )
+
+            torques = np.asarray(jax.jit(idf)(q))
+            jacobian = np.asarray(jax.jacrev(idf)(q))
+            jacobian_jit = np.asarray(jax.jit(jax.jacrev(idf))(q))
+
+        with use_backend("numpy"):
+            expected_torques = np.asarray(
+                dyn.inverse_dynamics(configuration, dq, ddq, g, Ftip)
+            )
+            expected_jacobian = _central_jacobian(
+                lambda x: np.asarray(dyn.inverse_dynamics(x, dq, ddq, g, Ftip)),
+                configuration,
+            )
+
+        assert differentiated == [dyn.mass_matrix] * 3
+        assert np.all(np.isfinite(jacobian))
+        assert_close(torques, expected_torques, tier="standard", rtol=1e-8, atol=1e-10)
+        assert_close(jacobian, expected_jacobian, tier="log_grad", rtol=1e-5, atol=1e-7)
+        assert_close(jacobian_jit, jacobian, tier="log_grad", rtol=1e-12, atol=1e-14)
+
     def test_mass_matrix_cache_is_bypassed_under_jax(self):
         """A traced mass matrix must not be served from the value-keyed cache.
 

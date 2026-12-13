@@ -923,3 +923,102 @@ def test_tpu_float32_svd_under_jit(monkeypatch):
     assert seen == [np.dtype("float64")]
     assert (u.dtype, s.dtype, vh.dtype) == (np.float32,) * 3
     assert_close((u * s) @ vh, m, tier="standard", rtol=1e-5, atol=1e-6)
+
+
+# --- mass-matrix derivatives on TPU come from jax.jacfwd --------------------
+def _spy_jacfwd(monkeypatch, jax):
+    """Record every function ``jax.jacfwd`` is applied to."""
+    differentiated = []
+    real_jacfwd = jax.jacfwd
+
+    def spy(fun, *args, **kwargs):
+        differentiated.append(fun)
+        return real_jacfwd(fun, *args, **kwargs)
+
+    monkeypatch.setattr(jax, "jacfwd", spy)
+    return differentiated
+
+
+@requires_jax
+def test_tpu_mass_matrix_derivatives_are_jacfwd_in_the_fd_layout(monkeypatch):
+    """On TPU dM/dtheta is ``jax.jacfwd`` of the mass matrix; elsewhere FD.
+
+    TPU float64 carries about 1e-8 relative error, which the central difference
+    divides by its 1e-6 step (discovery finding D3). The jacfwd result keeps the
+    FD layout ``[i, j, k] = dM_ij/dtheta_k``; this fixture's derivative changes
+    when i and k swap, so a transposed layout cannot pass.
+
+    The reference is the NumPy FD. Its error is eps**2 / 6 * max|M'''|
+    (1e-12 / 6 * 9.1, about 1.5e-12) plus the rounding error of M divided by
+    eps: with up to 100 unit roundoffs in each entry of M (max|M| = 1.64) that
+    is at most 100 * 1.1e-16 * 1.64 / 1e-6, about 1.8e-8, hence atol 2e-8
+    (measured 1.6e-10).
+    """
+    jax, _ = _tpu_matmul_setup(monkeypatch)
+    from ManipulaPy.backend import jax_backend
+
+    differentiated = _spy_jacfwd(monkeypatch, jax)
+    dyn = _dynamics()
+    expected = np.asarray(dyn._mass_matrix_derivatives(_THETA))
+    with use_backend("jax"):
+        with monkeypatch.context() as off:
+            off.setattr(jax_backend, "_on_tpu", lambda: False)
+            dyn._mass_matrix_derivatives(_THETA)
+        assert differentiated == []
+        # epsilon is unused on this route; a central difference with a 0.5
+        # step would be off by more than 0.1 here.
+        observed = np.asarray(dyn._mass_matrix_derivatives(_THETA, epsilon=0.5))
+
+    assert differentiated == [dyn.mass_matrix]
+    assert observed.shape == expected.shape == (3, 3, 3)
+    assert observed.dtype == np.float64
+    assert not np.allclose(expected, expected.transpose(2, 1, 0), atol=1e-3)
+    assert_close(observed, expected, tier="log_grad", rtol=0.0, atol=2e-8)
+
+
+@requires_jax
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(
+            lambda d: d.velocity_quadratic_forces(_THETA, np.array([0.1, 0.2, -0.1])),
+            id="velocity_quadratic_forces",
+        ),
+        pytest.param(
+            lambda d: d.inverse_dynamics(
+                _THETA,
+                np.array([0.1, 0.2, -0.1]),
+                np.array([0.05, -0.05, 0.1]),
+                np.array([0.0, 0.0, -9.81]),
+                np.zeros(6),
+            ),
+            id="inverse_dynamics",
+        ),
+        pytest.param(
+            lambda d: d.forward_dynamics(
+                _THETA,
+                np.array([0.1, 0.2, -0.1]),
+                np.array([1.0, 0.5, -0.3]),
+                np.array([0.0, 0.0, -9.81]),
+                np.zeros(6),
+            ),
+            id="forward_dynamics",
+        ),
+    ],
+)
+def test_tpu_velocity_dynamics_match_numpy_on_the_jacfwd_route(monkeypatch, call):
+    """The velocity-dependent dynamics match NumPy with dM/dtheta from jacfwd.
+
+    These are the calls of ``test_core_math_matches_numpy_under_jax`` that D3
+    put off on TPU, at that test's tolerance.
+    """
+    jax, _ = _tpu_matmul_setup(monkeypatch)
+    differentiated = _spy_jacfwd(monkeypatch, jax)
+    dyn = _dynamics()
+
+    expected = np.asarray(call(dyn))
+    with use_backend("jax"):
+        observed = np.asarray(call(dyn))
+
+    assert differentiated == [dyn.mass_matrix]
+    assert_close(observed, expected, rtol=1e-8, atol=1e-10, tier="standard")
