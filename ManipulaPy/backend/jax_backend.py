@@ -35,6 +35,7 @@ You should have received a copy of the GNU Affero General Public License
 along with ManipulaPy. If not, see <https://www.gnu.org/licenses/>.
 """
 
+import functools
 from typing import Any, List, Optional, Tuple
 
 import jax
@@ -140,6 +141,142 @@ def _matmul_without_s64_dot(a: Any, b: Any) -> Any:
     if b.ndim == 1:
         out = out[..., 0]
     return out
+
+
+# --- SVD and pinv on TPU ----------------------------------------------------
+# XLA:TPU's SVD runs QR, then QDWH (the polar decomposition R = U_p H), then a
+# Jacobi eigh of H. A Jacobian with an exactly zero row gives H a zero
+# diagonal, which disables the Jacobi's tiny-off-diagonal guard
+# (|h_pq| <= 0.1 * float32_eps * min(|h_pp|, |h_qq|)); a later rotation's
+# tau**2 then leaves float32's exponent range, which TPU float64 shares, and
+# the SVD returns NaN. The route below runs the same three steps through public
+# jax.lax.linalg calls but hands eigh H + shift * I. Every diagonal of a matrix
+# orthogonally similar to that is at least the shift, so the guard stays live
+# and |tau| stays below about 4e15. Subtracting the shift from the eigenvalues
+# afterwards is exact up to its rounding, at most eps * shift.
+_TPU_EIGH_SHIFT = 1e-8  # times max|H|
+# pinv on TPU also zeroes singular values up to this fraction of the largest.
+# A Jacobian built on the TPU carries FK-level float64 error (~3e-8), which
+# lifts a structural null singular value to ~1e-8..5e-8 of the largest; NumPy's
+# 1e-15 cutoff would invert it. A matrix with cond < 1e7 loses nothing.
+_TPU_PINV_RTOL_FLOOR = 1e-7
+
+
+def _tpu_svd_input(a: Any) -> bool:
+    """True if ``a`` takes the TPU SVD route.
+
+    That is a non-empty float32 or float64 matrix, or stack of matrices, while
+    JAX runs on a TPU. Anything else keeps ``jnp.linalg``'s own handling.
+    """
+    return (
+        _on_tpu()
+        and a.dtype in (jnp.float32, jnp.float64)
+        and a.ndim >= 2
+        and 0 not in a.shape[-2:]
+    )
+
+
+def _tpu_svd_matrix(a: Any, full_matrices: bool, compute_uv: bool) -> Any:
+    """SVD of one float64 matrix from QR, QDWH and a shifted eigh (see above)."""
+    flip = a.shape[0] < a.shape[1]
+    x = a.T if flip else a
+    n = x.shape[1]
+    q, r = jax.lax.linalg.qr(x, full_matrices=full_matrices)
+    q, q_null, r = q[:, :n], q[:, n:], r[:n]
+    u_p, h, _, _ = jax.lax.linalg.qdwh(r, is_hermitian=False, max_iterations=10)
+    shift = _TPU_EIGH_SHIFT * jnp.max(jnp.abs(h))
+    v, w = jax.lax.linalg.eigh(
+        h + shift * jnp.eye(n, dtype=h.dtype), sort_eigenvalues=False
+    )
+    order = jnp.argsort(w, descending=True)
+    # Singular values are >= 0; eigh can put a null value just below the shift.
+    # A non-finite input gives NaN results, as XLA:TPU's own SVD does.
+    finite = jnp.all(jnp.isfinite(x))
+    s = jnp.where(finite, jnp.maximum(w[order] - shift, 0.0), jnp.nan)
+    if not compute_uv:
+        return s
+    # For a rank-deficient input QDWH returns a partial isometry, so U_p V has
+    # a zero column. Re-orthonormalising it by QR (Nakatsukasa and Higham 2013,
+    # section 5.5) is done for every input: JAX does it only when
+    # s_min <= n * eps * s_max, and TPU rounding can lift a null value above it.
+    v = v[:, order]
+    qw, rw = jax.lax.linalg.qr(u_p @ v, full_matrices=False)
+    u = jnp.concatenate([q @ (qw * jnp.where(jnp.diag(rw) >= 0, 1.0, -1.0)), q_null], 1)
+    u, v = jnp.where(finite, u, jnp.nan), jnp.where(finite, v, jnp.nan)
+    return (v, s, u.T) if flip else (u, s, v.T)
+
+
+@functools.partial(jax.custom_jvp, nondiff_argnums=(1, 2))
+def _tpu_svd(a: Any, full_matrices: bool, compute_uv: bool) -> Any:
+    """``jnp.linalg.svd`` of float64 ``a`` with shape (..., M, N) on the TPU route.
+
+    QDWH runs a ``while_loop``, which reverse mode cannot transpose, so the
+    derivative is JAX's SVD JVP rule (``_tpu_svd_jvp``) rather than the steps'.
+    """
+    fn = functools.partial(
+        _tpu_svd_matrix, full_matrices=full_matrices, compute_uv=compute_uv
+    )
+    for _ in range(a.ndim - 2):
+        fn = jax.vmap(fn)
+    return fn(a)
+
+
+@_tpu_svd.defjvp
+def _tpu_svd_jvp(
+    full_matrices: bool, compute_uv: bool, primals: Any, tangents: Any
+) -> Any:
+    """``jax.lax.linalg``'s SVD JVP rule, for the real input the TPU accepts."""
+    (a,), (da,) = primals, tangents
+    if compute_uv and full_matrices:
+        # The same limitation as JAX's own rule, on every platform.
+        raise NotImplementedError(
+            "Singular value decomposition JVP not implemented for full matrices"
+        )
+    u, s, vh = _tpu_svd(a, False, True)
+    v = vh.mT
+    ds_mat = u.mT @ da @ v
+    ds = jnp.diagonal(ds_mat, axis1=-2, axis2=-1)
+    if not compute_uv:
+        return s, ds
+    s_row = s[..., None, :]
+    eye = jnp.eye(s.shape[-1], dtype=s.dtype)
+    f = 1 / ((s_row + s_row.mT) * (s_row - s_row.mT) + eye) - eye
+    dss = s_row * ds_mat
+    sds = s_row.mT * ds_mat
+    du = u @ (f * (dss + dss.mT))
+    dv = v @ (f * (sds + sds.mT))
+    m, n = a.shape[-2:]
+    if m > n:
+        dav = da @ v
+        du = du + (dav - u @ (u.mT @ dav)) / s_row
+    if n > m:
+        dahu = da.mT @ u
+        dv = dv + (dahu - v @ (vh @ dahu)) / s_row
+    return (u, s, vh), (du, ds, dv.mT)
+
+
+@functools.partial(jax.custom_jvp, nondiff_argnums=(1,))
+def _tpu_pinv(a: Any, rtol: float) -> Any:
+    """Pseudo-inverse of float64 ``a`` from the TPU SVD route.
+
+    Singular values at or below ``max(rtol, 1e-7) * s_max`` are zeroed. The
+    1e-7 floor (``_TPU_PINV_RTOL_FLOOR``) sits above the null singular value
+    of a Jacobian built on the TPU.
+    """
+    u, s, vh = _tpu_svd(a, False, True)
+    keep = s > max(rtol, _TPU_PINV_RTOL_FLOOR) * s[..., :1]
+    s_inv = jnp.where(keep, 1.0 / jnp.where(keep, s, 1.0), 0.0)
+    return (vh.mT * s_inv[..., None, :]) @ u.mT
+
+
+@_tpu_pinv.defjvp
+def _tpu_pinv_jvp(rtol: float, primals: Any, tangents: Any) -> Any:
+    """Golub and Pereyra (1973), the rule ``jnp.linalg.pinv`` is differentiated by."""
+    (a,), (da,) = primals, tangents
+    p = _tpu_pinv(a, rtol)
+    s = (p @ p.mT) @ da.mT
+    t = (da.mT @ p.mT) @ p
+    return p, -(p @ da) @ p + s - (s @ a) @ p + t - (p @ a) @ t
 
 
 class JaxBackend(ArrayBackend):
@@ -277,36 +414,46 @@ class JaxBackend(ArrayBackend):
     # -- linalg ---------------------------------------------------------
     def svd(self, a: Any, full_matrices: bool = False) -> Tuple[Any, Any, Any]:
         a = self._promote_float(a)
-        if _on_tpu() and a.dtype == jnp.float32:
-            # XLA:TPU aborts compiling a float32 SVD that returns U/V (``Check
-            # failed: buffer != nullptr`` in TransposeFolding); float64 compiles
-            # fine, so decompose in float64 and return NumPy's float32 dtypes.
-            u, s, vh = jnp.linalg.svd(
-                a.astype(jnp.float64), full_matrices=full_matrices
-            )
-            return u.astype(jnp.float32), s.astype(jnp.float32), vh.astype(jnp.float32)
+        if _tpu_svd_input(a):
+            # XLA:TPU's own float64 SVD returns NaN for a Jacobian with a zero
+            # row (see _tpu_svd_matrix), and it aborts compiling a float32 SVD
+            # that returns U/V (``Check failed: buffer != nullptr`` in
+            # TransposeFolding). Both dtypes take the float64 route, and
+            # float32 gets NumPy's float32 dtypes back.
+            u, s, vh = _tpu_svd(a.astype(jnp.float64), full_matrices, True)
+            return u.astype(a.dtype), s.astype(a.dtype), vh.astype(a.dtype)
         return jnp.linalg.svd(a, full_matrices=full_matrices)
 
     def svdvals(self, a: Any) -> Any:
-        return jnp.linalg.svd(self._promote_float(a), compute_uv=False)
+        a = self._promote_float(a)
+        if _tpu_svd_input(a) and a.dtype == jnp.float64:
+            # The float32 values-only SVD compiles on TPU and stays native.
+            return _tpu_svd(a, False, False)
+        return jnp.linalg.svd(a, compute_uv=False)
 
     def inv(self, a: Any) -> Any:
         return jnp.linalg.inv(self._promote_float(a))
 
     def pinv(self, a: Any) -> Any:
+        """Pseudo-inverse with NumPy's cutoff, ``s <= 1e-15 * s_max`` zeroed.
+
+        On TPU the cutoff is ``max(1e-15, 1e-7) * s_max``: float64 there is
+        emulated, and a Jacobian built on the TPU carries FK-level error that
+        lifts a structural null singular value to about 1e-8..5e-8 of the
+        largest, which NumPy's cutoff would invert. Only a matrix with
+        cond >= 1e7 can give a different result than NumPy's.
+        """
         # np.linalg.pinv zeroes singular values <= rcond * largest_sv with a
         # default rcond of 1e-15. jnp.linalg.pinv's default rtol is larger
         # (max(M, N) * eps), so a small sv NumPy keeps would be zeroed instead;
         # pass the NumPy-compatible relative cutoff as rtol to match.
         a = self._promote_float(a)
-        if _on_tpu() and a.dtype == jnp.float32:
-            # XLA:TPU aborts compiling the float32 pinv (``Check failed:
-            # buffer != nullptr`` in TransposeFolding). Computing in float64
-            # also evaluates NumPy's cutoff in float64, so the float32
-            # nextafter step below isn't needed on this path.
-            return jnp.linalg.pinv(a.astype(jnp.float64), rtol=1e-15).astype(
-                jnp.float32
-            )
+        if _tpu_svd_input(a):
+            # The float64 SVD route (see _tpu_svd_matrix). float32 takes it
+            # too: XLA:TPU aborts compiling the float32 pinv (``Check failed:
+            # buffer != nullptr`` in TransposeFolding), and computing in
+            # float64 makes the float32 nextafter step below unnecessary.
+            return _tpu_pinv(a.astype(jnp.float64), 1e-15).astype(a.dtype)
         rtol = 1e-15
         if a.dtype == jnp.float32:
             # NumPy evaluates ``s > rcond * max(s)`` in float64 even for float32

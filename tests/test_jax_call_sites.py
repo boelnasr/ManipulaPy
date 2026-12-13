@@ -816,18 +816,322 @@ def test_matmul_routing_is_tpu_and_int64_only(monkeypatch):
     assert "dot_general" in jaxpr(np.int32)
 
 
+# --- float64 svd, svdvals and pinv on TPU: QR, QDWH and a shifted eigh ------
+# The Panda Jacobians at theta = 0 that tests/test_tpu_contract.py builds from
+# the URDF (loading it costs minutes on some filesystems). No Panda axis has an
+# x component there, so the space Jacobian's first row is exactly zero, which
+# made XLA:TPU's float64 SVD return NaN. Both have rank 5.
+_PANDA_J_SPACE = np.array(
+    [
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, -1.0, 0.0, -1.0, -9.793177720293495e-12, 0.0],
+        [
+            1.0,
+            4.8965888601467475e-12,
+            1.0,
+            4.8965888601467475e-12,
+            1.0,
+            4.8965888601467475e-12,
+            -1.0,
+            0.0,
+        ],
+        [
+            0.0,
+            -0.333,
+            -1.5473220798063722e-12,
+            0.649,
+            3.32968042489979e-13,
+            1.033,
+            9.7833845425732e-12,
+            0.7071067811862305,
+        ],
+        [0.0, 0.0, 0.0, -4.039685809621067e-13, 0.0, 0.0, 0.088, -0.7071067811868645],
+        [
+            0.0,
+            0.0,
+            0.0,
+            -0.0825,
+            0.0,
+            0.0,
+            -8.617996393858275e-13,
+            6.924822375387649e-12,
+        ],
+    ]
+)
+_PANDA_J_BODY = np.array(
+    [
+        [
+            -6.92482237538144e-12,
+            0.7071067811862305,
+            -6.92482237538144e-12,
+            -0.7071067811862305,
+            -6.92482237538144e-12,
+            -0.7071067811862305,
+            0.0,
+            0.0,
+        ],
+        [
+            6.924822375387649e-12,
+            -0.7071067811868645,
+            6.924822375387649e-12,
+            0.7071067811868645,
+            6.924822375387649e-12,
+            0.7071067811868645,
+            0.0,
+            0.0,
+        ],
+        [
+            -1.0,
+            -1.4689766580440242e-11,
+            -1.0,
+            4.8965888601467475e-12,
+            -1.0,
+            4.8965888601467475e-12,
+            1.0,
+            0.0,
+        ],
+        [
+            0.062225396745298193,
+            0.37801928522341177,
+            0.06222539674420407,
+            -0.15457354236746762,
+            0.06222539674553364,
+            0.11695546160800266,
+            4.271376787676974e-18,
+            1.0146488504908927e-17,
+        ],
+        [
+            -0.06222539674353416,
+            0.37801928522124467,
+            -0.062225396744628285,
+            -0.15457354236729076,
+            -0.062225396743298717,
+            0.11695546160850731,
+            2.0568944526896567e-18,
+            1.0,
+        ],
+        [
+            -8.617996393858274e-13,
+            0.088,
+            -8.617996393858274e-13,
+            -0.005499999999999991,
+            -8.617996393858274e-13,
+            -0.088,
+            -1.0097419586828951e-28,
+            0.0,
+        ],
+    ]
+)
+_FULL_RANK = np.random.default_rng(3).standard_normal((7, 4))
+_TPU_SVD_INPUTS = {
+    "panda_space": _PANDA_J_SPACE,
+    "panda_body": _PANDA_J_BODY,
+    "full_rank": _FULL_RANK,
+    "batch": np.stack([_FULL_RANK, 2.0 * _FULL_RANK[::-1]]),
+}
+
+
+def _tpu_svd_route(monkeypatch):
+    """Patch ``_on_tpu`` to True and record the dtype of every eigh input.
+
+    Only the TPU SVD route calls ``jax.lax.linalg.eigh``; ``jnp.linalg.svd``
+    and ``jnp.linalg.pinv`` reach eigh through JAX's private modules, if at
+    all, so a non-empty record shows the route ran.
+    """
+    jax, backend = _tpu_matmul_setup(monkeypatch)
+    seen = []
+    real_eigh = jax.lax.linalg.eigh
+
+    def spy(x, *args, **kwargs):
+        seen.append(x.dtype)
+        return real_eigh(x, *args, **kwargs)
+
+    monkeypatch.setattr(jax.lax.linalg, "eigh", spy)
+    return jax, backend, seen
+
+
+@requires_jax
+@pytest.mark.parametrize("name", list(_TPU_SVD_INPUTS))
+def test_tpu_svd_route_matches_numpy(monkeypatch, name):
+    """float64 svd, svdvals and pinv on TPU take the route and match NumPy.
+
+    The route hands eigh ``H + 1e-8 * max|H| * I`` and subtracts the shift
+    again. That is exact up to the subtraction's rounding, at most
+    ``eps * 1e-8 * s_max``, and widens the eigensolver's own error bound by a
+    relative 1e-8. On CPU (LAPACK eigh) the route is therefore as accurate as
+    a plain float64 SVD: measured errors are below 6e-14, and the tolerances
+    are the pinv contract test's 1e-11 relative, 1e-12 absolute.
+    """
+    _, backend, seen = _tpu_svd_route(monkeypatch)
+    m = _TPU_SVD_INPUTS[name]
+    tol = dict(tier=cond_tier(np.max(np.linalg.cond(m))), rtol=1e-11, atol=1e-12)
+    expected = np.linalg.svd(m, compute_uv=False)
+
+    s = backend.svdvals(m)
+    assert s.dtype == np.float64
+    assert_close(np.asarray(s), expected, **tol)
+    for full_matrices in (False, True):
+        u, s, vh = backend.svd(m, full_matrices=full_matrices)
+        u, s, vh = np.asarray(u), np.asarray(s), np.asarray(vh)
+        u_np, _, vh_np = np.linalg.svd(m, full_matrices=full_matrices)
+        assert (u.shape, vh.shape) == (u_np.shape, vh_np.shape)
+        assert_close(s, expected, **tol)
+        # U and V are unique only up to signs, so compare what defines them.
+        k = s.shape[-1]
+        rebuilt = (u[..., :k] * s[..., None, :]) @ vh[..., :k, :]
+        assert_close(rebuilt, m, **tol)
+        for gram in (u.swapaxes(-1, -2) @ u, vh @ vh.swapaxes(-1, -2)):
+            eye = np.broadcast_to(np.eye(gram.shape[-1]), gram.shape)
+            assert_close(gram, eye, **tol)
+    p = backend.pinv(m)
+    assert p.dtype == np.float64
+    assert_close(np.asarray(p), np.linalg.pinv(m), **tol)
+
+    assert seen and set(seen) == {np.dtype("float64")}
+
+
+@requires_jax
+def test_tpu_svd_route_shifts_the_eigh_input(monkeypatch):
+    """eigh gets ``H + 1e-8 * max|H| * I``, so XLA:TPU's Jacobi guard stays live.
+
+    XLA's Jacobi eigensolver rotates an off-diagonal ``h_pq`` as zero when
+    ``|h_pq| <= 0.1 * float32_eps * min(|h_pp|, |h_qq|)``. The space Jacobian's
+    zero row makes a diagonal of the polar factor H exactly 0, which disables
+    that guard; a later rotation's ``tau**2`` then leaves float32's exponent
+    range, which TPU float64 shares, and the SVD returned NaN. Every diagonal of
+    a matrix orthogonally similar to the eigh input lies between its extreme
+    eigenvalues, so a smallest eigenvalue of at least 1e-8 of the largest entry
+    keeps the guard live through the whole Jacobi and bounds ``|tau|`` by about
+    4e15, far from float32's overflow at ``tau**2 > 3.4e38``.
+    """
+    jax, backend = _tpu_matmul_setup(monkeypatch)
+    inputs = []
+    real_eigh = jax.lax.linalg.eigh
+
+    def spy(x, *args, **kwargs):
+        jax.debug.callback(lambda value: inputs.append(np.asarray(value)), x)
+        return real_eigh(x, *args, **kwargs)
+
+    monkeypatch.setattr(jax.lax.linalg, "eigh", spy)
+    for op in (backend.svdvals, backend.svd, backend.pinv):
+        jax.block_until_ready(op(_PANDA_J_SPACE))
+    jax.effects_barrier()
+
+    assert len(inputs) == 3
+    for x in inputs:
+        assert np.linalg.eigvalsh(x).min() >= 0.99e-8 * np.max(np.abs(x))
+
+
+@requires_jax
+def test_tpu_pinv_applies_the_1e_7_cutoff_floor(monkeypatch):
+    """On TPU pinv zeroes singular values up to 1e-7 of the largest.
+
+    Off TPU it keeps NumPy's 1e-15 cutoff, so the 1e-8 value is inverted there.
+    """
+    _, backend = _tpu_matmul_setup(monkeypatch)
+    from ManipulaPy.backend import jax_backend
+
+    m = np.diag([1.0, 1e-6, 1e-8])
+    tol = dict(tier=cond_tier(np.linalg.cond(m)), rtol=1e-12, atol=1e-12)
+    assert_close(np.asarray(backend.pinv(m)), np.diag([1.0, 1e6, 0.0]), **tol)
+    with monkeypatch.context() as off:
+        off.setattr(jax_backend, "_on_tpu", lambda: False)
+        assert_close(np.asarray(backend.pinv(m)), np.diag([1.0, 1e6, 1e8]), **tol)
+
+
+@requires_jax
+@pytest.mark.parametrize("shape", [(4, 6), (6, 4)], ids=["wide", "tall"])
+def test_tpu_svd_route_gradients_match_closed_forms(monkeypatch, shape):
+    """Reverse mode through the route matches closed forms that need no SVD.
+
+    QDWH's while_loop cannot be transposed, so the route carries JAX's SVD and
+    pinv JVP rules. With ``x = U S V^T``: ``sum(s**4) = sum((x^T x)**2)``,
+    ``U S**3 V^T = x x^T x``, and a full-rank pinv solves the normal equations.
+    """
+    jax, backend, seen = _tpu_svd_route(monkeypatch)
+    jnp = jax.numpy
+    rng = np.random.default_rng(5)
+    m = rng.standard_normal(shape)
+    w = rng.standard_normal(shape)
+    w_pinv = rng.standard_normal(shape[::-1])
+
+    def cubed(x):
+        u, s, vh = backend.svd(x)
+        return (u * s**3) @ vh
+
+    def normal_equations_pinv(x):
+        if x.shape[0] >= x.shape[1]:
+            return jnp.linalg.solve(x.T @ x, x.T)
+        return jnp.linalg.solve(x @ x.T, x).T
+
+    cases = [
+        (
+            lambda x: jnp.sum(backend.svdvals(x) ** 4),
+            lambda x: jnp.sum((x.T @ x) ** 2),
+        ),
+        (lambda x: jnp.sum(w * cubed(x)), lambda x: jnp.sum(w * (x @ x.T @ x))),
+        (
+            lambda x: jnp.sum(w_pinv * backend.pinv(x)),
+            lambda x: jnp.sum(w_pinv * normal_equations_pinv(x)),
+        ),
+    ]
+    for route, closed_form in cases:
+        seen.clear()
+        grad = np.asarray(jax.grad(route)(m))
+        assert seen, "the TPU SVD route did not run"
+        assert_close(
+            grad,
+            np.asarray(jax.grad(closed_form)(m)),
+            tier="log_grad",
+            rtol=1e-10,
+            atol=1e-11,
+        )
+
+
+@requires_jax
+def test_tpu_svd_route_under_jit(monkeypatch):
+    jax, backend, seen = _tpu_svd_route(monkeypatch)
+    m = _PANDA_J_SPACE
+    tol = dict(tier=cond_tier(np.linalg.cond(m)), rtol=1e-12, atol=1e-13)
+
+    def pinv_sum(x):
+        return backend.pinv(x).sum()
+
+    for op in (backend.svdvals, backend.svd, backend.pinv, jax.grad(pinv_sum)):
+        seen.clear()
+        jitted = jax.tree_util.tree_leaves(jax.jit(op)(m))
+        assert seen, "the TPU SVD route did not run"
+        for got, want in zip(jitted, jax.tree_util.tree_leaves(op(m))):
+            assert np.isfinite(np.asarray(got)).all()
+            assert_close(np.asarray(got), np.asarray(want), **tol)
+
+
+@requires_jax
+def test_tpu_svd_route_returns_nan_for_non_finite_input(monkeypatch):
+    """A non-finite matrix gives all-NaN results, as XLA:TPU's own SVD does."""
+    _, backend, seen = _tpu_svd_route(monkeypatch)
+    m = _PANDA_J_SPACE.copy()
+    m[2, 3] = np.inf
+
+    for out in (backend.svdvals(m), *backend.svd(m), backend.pinv(m)):
+        assert np.isnan(np.asarray(out)).all()
+    assert seen
+
+
 # --- float32 pinv on TPU routes through float64 -----------------------------
 @requires_jax
-def test_tpu_float32_pinv_matches_numpy_shapes_and_cutoff(monkeypatch):
-    _, backend = _tpu_matmul_setup(monkeypatch)
+def test_tpu_float32_pinv_matches_numpy_shapes_and_the_tpu_cutoff(monkeypatch):
+    _, backend, seen = _tpu_svd_route(monkeypatch)
 
     cutoff = np.zeros((6, 2), dtype=np.float32)
     cutoff[3, 0] = 1.0
     cutoff[4, 1] = np.float32(1e-15)
     probe = np.array([0, 0, 0, 0, 1, 0], dtype=np.float32)
+    # NumPy keeps this 1e-15 * s_max value. float32 shares the float64 route,
+    # whose cutoff zeroes everything up to 1e-7 * s_max.
     assert_close(
         np.asarray(backend.pinv(cutoff)) @ probe,
-        np.linalg.pinv(cutoff) @ probe,
+        np.zeros(2, dtype=np.float32),
         tier="standard",
         rtol=1e-6,
     )
@@ -840,6 +1144,7 @@ def test_tpu_float32_pinv_matches_numpy_shapes_and_cutoff(monkeypatch):
         assert_close(
             np.asarray(out), np.linalg.pinv(m), tier="standard", rtol=1e-5, atol=1e-6
         )
+    assert seen == [np.dtype("float64")] * 3
 
 
 @requires_jax
@@ -866,7 +1171,7 @@ def test_tpu_float32_pinv_is_differentiable(monkeypatch):
 
 
 @requires_jax
-def test_float64_pinv_is_not_rerouted_on_tpu(monkeypatch):
+def test_float64_pinv_on_tpu_never_drops_to_float32(monkeypatch):
     jax, backend = _tpu_matmul_setup(monkeypatch)
     m64 = np.eye(3, dtype=np.float64)
 
@@ -879,17 +1184,7 @@ def test_float64_pinv_is_not_rerouted_on_tpu(monkeypatch):
 def test_tpu_float32_svd_computes_in_float64_and_matches_numpy(
     monkeypatch, full_matrices
 ):
-    import jax.numpy as jnp
-
-    _, backend = _tpu_matmul_setup(monkeypatch)
-    seen = []
-    real_svd = jnp.linalg.svd
-
-    def spy(x, *args, **kwargs):
-        seen.append(x.dtype)
-        return real_svd(x, *args, **kwargs)
-
-    monkeypatch.setattr(jnp.linalg, "svd", spy)
+    _, backend, seen = _tpu_svd_route(monkeypatch)
     m = np.random.default_rng(0).standard_normal((5, 3)).astype(np.float32)
 
     u, s, vh = (np.asarray(x) for x in backend.svd(m, full_matrices=full_matrices))
@@ -906,17 +1201,7 @@ def test_tpu_float32_svd_computes_in_float64_and_matches_numpy(
 
 @requires_jax
 def test_tpu_float32_svd_under_jit(monkeypatch):
-    import jax.numpy as jnp
-
-    jax, backend = _tpu_matmul_setup(monkeypatch)
-    seen = []
-    real_svd = jnp.linalg.svd
-
-    def spy(x, *args, **kwargs):
-        seen.append(x.dtype)
-        return real_svd(x, *args, **kwargs)
-
-    monkeypatch.setattr(jnp.linalg, "svd", spy)
+    jax, backend, seen = _tpu_svd_route(monkeypatch)
     m = np.random.default_rng(1).standard_normal((4, 6)).astype(np.float32)
 
     u, s, vh = (np.asarray(x) for x in jax.jit(backend.svd)(m))
