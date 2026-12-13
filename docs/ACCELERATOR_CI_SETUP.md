@@ -291,6 +291,138 @@ missing live GPU evidence, or a teardown failure.
 
 ---
 
+## Colab TPU runner (evidence, not a gate)
+
+`tpu-colab.yml` runs `scripts/run_tpu_contract_colab.py` on a Colab TPU v5e
+from a second self-hosted runner labelled `colab-tpu`, and reports the
+check-run `tpu-axes-passed`. It needs no TPU quota and no GitHub secret: the
+colab CLI signs in with Application Default Credentials (ADC) stored on the
+runner. The check is evidence only. `publish.yml` and `gpu-release-gate.yml`
+do not read it, and branch protection must not require it. Design:
+`docs/superpowers/specs/2026-12-13-tpu-colab-runner-design.md`.
+
+The credential carries the `cloud-platform` scope, so two rules are not
+optional:
+
+- **Use a dedicated Google account** with no Google Cloud projects and no
+  billing account, so the scope reaches nothing but Colab. It still needs
+  Colab access to TPU v5e (a plan or compute units), which `colab usage`
+  shows below.
+- **Run this runner as its own Linux user.** The GPU runner runs as your
+  login user; with a separate user and a `700` home directory, its jobs cannot
+  read the credential file. That only holds if your login user cannot become
+  root without a password, so don't give it passwordless `sudo`.
+
+### C.1 Create the runner user
+
+```bash
+sudo useradd --create-home --shell /bin/bash gha-colab
+sudo chmod 700 /home/gha-colab
+sudo -iu gha-colab      # every step below until C.5 runs as gha-colab
+```
+
+### C.2 Install the colab CLI and the Google Cloud CLI
+
+Neither needs `sudo`. Install them before registering the runner: `config.sh`
+records the current `PATH` in `~/actions-runner/.path`, and the service runs
+jobs with that `PATH`.
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh   # uv for this user
+~/.local/bin/uv tool install google-colab-cli     # checked against 0.8.1
+
+cd ~
+curl -O https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-linux-x86_64.tar.gz
+tar -xf google-cloud-cli-linux-x86_64.tar.gz
+./google-cloud-sdk/install.sh                     # say yes to the PATH update
+exit
+sudo -iu gha-colab                                # log in again for the new PATH
+command -v colab gcloud
+colab version
+```
+
+Skip `gcloud init` and `gcloud auth login`: only the ADC file is needed, and
+gcloud is used only to create it.
+
+### C.3 Create the ADC credential with the dedicated account
+
+The scope list is the one `colab readme` documents for `--auth adc`:
+
+```bash
+gcloud auth application-default login --no-launch-browser \
+  --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory
+chmod 600 ~/.config/gcloud/application_default_credentials.json
+```
+
+Open the printed URL in a private browser window, sign in with the
+**dedicated** account (not your own), and paste the code back. To withdraw
+the credential later, run `gcloud auth application-default revoke` as this
+user.
+
+### C.4 Dry check, then register the runner
+
+Both commands use the credential but allocate no VM:
+
+```bash
+colab --auth adc sessions   # expect no sessions
+colab --auth adc usage      # compute-unit balance and rate
+```
+
+Settings → Actions → Runners → **New self-hosted runner** → Linux x64. Copy
+the version, SHA-256 and token that page shows into:
+
+```bash
+mkdir ~/actions-runner && cd ~/actions-runner
+curl -o actions-runner-linux-x64-<VERSION>.tar.gz -L \
+  https://github.com/actions/runner/releases/download/v<VERSION>/actions-runner-linux-x64-<VERSION>.tar.gz
+echo "<SHA256>  actions-runner-linux-x64-<VERSION>.tar.gz" | sha256sum -c
+tar xzf actions-runner-linux-x64-<VERSION>.tar.gz
+./config.sh --url https://github.com/boelnasr/ManipulaPy --token <TOKEN> \
+  --name colab-tpu --labels colab-tpu
+exit
+```
+
+Give this runner only the `colab-tpu` label, never `gpu`, and don't add
+`colab-tpu` to the GPU runner. If you install or move a tool after
+`config.sh`, run `./env.sh` in `~/actions-runner` again and restart the
+service.
+
+### C.5 Install the service (as your admin user)
+
+The home directory is `700`, so enter it through `sudo`. `svc.sh install`
+takes the user to run the service as:
+
+```bash
+sudo bash -c 'cd /home/gha-colab/actions-runner && ./svc.sh install gha-colab && ./svc.sh start && ./svc.sh status'
+```
+
+Settings → Actions → Runners should now list `colab-tpu` as Idle.
+
+### C.6 Trigger a run
+
+- **By hand:** Actions → **TPU Colab Contract** → **Run workflow**, on the
+  branch to test. The run tests that branch's head commit.
+- **On a pull request:** add the `tpu` label (create it once with
+  `gh label create tpu`). Each later push to the labelled pull request runs
+  again. Only pull requests from this repository qualify.
+- **Automatically:** every push to a `release/**` branch.
+
+A run takes about 15 minutes of TPU v5e time and spends compute units. Look
+at the `tpu-colab-<sha>-<attempt>` artifact for the full log. While the runner
+is offline, triggered runs wait in the queue and GitHub drops them after 24
+hours. That blocks nothing, because no gate reads the check.
+
+After a cancelled or timed-out run, check for a leftover VM as `gha-colab`:
+`colab --auth adc sessions`, then `colab --auth adc stop --all` if one is
+listed.
+
+Fork pull requests never reach this runner: the job requires the pull request
+head repository to be this repository, as the GPU jobs do. As a second layer,
+the repository's fork pull request workflow approval policy is now set to
+require approval for all outside collaborators (Settings → Actions → General).
+
+---
+
 ## Cost
 
 `v5litepod-1` runs roughly 1.20–1.40 USD/hour on demand in `europe-west4`. The
@@ -359,3 +491,11 @@ Phase 3 — Release
 - [ ] Tag pushed, CI green, `gpu-axes-passed` confirmed on the tag SHA
 - [ ] Release published from the existing tag
 - [ ] TPU teardown verified again after the release run
+
+Colab TPU runner (evidence only)
+
+- [ ] Dedicated Google account with no Cloud projects or billing
+- [ ] `gha-colab` user with a `700` home; colab CLI and gcloud installed for it
+- [ ] ADC created with the `colab readme` scopes; `colab --auth adc sessions` works
+- [ ] Runner registered with only the `colab-tpu` label, installed as a service
+- [ ] `workflow_dispatch` run of **TPU Colab Contract** green, log artifact kept

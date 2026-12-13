@@ -70,6 +70,12 @@ python -m sphinx -b html docs/source docs/build/html
   provisions one `v5litepod-1`, uploads JUnit evidence, and always tears the TPU
   down. **Not yet wired into `publish.yml`** — the `v5litepod-1` quota is not
   granted, so it runs on `workflow_dispatch` only.
+- **tpu-colab.yml** (*TPU Colab Contract*): runs
+  `scripts/run_tpu_contract_colab.py` on a Colab TPU v5e through the colab CLI
+  from the self-hosted `colab-tpu` runner. It runs on `workflow_dispatch`,
+  `workflow_call`, pushes to `release/**`, and same-repository PRs labelled
+  `tpu`. Its check-run `tpu-axes-passed` is evidence only; see
+  [Self-hosted Colab TPU runner](#self-hosted-colab-tpu-runner).
 - **lint.yml** (*Lint with flake8 and black*): `flake8 ManipulaPy tests --max-line-length=88` + `black --check`; auto-commits formatting fixes (`contents: write`).
 - **publish.yml** (*Publish to PyPI*): triggered when a GitHub **Release** is published; builds the sdist/wheel, waits for the GPU release gate, and uploads via PyPI **Trusted Publishing** (OIDC `id-token: write`, `pypi` environment) — no API token.
 - **draft-pdf.yml**: builds the JOSS `paper.pdf` on `v*` tags and attaches it to the release.
@@ -145,6 +151,26 @@ trusted branch.
 Branch protection may treat the skipped day-to-day marker as neutral, but a
 skipped marker is never release evidence. Record the live Actions URL in the
 release checklist before starting the TPU workflow.
+
+### Self-hosted Colab TPU runner
+
+`tpu-colab.yml` targets exactly `runs-on: [self-hosted, colab-tpu]`: a second
+runner on the maintainer's machine that drives the colab CLI, while the TPU
+work runs on Colab. Its job, `tpu-axes-passed`, passes only when the driver
+log's last `RESULT:` line is `RESULT: PASS`, and uploads that log on every
+outcome. It is not a gate. `publish.yml` and `gpu-release-gate.yml` do not
+read it, and branch protection must not require it. Publishing stays gated on
+live GPU evidence alone.
+
+The workflow uses no GitHub secret. The colab CLI signs in with Application
+Default Credentials that live only on the runner and carry the
+`cloud-platform` scope. So the credential belongs to a dedicated Google
+account with no Cloud projects or billing, and the runner runs as its own
+Linux user so other runners' jobs cannot read it. Fork pull requests never
+reach it: the job has the GPU jobs' head-repository guard, and fork workflows
+also need approval for all outside collaborators. Setup and checks:
+[`docs/ACCELERATOR_CI_SETUP.md`](docs/ACCELERATOR_CI_SETUP.md), section
+"Colab TPU runner".
 
 ### Google Cloud TPU release gate
 
