@@ -234,6 +234,42 @@ def test_probe_reports_an_exception_with_an_empty_message(
     assert result.split() == ["float32", "matmul", "FAIL", "RuntimeError:"]
 
 
+def test_probe_returns_the_backend_cases_that_did_not_pass(
+    tmp_path, monkeypatch, capsys
+):
+    # A JaxBackend case runs a production op, so it gates the result; a raw
+    # JAX case only records what XLA:TPU supports.
+    outcomes = ("ok", "fail", "error", "crash", "hang")
+    cases = [
+        f"{kind} {o}" for kind in ("JaxBackend.op", "float32 op") for o in outcomes
+    ]
+    monkeypatch.setattr(driver, "PROBE_CASES", cases)
+    monkeypatch.setattr(driver, "PROBE_TIMEOUT_S", 3.0)
+    monkeypatch.setattr(
+        driver,
+        "PROBE_SRC",
+        "import os, sys, time\n"
+        "outcome = sys.argv[1].split()[-1]\n"
+        "if outcome == 'crash':\n    os.abort()\n"
+        "if outcome == 'hang':\n    time.sleep(30)\n"
+        "if outcome == 'error':\n    sys.exit('ModuleNotFoundError: ManipulaPy')\n"
+        "print('ok rel_err=1.00e-08' if outcome == 'ok' else 'FAIL RuntimeError: x')\n",
+    )
+    failed = driver._probe(tmp_path, {})
+    assert failed == [f"JaxBackend.op {o}" for o in outcomes[1:]]
+    results = {
+        line[:26].strip(): line[26:].strip()
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith(tuple(cases))
+    }
+    for kind in ("JaxBackend.op", "float32 op"):  # both kinds still print
+        assert results[f"{kind} ok"] == "ok rel_err=1.00e-08"
+        assert results[f"{kind} fail"] == "FAIL RuntimeError: x"
+        assert results[f"{kind} error"] == "ModuleNotFoundError: ManipulaPy"
+        assert results[f"{kind} crash"] == "CRASH signal 6"
+        assert results[f"{kind} hang"] == "TIMEOUT after 3s"
+
+
 _SVD_CASES = ["float32 svd(full)", "float64 svd(full)", "JaxBackend.svd float32"]
 
 
@@ -395,7 +431,7 @@ def fake_main(monkeypatch):
 
     monkeypatch.setattr(driver, "_git", fake_git)
     monkeypatch.setattr(driver, "_stream", fake)
-    monkeypatch.setattr(driver, "_probe", lambda clone, env: None)
+    monkeypatch.setattr(driver, "_probe", lambda clone, env: [])
     return fake
 
 
@@ -424,6 +460,29 @@ def test_main_marks_a_subset_pass_as_partial(fake_main, tmp_path, capsys):
     assert out.splitlines()[-1] == (
         "RESULT: PARTIAL (passed: callsites; not run: contract, freeze, gradients)"
     )
+
+
+@pytest.mark.parametrize(
+    ("suites", "pytest_rc", "result"),
+    [
+        ([], 0, "RESULT: FAIL (probe JaxBackend.svd float32)"),
+        (["--suite", "callsites"], 0, "RESULT: FAIL (probe JaxBackend.svd float32)"),
+        (
+            ["--suite", "contract"],
+            1,
+            "RESULT: FAIL (contract, probe JaxBackend.svd float32)",
+        ),
+    ],
+    ids=["full", "subset", "with-a-failed-suite"],
+)
+def test_main_fails_on_a_failed_backend_probe_case(
+    fake_main, tmp_path, monkeypatch, capsys, suites, pytest_rc, result
+):
+    fake_main.pytest_rc = pytest_rc
+    failed = ["JaxBackend.svd float32"]
+    monkeypatch.setattr(driver, "_probe", lambda clone, env: failed)
+    assert driver.main([_SHA, "--workdir", str(tmp_path), *suites]) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == result
 
 
 @pytest.mark.parametrize(

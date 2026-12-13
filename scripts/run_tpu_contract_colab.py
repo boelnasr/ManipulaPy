@@ -8,9 +8,10 @@ Colab:  colab run --tpu v5e1 --timeout 900 scripts/run_tpu_contract_colab.py SHA
 Clones the repository at SHA, installs the ``jax-tpu`` extra, runs every suite
 with ``--maxfail=0`` so one run records the state of all of them, checks each
 JUnit report for skips and for a test count equal to the collected count, then
-probes which linalg ops XLA:TPU supports. The probe is informational and never
-changes the exit code. All child output streams line by line so Colab's idle
-timer keeps resetting.
+probes which linalg ops XLA:TPU supports. The raw-JAX probe cases are
+informational; a ``JaxBackend.`` case runs a production op, and its failure
+fails the run. All child output streams line by line so Colab's idle timer
+keeps resetting.
 
 Only the standard library is imported here: JAX is imported inside the child
 processes, because the unit tests import this file on a NumPy-only CI.
@@ -422,9 +423,15 @@ def _run_suite(name: str, clone: Path, env: dict[str, str]) -> bool:
     return ok and check_rc == 0
 
 
-def _probe(clone: Path, env: dict[str, str]) -> None:
-    """Informational: one process per case, so a crash only loses that case."""
-    print("\n=================== op probe (informational)", flush=True)
+def _probe(clone: Path, env: dict[str, str]) -> list[str]:
+    """Run one process per case, so a crash only loses that case.
+
+    Return the ``JaxBackend.`` cases that did not print ``ok`` (FAIL, CRASH,
+    TIMEOUT or any other last line): they run production ops, so they gate
+    the result. Raw-JAX cases only record what XLA:TPU supports.
+    """
+    print("\n=================== op probe (JaxBackend cases gate RESULT)", flush=True)
+    failed: list[str] = []
     for case in PROBE_CASES:
         try:
             rc, out = _stream(
@@ -434,14 +441,17 @@ def _probe(clone: Path, env: dict[str, str]) -> None:
                 timeout=PROBE_TIMEOUT_S,
             )
         except subprocess.TimeoutExpired:
-            print(f"{case:26s} TIMEOUT after {PROBE_TIMEOUT_S:.0f}s", flush=True)
-            continue
-        if rc < 0:
-            result = f"CRASH signal {-rc}"
+            result = f"TIMEOUT after {PROBE_TIMEOUT_S:.0f}s"
         else:
-            lines = out.strip().splitlines()
-            result = lines[-1] if lines else f"FAIL rc={rc}"
+            if rc < 0:
+                result = f"CRASH signal {-rc}"
+            else:
+                lines = out.strip().splitlines()
+                result = lines[-1] if lines else f"FAIL rc={rc}"
         print(f"{case:26s} {result}", flush=True)
+        if case.startswith("JaxBackend.") and result.split()[:1] != ["ok"]:
+            failed.append(case)
+    return failed
 
 
 def _print_tolerances(log: Path) -> None:
@@ -523,7 +533,7 @@ def main(argv: list[str]) -> int:
 
     suites = list(dict.fromkeys(args.suite or SUITES))  # once each, in order
     failed = [n for n in suites if not _run_suite(n, clone, env)]
-    _probe(clone, env)
+    failed += [f"probe {case}" for case in _probe(clone, env)]
     _print_tolerances(log)
     if failed:
         print(f"RESULT: FAIL ({', '.join(failed)})")
