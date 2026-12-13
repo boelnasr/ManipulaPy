@@ -21,6 +21,9 @@ published contract.
 
 Set ``MANIPULAPY_TOLERANCE_LOG`` to a file path to append one JSON line per
 :func:`assert_close` call with the measured error, so the run can set the tiers.
+``max_abs`` covers every element and ``max_rel`` only the elements above the
+applied ``atol`` (see :func:`_measure`), so near-zero expected values that
+pass through ``atol`` do not dominate ``max_rel``.
 """
 
 from __future__ import annotations
@@ -76,9 +79,15 @@ def tolerance(tier: str, *, rtol: float, atol: float) -> dict[str, float]:
 
 
 def _measure(
-    actual: np.ndarray, desired: np.ndarray
+    actual: np.ndarray, desired: np.ndarray, atol: float
 ) -> tuple[float | None, float | None]:
     """Return ``(max_abs, max_rel)``, or ``(None, None)`` if not measurable.
+
+    ``max_abs`` is taken over every element. ``max_rel`` is taken only over
+    elements whose ``|desired|`` exceeds ``atol``, the absolute tolerance the
+    assertion applied: an element at or below it is judged by ``max_abs``
+    alone, and a near-zero ``desired`` would otherwise dominate ``max_rel``.
+    With no such element ``max_rel`` is 0.0.
 
     Bool and integer pairs are differenced as exact Python integers, so
     unsigned inputs neither wrap around nor lose precision above 2**53. Any
@@ -94,11 +103,11 @@ def _measure(
         desired = desired.astype(dtype)
         diff = np.abs(actual - desired)
         desired = np.broadcast_to(desired, diff.shape)
-        nonzero = desired != 0
+        above_atol = np.abs(desired) > atol
         max_abs = float(np.max(diff)) if diff.size else 0.0
         max_rel = (
-            float(np.max(diff[nonzero] / np.abs(desired[nonzero])))
-            if np.any(nonzero)
+            float(np.max(diff[above_atol] / np.abs(desired[above_atol])))
+            if np.any(above_atol)
             else 0.0
         )
     except (TypeError, ValueError):
@@ -116,7 +125,7 @@ def _log_measurement(
     path = os.environ.get("MANIPULAPY_TOLERANCE_LOG")
     if not path:
         return
-    max_abs, max_rel = _measure(actual, desired)
+    max_abs, max_rel = _measure(actual, desired, tol["atol"])
     entry = {
         "test": os.environ.get("PYTEST_CURRENT_TEST", "").removesuffix(" (call)"),
         "tier": tier,

@@ -117,6 +117,46 @@ def test_assert_close_logging_keeps_integer_differences_above_2_pow_53(
     assert entry["max_rel"] == pytest.approx(1.0 / 2**53)
 
 
+def test_assert_close_logs_max_rel_only_above_the_applied_atol(tmp_path, monkeypatch):
+    # The near-zero element passes through atol. Its 1e-9 / 1e-12 would
+    # otherwise be the logged max_rel, which then cannot set an rtol.
+    log = tmp_path / "tol.jsonl"
+    monkeypatch.setenv("MANIPULAPY_TOLERANCE_LOG", str(log))
+    actual = [1.0 + 1e-9, 1e-12 + 1e-9]
+    tt.assert_close(actual, [1.0, 1e-12], tier="standard", rtol=1e-7, atol=1e-8)
+    entry = _last_entry(log)
+    assert entry["max_rel"] == pytest.approx(1e-9, rel=1e-3)
+    assert entry["max_abs"] == pytest.approx(1e-9, rel=1e-3)  # over all elements
+
+
+@pytest.mark.parametrize(
+    ("actual", "desired"),
+    [([0.0, 2.0], [1e-8, 2.0]), ([1e-9, 0.0], [0.0, 5e-9])],
+    ids=["at-atol", "below-atol"],
+)
+def test_assert_close_logs_zero_max_rel_when_no_element_is_above_atol(
+    tmp_path, monkeypatch, actual, desired
+):
+    log = tmp_path / "tol.jsonl"
+    monkeypatch.setenv("MANIPULAPY_TOLERANCE_LOG", str(log))
+    tt.assert_close(actual, desired, tier="standard", atol=1e-8)
+    entry = _last_entry(log)
+    assert entry["max_rel"] == 0.0
+    assert entry["max_abs"] == pytest.approx(np.abs(np.subtract(actual, desired)).max())
+
+
+def test_assert_close_judges_max_rel_by_the_tier_atol_on_tpu(tmp_path, monkeypatch):
+    # The caller's atol is 0, but on TPU the standard tier applies 1e-7.
+    log = tmp_path / "tol.jsonl"
+    monkeypatch.setenv("MANIPULAPY_TOLERANCE_LOG", str(log))
+    monkeypatch.setattr(tt, "on_tpu", lambda: True)
+    tt.assert_close([2.0, 0.0], [2.0 * (1 + 1e-9), 5e-8], tier="standard")
+    entry = _last_entry(log)
+    assert entry["atol"] == 1e-7
+    assert entry["max_rel"] == pytest.approx(1e-9, rel=1e-3)
+    assert entry["max_abs"] == pytest.approx(5e-8)
+
+
 def test_assert_close_keeps_the_assertion_error_on_shape_mismatch(
     tmp_path, monkeypatch
 ):
