@@ -154,9 +154,10 @@ def test_pinv_float64_of_a_singular_jacobian_matches_numpy(panda_contract, frame
 
     No Panda joint axis has an x component at the zero configuration, so J has
     rank 5 in either frame. J comes from the host, so only ``pinv`` runs on the
-    TPU. NumPy drops singular values below 1e-15 * max. Emulated float64 is
-    accurate to about 1e-8, so the TPU SVD can return the null value above that
-    cutoff, and inverting it would amplify noise instead of zeroing it.
+    TPU. NumPy drops singular values below 1e-15 * max. XLA:TPU's own float64
+    SVD returned the body Jacobian's null value at 9.8e-15 * max, above that
+    cutoff, so pinv inverted it, and NaN for the space Jacobian, whose first
+    row is exactly zero.
     """
     robot, _, data = panda_contract
     theta = np.zeros_like(data["thetas"][0])
@@ -167,6 +168,59 @@ def test_pinv_float64_of_a_singular_jacobian_matches_numpy(panda_contract, frame
     assert_close(
         np.asarray(result),
         np.linalg.pinv(jacobian),
+        tier=cond_tier(np.linalg.cond(jacobian)),
+        rtol=1e-11,
+        atol=1e-12,
+    )
+    assert result.device.platform == "tpu"
+
+
+@pytest.mark.parametrize("frame", ["space", "body"])
+def test_svd_float64_of_a_singular_jacobian_matches_numpy(panda_contract, frame):
+    """svd of the rank-5 Panda Jacobian is finite and a valid SVD, like NumPy's.
+
+    The space Jacobian's exactly zero first row made XLA:TPU's own float64 SVD
+    return NaN. U and V are unique only up to signs, so the test compares the
+    singular values, the reconstruction and the orthonormality of U and V.
+    """
+    robot, _, data = panda_contract
+    theta = np.zeros_like(data["thetas"][0])
+    jacobian = np.asarray(robot.jacobian(theta, frame=frame))
+    assert np.linalg.matrix_rank(jacobian) < min(jacobian.shape)
+    tol = dict(tier=cond_tier(np.linalg.cond(jacobian)), rtol=1e-11, atol=1e-12)
+    expected = np.linalg.svd(jacobian, compute_uv=False)
+    results = []
+    for full_matrices in (False, True):
+        usv = [
+            _sync(x) for x in JaxBackend().svd(jacobian, full_matrices=full_matrices)
+        ]
+        results += usv
+        assert all(x.dtype == jnp.float64 for x in usv)
+        u, singular, vh = (np.asarray(x) for x in usv)
+        assert_close(singular, expected, **tol)
+        k = singular.shape[0]
+        assert_close((u[:, :k] * singular) @ vh[:k], jacobian, **tol)
+        assert_close(u.T @ u, np.eye(u.shape[1]), **tol)
+        assert_close(vh @ vh.T, np.eye(vh.shape[0]), **tol)
+    assert all(x.device.platform == "tpu" for x in results)
+
+
+@pytest.mark.parametrize("frame", ["space", "body"])
+def test_svdvals_float64_of_a_singular_jacobian_matches_numpy(panda_contract, frame):
+    """svdvals of the rank-5 Panda Jacobian is finite and matches NumPy's.
+
+    The space Jacobian's exactly zero first row made XLA:TPU's own float64 SVD
+    return four NaN singular values.
+    """
+    robot, _, data = panda_contract
+    theta = np.zeros_like(data["thetas"][0])
+    jacobian = np.asarray(robot.jacobian(theta, frame=frame))
+    assert np.linalg.matrix_rank(jacobian) < min(jacobian.shape)
+    result = _sync(JaxBackend().svdvals(jacobian))
+    assert result.dtype == jnp.float64
+    assert_close(
+        np.asarray(result),
+        np.linalg.svd(jacobian, compute_uv=False),
         tier=cond_tier(np.linalg.cond(jacobian)),
         rtol=1e-11,
         atol=1e-12,
