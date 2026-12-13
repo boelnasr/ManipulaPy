@@ -340,3 +340,24 @@ def test_float32_pinv_runs_and_matches_numpy_on_tpu():
             rtol=1e-5,
             atol=1e-6,
         )
+
+
+def test_float32_svd_runs_and_matches_numpy_on_tpu():
+    backend = JaxBackend()
+    matrix = np.random.default_rng(0).standard_normal((5, 3)).astype(np.float32)
+    for full_matrices in (True, False):
+        u, s, vh = (_sync(x) for x in backend.svd(matrix, full_matrices=full_matrices))
+        expected = np.linalg.svd(matrix, full_matrices=full_matrices)
+        for got, want in zip((u, s, vh), expected):
+            assert got.dtype == jnp.float32
+            assert got.device.platform == "tpu"
+            assert got.shape == want.shape
+        assert_close(np.asarray(s), expected[1], tier="standard", rtol=1e-5, atol=1e-6)
+        k = s.shape[0]
+        assert_close(
+            (np.asarray(u)[:, :k] * np.asarray(s)) @ np.asarray(vh)[:k],
+            matrix,
+            tier="standard",
+            rtol=1e-5,
+            atol=1e-6,
+        )

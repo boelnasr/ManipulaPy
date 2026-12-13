@@ -276,7 +276,16 @@ class JaxBackend(ArrayBackend):
 
     # -- linalg ---------------------------------------------------------
     def svd(self, a: Any, full_matrices: bool = False) -> Tuple[Any, Any, Any]:
-        return jnp.linalg.svd(self._promote_float(a), full_matrices=full_matrices)
+        a = self._promote_float(a)
+        if _on_tpu() and a.dtype == jnp.float32:
+            # XLA:TPU aborts compiling a float32 SVD that returns U/V (``Check
+            # failed: buffer != nullptr`` in TransposeFolding); float64 compiles
+            # fine, so decompose in float64 and return NumPy's float32 dtypes.
+            u, s, vh = jnp.linalg.svd(
+                a.astype(jnp.float64), full_matrices=full_matrices
+            )
+            return u.astype(jnp.float32), s.astype(jnp.float32), vh.astype(jnp.float32)
+        return jnp.linalg.svd(a, full_matrices=full_matrices)
 
     def svdvals(self, a: Any) -> Any:
         return jnp.linalg.svd(self._promote_float(a), compute_uv=False)

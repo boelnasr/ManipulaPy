@@ -870,3 +870,56 @@ def test_float64_pinv_is_not_rerouted_on_tpu(monkeypatch):
     m64 = np.eye(3, dtype=np.float64)
 
     assert "f32" not in str(jax.make_jaxpr(backend.pinv)(m64))
+
+
+# --- float32 svd on TPU routes through float64 ------------------------------
+@requires_jax
+@pytest.mark.parametrize("full_matrices", [True, False])
+def test_tpu_float32_svd_computes_in_float64_and_matches_numpy(
+    monkeypatch, full_matrices
+):
+    import jax.numpy as jnp
+
+    _, backend = _tpu_matmul_setup(monkeypatch)
+    seen = []
+    real_svd = jnp.linalg.svd
+
+    def spy(x, *args, **kwargs):
+        seen.append(x.dtype)
+        return real_svd(x, *args, **kwargs)
+
+    monkeypatch.setattr(jnp.linalg, "svd", spy)
+    m = np.random.default_rng(0).standard_normal((5, 3)).astype(np.float32)
+
+    u, s, vh = (np.asarray(x) for x in backend.svd(m, full_matrices=full_matrices))
+    u_np, s_np, vh_np = np.linalg.svd(m, full_matrices=full_matrices)
+
+    assert seen == [np.dtype("float64")]
+    for got, want in ((u, u_np), (s, s_np), (vh, vh_np)):
+        assert got.dtype == np.float32
+        assert got.shape == want.shape
+    assert_close(s, s_np, tier="standard", rtol=1e-5, atol=1e-6)
+    k = s.shape[0]
+    assert_close((u[:, :k] * s) @ vh[:k], m, tier="standard", rtol=1e-5, atol=1e-6)
+
+
+@requires_jax
+def test_tpu_float32_svd_under_jit(monkeypatch):
+    import jax.numpy as jnp
+
+    jax, backend = _tpu_matmul_setup(monkeypatch)
+    seen = []
+    real_svd = jnp.linalg.svd
+
+    def spy(x, *args, **kwargs):
+        seen.append(x.dtype)
+        return real_svd(x, *args, **kwargs)
+
+    monkeypatch.setattr(jnp.linalg, "svd", spy)
+    m = np.random.default_rng(1).standard_normal((4, 6)).astype(np.float32)
+
+    u, s, vh = (np.asarray(x) for x in jax.jit(backend.svd)(m))
+
+    assert seen == [np.dtype("float64")]
+    assert (u.dtype, s.dtype, vh.dtype) == (np.float32,) * 3
+    assert_close((u * s) @ vh, m, tier="standard", rtol=1e-5, atol=1e-6)
