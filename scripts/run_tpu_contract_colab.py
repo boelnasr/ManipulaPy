@@ -348,6 +348,15 @@ def _git(*args: str, cwd: Path | None = None) -> tuple[int, str]:
     return _stream([git, *args], cwd=cwd)
 
 
+def _pytest_env(env: dict[str, str]) -> dict[str, str]:
+    """Return ``env`` with any inherited ``PYTEST_ADDOPTS`` cleared.
+
+    An inherited ``--deselect`` or ``-k`` would remove a test from both the
+    collected baseline and the run, so the count check could not see it.
+    """
+    return {**env, "PYTEST_ADDOPTS": ""}
+
+
 def _collect(
     clone: Path, args: list[str], env: dict[str, str]
 ) -> tuple[int, list[str]]:
@@ -356,7 +365,7 @@ def _collect(
     # outright, and wins because addopts are prepended to the command line.
     cmd = [sys.executable, "-m", "pytest", *args, "--collect-only"]
     cmd += ["-p", "no:cacheprovider", "--verbosity=-1"]
-    rc, out = _stream(cmd, cwd=clone, env=env)
+    rc, out = _stream(cmd, cwd=clone, env=_pytest_env(env))
     return rc, collected_node_ids(out)
 
 
@@ -364,7 +373,9 @@ def _rerun_nodes(clone: Path, nodes: list[str], env: dict[str, str]) -> None:
     """Re-run each node in its own process to isolate a crashing test."""
     for node in nodes:
         rc, _ = _stream(
-            [sys.executable, "-m", "pytest", node, *PYTEST_FLAGS], cwd=clone, env=env
+            [sys.executable, "-m", "pytest", node, *PYTEST_FLAGS],
+            cwd=clone,
+            env=_pytest_env(env),
         )
         if rc == 0:
             verdict = "passed"
@@ -391,7 +402,7 @@ def _run_suite(name: str, clone: Path, env: dict[str, str]) -> bool:
     rc, _ = _stream(
         [sys.executable, "-m", "pytest", *args, *PYTEST_FLAGS, f"--junitxml={xml}"],
         cwd=clone,
-        env=env,
+        env=_pytest_env(env),
     )
     ok = rc == 0
     if rc < 0 or rc == 134 or not xml.exists():

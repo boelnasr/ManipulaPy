@@ -312,17 +312,21 @@ def clone(tmp_path):
     return tmp_path
 
 
-def test_collect_lists_node_ids_under_the_repo_addopts(tmp_path):
-    # Real pytest under the repo's own [tool.pytest.ini_options], whose -v
-    # cancels a bare -q and used to print a <Function> tree with no node ids.
-    shutil.copy(_REPO / "pyproject.toml", tmp_path)
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "test_probe.py").write_text(
+def _write_probe_tests(root):
+    shutil.copy(_REPO / "pyproject.toml", root)
+    (root / "tests").mkdir()
+    (root / "tests" / "test_probe.py").write_text(
         "import pytest\n\n\n"
         "def test_one():\n    pass\n\n\n"
         "@pytest.mark.parametrize('x', [1, 2])\n"
         "def test_two(x):\n    pass\n"
     )
+
+
+def test_collect_lists_node_ids_under_the_repo_addopts(tmp_path):
+    # Real pytest under the repo's own [tool.pytest.ini_options], whose -v
+    # cancels a bare -q and used to print a <Function> tree with no node ids.
+    _write_probe_tests(tmp_path)
     rc, nodes = driver._collect(
         tmp_path, ["tests/test_probe.py"], {"PYTEST_ADDOPTS": ""}
     )
@@ -332,6 +336,30 @@ def test_collect_lists_node_ids_under_the_repo_addopts(tmp_path):
         "tests/test_probe.py::test_two[1]",
         "tests/test_probe.py::test_two[2]",
     ]
+
+
+@pytest.mark.parametrize(
+    "inherited", ["--deselect tests/test_probe.py::test_one", "-k two"]
+)
+def test_collect_ignores_an_inherited_pytest_addopts(tmp_path, monkeypatch, inherited):
+    # An inherited selection shrinks the collected baseline and the run alike,
+    # so the count check could not see the test it removed.
+    _write_probe_tests(tmp_path)
+    monkeypatch.setenv("PYTEST_ADDOPTS", inherited)
+    rc, nodes = driver._collect(tmp_path, ["tests/test_probe.py"], {})
+    assert rc == 0
+    assert len(nodes) == 3
+
+
+def test_run_suite_clears_pytest_addopts_for_every_pytest_child(clone, monkeypatch):
+    # _stream lays env over os.environ, so an empty value replaces any
+    # inherited one: in the collection, the suite run and each node rerun.
+    fake = _FakeChildren(pytest_rc=-11, junit=False)
+    monkeypatch.setattr(driver, "_stream", fake)
+    assert driver._run_suite("contract", clone, {"JAX_PLATFORMS": "tpu"}) is False
+    envs = [env for cmd, _, env in fake.calls if cmd[1:3] == ["-m", "pytest"]]
+    # The collection, the suite run and the two node reruns.
+    assert envs == [{"JAX_PLATFORMS": "tpu", "PYTEST_ADDOPTS": ""}] * 4
 
 
 @pytest.mark.parametrize(
