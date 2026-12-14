@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.5.0] — Unreleased
 
+### Added
+- **Official JAX TPU support: `pip install "ManipulaPy[jax-tpu]"`.** The
+  extra needs Linux and Python 3.12 or newer (`jax[tpu]>=0.11.2`). It is
+  validated on Google Cloud TPU v5e; TPU v6e is not validated. The float64 API
+  is unchanged, but float64 is emulated on TPU, so TPU results carry the
+  accuracy tiers below. The TPU-only code paths leave CPU and GPU results
+  unchanged, and the `[all]` extra still installs CPU JAX only.
+  Tolerances are `rtol / atol`, and the tier is chosen by the inputs, not by
+  the result:
+  - **Standard, 1e-6 / 2e-7:** well-conditioned kinematics, Jacobians,
+    dynamics, `inv` / `solve` / `pinv` and IK results (cond(J) < 1e4).
+  - **Logarithms and gradients, 5e-6 / 2e-5:** SO(3) / SE(3) log and exp, and
+    autodiff output (`jacrev`, `grad`), away from the near-singular angles.
+  - **Near-singular, 1e-4 / 1e-4:** a rotation angle within 1e-4 rad of 0 or
+    within 1e-3 rad of pi, half-turn IK branches, or cond(J) >= 1e4.
+
+  Error grows with the condition number; the near-singular tier is weaker
+  than on CPU or GPU. See the Backends guide
+  (`docs/source/user_guide/Backends.rst`) for the TPU float64 properties.
+
 ### Changed
 - **Python 3.11–3.14 are supported; 3.9 and 3.10 are dropped.**
   `requires-python` is now `>=3.11`, and the classifiers and the CI
@@ -33,15 +53,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `inf` but no NaN. The NumPy backend's `svdvals` now keeps the earlier
   result, per matrix: in a batch, a matrix holding `inf` gives NaN singular
   values and the finite matrices keep theirs. So `condition_number` still
-  reports an infinite condition number, as `np.linalg.cond` does. A NaN Jacobian still raises `LinAlgError` on every
-  NumPy version (NumPy 2.5.4's own `np.linalg.cond` returns NaN there).
-- **The NumPy backend's `cross` accepts 2-component vectors on NumPy 2.5.**
-  NumPy 2.0 deprecated and 2.5 removed 2-component operands in `np.cross`.
-  `cross` keeps their earlier meaning on every NumPy version: a missing z
-  component is 0, and two 2-vectors give the scalar z-component. So it
-  matches the Torch backend again, and NumPy 2.0–2.4 no longer warn. The
-  Torch backend's NumPy fallback for bool, unsigned and complex inputs uses
-  the same rule.
+  reports an infinite condition number, as `np.linalg.cond` does. A NaN
+  Jacobian still raises `LinAlgError` on every NumPy version (NumPy 2.5.4's
+  own `np.linalg.cond` returns NaN there). A 1-D or 0-D input holding `inf`
+  raises `LinAlgError` from the NumPy backend's `svdvals` again.
+- **`cross` accepts 2-component vectors on the NumPy, JAX and Torch
+  backends.** NumPy 2.0 deprecated and 2.5 removed 2-component operands in
+  `np.cross`, and JAX 0.12 removed them from `jnp.cross`. `cross` keeps their
+  earlier meaning on every NumPy version and on all three backends: a missing
+  z component is 0, and two 2-vectors give the scalar z-component. So the
+  backends agree again, and NumPy 2.0–2.4 no longer warn. The results match
+  NumPy's pre-2.5 ones exactly, including for non-finite inputs
+  (`[1, 2] x [inf, 4, 5]` gives `[10, -5, -inf]`) and the silent wraparound
+  of unsigned integer inputs on NumPy. The Torch backend's NumPy fallback for
+  bool, unsigned and complex inputs uses the same rule.
+- **`pip install -r requirements.txt` now gives a working URDF loader.**
+  `requirements.txt` lists `defusedxml`, which the loader imports, and
+  `pillow`, the other core dependency it lacked.
+
+### Security
+- **URDF and xacro XML is parsed through `defusedxml`, and subprocess calls
+  are hardened.** **Behaviour change:** XML that declares entities is refused
+  with `ValueError` instead of being expanded.
+- **Exception handlers that Bandit flagged as swallowing errors are now
+  justified or log.**
+- **`rotation_matrix_to_euler_angles` raises `ValueError` for an input that
+  is not 3 × 3.** **Behaviour change:** callers that passed another shape
+  now get the error.
+- **Every CI workflow installs its dependencies from hash-locked
+  requirements.**
+- **Bandit runs in CI and uploads its SARIF report to code scanning.** It
+  also runs on pull requests from forks.
+- **Package builds use the hash-locked build backend.** The build runs with
+  `--no-isolation`, and the built wheel is installed with `--no-deps` from a
+  hash-locked runtime set.
 
 ## [1.4.2] — 2026-10-13
 

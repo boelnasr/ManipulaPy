@@ -91,6 +91,9 @@ Optional extras
    * - ``[jax-cuda]``
      - JAX compute backend, CUDA 12 build (Linux only)
      - ``pip install "ManipulaPy[jax-cuda]"``
+   * - ``[jax-tpu]``
+     - JAX compute backend, TPU build (Linux, Python 3.12+ only)
+     - ``pip install "ManipulaPy[jax-tpu]"``
    * - ``[all]``
      - All runtime extras, including CPU JAX
      - ``pip install "ManipulaPy[all]"``
@@ -158,25 +161,35 @@ imported until a backend is explicitly requested.
    pip install "ManipulaPy[pytorch]"     # + PyTorch >= 2.7.1
    pip install "ManipulaPy[jax-cpu]"     # + JAX >= 0.6 (CPU)
    pip install "ManipulaPy[jax-cuda]"    # + JAX >= 0.6 (CUDA 12, Linux only)
+   pip install "ManipulaPy[jax-tpu]"     # + JAX >= 0.11.2 (TPU, Linux, Python 3.12+)
    pip install "ManipulaPy[cuda]"        # + CuPy 13.x (CUDA 12)
-
-.. warning::
-
-   **TPUs are not supported and there is no TPU extra.** Running the contract on
-   a real one-chip TPU v5e found two blocking limits. XLA:TPU implements neither
-   float64 ``LuDecomposition`` nor int64 ``dot``, so ``inv``, ``solve`` and the
-   dynamics paths built on them raise ``UNIMPLEMENTED``. The float64 matmuls that
-   do run return float32-level accuracy — forward kinematics deviates from NumPy
-   by roughly ``3e-8`` even with ``Precision.HIGHEST``, since the MXU is
-   bf16-native. Because the JAX backend enables ``jax_enable_x64``
-   unconditionally, TPU cannot meet its contract. Installing ``jax[tpu]``
-   yourself will import, but the core math will crash or silently lose
-   precision.
 
 The PyTorch and JAX backends make ``utils``, ``kinematics``, ``dynamics``
 and ``singularity`` differentiable; the remaining modules run under every
 backend through host-boundary conversion and carry no gradient
 guarantee. See :doc:`user_guide/Backends` for the full contract.
+
+TPU extra
+=========
+
+.. versionadded:: 1.5.0
+
+The ``[jax-tpu]`` extra installs ``jax[tpu]>=0.11.2``, which pins
+``libtpu==0.0.48.*``. Its marker is
+``sys_platform == 'linux' and python_version >= '3.12'``, so it is for
+Linux and Python 3.12 or newer only; elsewhere it installs no JAX.
+``[all]`` keeps CPU JAX only.
+
+.. code-block:: bash
+
+   pip install "ManipulaPy[jax-tpu]"
+
+It is validated on Google Cloud TPU v5e; TPU v6e is not validated. The
+float64 API is unchanged, but float64 is emulated on TPU, so TPU results
+carry accuracy tiers. Error grows with the condition number; the
+near-singular tier is weaker than on CPU or GPU. The Backends guide
+lists :ref:`the tiers <tpu-accuracy-tiers>` and the inputs each one
+covers.
 
 Apple Silicon (M1 / M2 / M3)
 ============================

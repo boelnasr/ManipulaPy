@@ -68,7 +68,7 @@ Available Backends
      - yes
      - ``torch.autograd`` and ``torch.jit.trace`` safe on core math.
    * - ``jax``
-     - ``[jax-cpu]`` / ``[jax-cuda]``
+     - ``[jax-cpu]`` / ``[jax-cuda]`` / ``[jax-tpu]``
      - no
      - yes
      - ``jax.grad`` / ``jax.jacrev`` / ``jit`` safe on core math.
@@ -204,19 +204,75 @@ Installation
    pip install ManipulaPy[pytorch]       # + PyTorch
    pip install ManipulaPy[jax-cpu]       # + JAX (CPU)
    pip install ManipulaPy[jax-cuda]      # + JAX (CUDA 12, Linux only)
+   pip install ManipulaPy[jax-tpu]       # + JAX (TPU, Linux, Python 3.12+)
    pip install ManipulaPy[cuda]          # + CuPy (CUDA 12)
 
-.. warning::
-   **TPUs are not a supported target.** This backend calls
-   ``jax.config.update("jax_enable_x64", True)`` at import and routes every
-   linear-algebra op through a float64 promotion. XLA:TPU implements no float64
-   ``LuDecomposition`` and no int64 ``dot``, so ``inv``, ``solve``, ``mass_matrix``
-   and ``inverse_dynamics`` raise ``UNIMPLEMENTED`` on real TPU hardware. The
-   float64 matmuls that do execute are emulated on a bf16-native MXU and return
-   float32-level accuracy — measured at ~``3e-8`` deviation from NumPy for
-   forward kinematics under ``Precision.HIGHEST``. Supporting TPU would require a
-   per-platform precision domain rather than a tolerance change, so no TPU extra
-   is published.
+.. _tpu-accuracy-tiers:
+
+JAX on TPU
+----------
+
+.. note::
+   New in v1.5.0. TPUs are supported through the ``[jax-tpu]`` extra, on Linux
+   and Python 3.12+ only. It is validated on Google Cloud TPU v5e; TPU v6e is
+   not validated. The float64 API is unchanged — the backend still enables
+   ``jax_enable_x64`` — but float64 is emulated on TPU, so TPU results carry the
+   accuracy tiers below. TPU support leaves CPU and GPU results unchanged.
+
+The tier is chosen by the inputs, not by the results, and the tolerances were
+set from one TPU v5e run. A comparison passes when
+``|actual - expected| <= atol + rtol * |expected|``, element by element
+(``numpy.allclose`` semantics).
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 62 18
+
+   * - Tier
+     - Applies to
+     - rtol / atol
+   * - Standard
+     - Well-conditioned kinematics, Jacobians, dynamics,
+       ``inv``/``solve``/``pinv`` and IK results (``cond(J) < 1e4``)
+     - ``1e-6`` / ``2e-7``
+   * - Logarithms and gradients
+     - SO(3)/SE(3) log/exp and autodiff output (``jacrev``, ``grad``) away
+       from the near-singular angles
+     - ``5e-6`` / ``2e-5``
+   * - Near-singular
+     - A rotation angle within ``1e-4`` rad of 0 or within ``1e-3`` rad of
+       :math:`\pi`, half-turn IK branches, or ``cond(J) >= 1e4``
+     - ``1e-4`` / ``1e-4``
+
+Error grows with the condition number; the near-singular tier is weaker than on
+CPU or GPU.
+
+TPU float64 also differs from CPU float64 in ways that can affect your own
+code:
+
+- **float32 exponent range.** Values are finite up to about ``3.4e38``, and
+  ``|x|`` below about ``1.2e-38`` flushes to 0. A floor such as ``1e-300``
+  becomes 0, so ManipulaPy's log/exp paths use a TPU-only floor of ``1e-35``.
+  User code that relies on constants below about ``1e-38`` gets 0 on TPU.
+- **Scalar transcendentals are float32-accurate.** Elementwise ops on arrays
+  are accurate to about ``7e-14`` relative or better, but scalar (0-d)
+  ``cos``, ``arccos`` and ``arctan2`` are accurate only to about ``1e-8``
+  absolute. ManipulaPy's rotation-angle code uses TPU-only formulations (an
+  ``arctan2``-based angle, :math:`4\sin^2(\theta/2)`) for this reason.
+- **The matmul precision setting has no effect on float64.** float64 matmul is
+  accurate to about ``1.5e-14`` relative whatever ``precision=`` says.
+- **pinv drops tiny singular values.** On TPU, ``svd``, ``svdvals`` and
+  ``pinv`` take a TPU-only route (QR, then a QDWH polar decomposition, then a
+  shifted ``eigh``) that stays finite on singular matrices. Singular values are
+  accurate to about ``1e-14``, singular vectors and reconstruction to about
+  ``1e-9``. ``pinv`` drops singular values below ``1e-7`` times the largest
+  one, so for a matrix with :math:`\sigma_{\min} / \sigma_{\max} < 10^{-7}` it
+  differs from NumPy's ``pinv``, which keeps them.
+
+The seven ``cross_framework`` tests (PyTorch-vs-JAX parity) are deselected on
+TPU because they need PyTorch beside JAX in one process, which a TPU host
+lacks (``jax[tpu]`` pins libtpu 0.0.48 and Colab's torch-tpu needs 0.0.50); the
+hosted cross-framework-parity CI job still runs them with JAX on CPU.
 
 Gotchas
 -------

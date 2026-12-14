@@ -48,12 +48,11 @@ jobs:
           name: dist
           path: dist/
 
-  # The TPU contract (tpu-release.yml) is deliberately not wired in. TPU v5e
-  # is supported from 1.5.0 through the `jax-tpu` extra, but its evidence is
-  # the log of scripts/run_tpu_contract_colab.py for the release SHA, attached
-  # to the GitHub release: every Colab run needs an interactive Google sign-in,
-  # and the GCP route is blocked on TPU quota. Publishing is gated on live GPU
-  # evidence alone.
+  # The TPU contract is deliberately not wired in. TPU v5e is supported from
+  # 1.5.0 through the `jax-tpu` extra. Its evidence for the release SHA comes
+  # from the TPU Colab Contract workflow, which runs unattended on a
+  # self-hosted runner. The GCP route (tpu-release.yml) is still blocked on TPU
+  # quota. Publishing is gated on live GPU evidence alone.
   gpu-release-gate:
     name: GPU release gate
     uses: ./.github/workflows/gpu-release-gate.yml

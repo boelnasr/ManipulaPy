@@ -62,6 +62,7 @@ pip install "ManipulaPy[ml]"           # scikit-learn (DBSCAN clustering)
 pip install "ManipulaPy[cuda]"         # CuPy 13.x for CUDA 12.x toolchains
 pip install "ManipulaPy[pytorch]"      # PyTorch backend — differentiable core math
 pip install "ManipulaPy[jax-cpu]"      # JAX backend (CPU); [jax-cuda] for CUDA 12
+pip install "ManipulaPy[jax-tpu]"      # JAX backend (TPU); Linux, Python 3.12+ only
 pip install "ManipulaPy[all]"          # everything above except the JAX GPU/TPU wheels
 ```
 
@@ -88,7 +89,7 @@ CUDA/GPU features are not available on macOS — the `[cuda]` extra is skipped a
 | **GPU stack** | CUDA 12.x via `[cuda]` · CUDA 11.x via `[gpu-cuda11]` | NVIDIA, compute capability ≥ 6.0 |
 | **Simulation** | PyBullet ≥ 3.2 | Optional, `[simulation]` extra |
 | **Vision** | OpenCV ≥ 4.8.1 · Ultralytics ≥ 8.4 · PyTorch ≥ 2.7.1 | Optional, `[vision]` extra |
-| **Backends** | PyTorch ≥ 2.7.1 via `[pytorch]` · JAX ≥ 0.6 via `[jax-cpu]` / `[jax-cuda]` | Optional, differentiable core math |
+| **Backends** | PyTorch ≥ 2.7.1 via `[pytorch]` · JAX ≥ 0.6 via `[jax-cpu]` / `[jax-cuda]` · JAX ≥ 0.11.2 via `[jax-tpu]` (Linux, Python ≥ 3.12) | Optional, differentiable core math |
 
 ### Verify
 
@@ -431,6 +432,21 @@ python Examples/intermediate_examples/simulation_intermediate_demo.py   # [simul
 
 ---
 
+## What's new in v1.5.0
+
+The full release notes are in [CHANGELOG.md](CHANGELOG.md).
+
+- **TPU support** — `pip install "ManipulaPy[jax-tpu]"`, Linux and Python 3.12+
+  only. Validated on Google Cloud TPU v5e; TPU v6e is not validated. The
+  float64 API is unchanged, but float64 is emulated on TPU, so TPU results
+  carry documented accuracy tiers. Error grows with the condition number; the
+  near-singular tier is weaker than on CPU or GPU. The tiers, and the inputs
+  each one covers, are in the [Backends guide](docs/source/user_guide/Backends.rst).
+- **Python 3.11–3.14 and NumPy 2.5** — Python 3.9 and 3.10 are dropped, and
+  `numba` is bounded `>=0.60,<0.68` so NumPy 2.5 installs.
+- **Security hardening** — URDF and xacro XML is parsed through `defusedxml`
+  (XML that declares entities is refused), and every CI install is hash-locked.
+
 ## What's new in v1.4.0
 
 The full release notes are in [CHANGELOG.md](CHANGELOG.md). The headline is the
@@ -458,15 +474,6 @@ dT_dtheta = jax.jacrev(robot.forward_kinematics)(theta)
   exactly where that line sits.
 - **Optional accelerator extras** — `[pytorch]`, `[jax-cpu]`, and `[jax-cuda]`.
   The base install remains NumPy-only.
-- **TPU is not supported, and there is no TPU extra.** Validating one on a real
-  TPU v5e found two blocking limits. XLA:TPU implements no float64 LU
-  decomposition and no int64 dot, so `inv`, `solve` and every dynamics path
-  built on them raise `UNIMPLEMENTED`. The float64 matmuls that *do* run land at
-  float32 accuracy — forward kinematics deviates from NumPy by ~3e-8 even with
-  `Precision.HIGHEST`, because the MXU is bf16-native. The JAX backend enables
-  `jax_enable_x64` unconditionally, so TPU cannot satisfy its contract. This is
-  a hardware/precision mismatch, not a tolerance question; supporting TPU needs
-  a per-platform precision domain in the backend.
 - **Core math fixes that affect every backend** — building the gradient contract
   exposed three real defects in the shipped SE(3)/SO(3) code: `MatrixLog6`
   discarded small rotations, log gradients were NaN near the identity, and the

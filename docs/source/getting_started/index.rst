@@ -78,7 +78,9 @@ If you want to contribute or modify the library:
      - ``[cuda]`` — CuPy (CUDA 12.x) for GPU acceleration
      - ``[pytorch]`` — PyTorch compute backend (new in v1.4)
      - ``[jax-cpu]`` / ``[jax-cuda]`` — JAX compute backend (new in v1.4)
-     - ``[all]`` — everything above except ``[jax-cuda]``
+     - ``[jax-tpu]`` — JAX compute backend on TPU, Linux and Python 3.12+ only
+       (new in v1.5)
+     - ``[all]`` — everything above except ``[jax-cuda]`` and ``[jax-tpu]``
 
 .. tip::
    The ``[pytorch]`` and ``[jax-cpu]`` / ``[jax-cuda]`` extras select an

@@ -2,7 +2,9 @@
 
 Status: approved by the owner, 2026-12-12. Branch: `release/v1.5.0` (renamed
 from `release/v1.4.3`). The release also carries the security fixes being made
-on the same branch.
+on the same branch. Implemented on `release/v1.5.0`; the tier numbers were set
+from the v5e run at a57cedb, and the final run on the release commit is
+pending.
 
 ## Intent
 

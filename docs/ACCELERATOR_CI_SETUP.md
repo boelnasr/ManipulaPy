@@ -32,6 +32,11 @@ and every job including the three CUDA axes is green. Phase 2 is not — the
 gate means swapping that one job back; `tpu-release.yml` calls the same
 `gpu-release-gate.yml`, so the GPU requirement is unaffected either way.
 
+TPU evidence is produced by the Colab route instead: `tpu-colab.yml` runs the
+TPU contract on a Colab TPU v5e from a self-hosted runner, with no interactive
+sign-in (see [Colab TPU runner](#colab-tpu-runner-evidence-not-a-gate)). It is
+evidence only; publishing is gated on GPU evidence alone.
+
 There is a second reason worth naming. CuPy has never executed anywhere in this
 project — not in CI, not locally. Phase 1's stated acceptance is "existing suite
 green on NumPy **and CuPy**", and only the NumPy half has ever run. Task 4 also
@@ -192,6 +197,11 @@ results.
 
 ## Phase 2 — Google Cloud TPU gate
 
+This phase is blocked on the `v5litepod-1` quota (Phase 0). Until it is
+granted, TPU evidence comes from the Colab route (`tpu-colab.yml`, see
+[Colab TPU runner](#colab-tpu-runner-evidence-not-a-gate)), and nothing here
+gates publication. The steps below stay as the plan for when the quota arrives.
+
 ### 2.1 Project and billing
 
 ```bash
@@ -293,9 +303,15 @@ jobs. The gate looks up a marker that does not exist yet and fails closed.
 Keep `GPU_RUNNER_ENABLED=true` through completion. If it flips to `false`
 mid-flight the marker becomes `skipped`, which is not evidence.
 
-Anything that blocks publication: TPU capacity errors, reviewer approval
-timeout, CPU fallback, a skipped test, a contract failure, a job timeout,
-missing live GPU evidence, or a teardown failure.
+TPU evidence is not part of this sequence. Run **TPU Colab Contract** on the
+release branch (it also runs on every push to `release/**`) and keep its
+`tpu-colab-<sha>-<attempt>` log artifact with the release record. A failed or
+missing Colab run does not block `publish.yml`.
+
+Anything that blocks publication: missing live GPU evidence. The Google Cloud
+TPU gate would also block on TPU capacity errors, reviewer approval timeout,
+CPU fallback, a skipped test, a contract failure, a job timeout, or a teardown
+failure, but it is not wired into `publish.yml` today.
 
 ---
 
