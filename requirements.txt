@@ -1,5 +1,8 @@
 numpy>=2.0,<3.0
 scipy>=1.13
+pillow>=8.0.0
+# URDF/xacro XML is parsed through defusedxml (see pyproject.toml).
+defusedxml>=0.7.1
 pybullet>=3.0.6
 pycuda>=2021.1
 trimesh>=3.9.14

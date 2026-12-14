@@ -112,3 +112,21 @@ def test_legacy_setup_py_matches_pyproject() -> None:
     assert setup["keywords"] == project["keywords"]
     assert sorted(setup["classifiers"]) == sorted(project["classifiers"])
     assert setup["project_urls"] == project["urls"]
+
+
+def test_requirements_txt_lists_every_runtime_dependency() -> None:
+    """`pip install -r requirements.txt` must give a working core install:
+    every runtime dependency in pyproject.toml is listed there (with or
+    without the same bounds)."""
+
+    def name(requirement: str) -> str:
+        return re.split(r"[<>=!~;\[\s#]", requirement.strip(), maxsplit=1)[0].lower()
+
+    requirements = Path(__file__).parents[1] / "requirements.txt"
+    listed = {
+        name(line)
+        for line in requirements.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    missing = {name(dep) for dep in _project_metadata()["dependencies"]} - listed
+    assert missing == set()
