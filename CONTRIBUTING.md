@@ -164,9 +164,11 @@ live GPU evidence alone.
 
 The workflow uses no GitHub secret. The colab CLI signs in with Application
 Default Credentials that live only on the runner and carry the
-`cloud-platform` scope. So the credential belongs to a dedicated Google
-account with no Cloud projects or billing, and the runner runs as its own
-Linux user so other runners' jobs cannot read it. Fork pull requests never
+`cloud-platform` scope. A dedicated Google account with no Cloud projects or
+billing is the safer choice, but it needs its own Colab compute units; this
+repository's runner uses the owner's own account, an accepted risk
+(2026-12-14). Either way the runner runs as its own Linux user so other
+runners' jobs cannot read the credential. Fork pull requests never
 reach it: the job has the GPU jobs' head-repository guard, and fork workflows
 also need approval for all outside collaborators. Setup and checks:
 [`docs/ACCELERATOR_CI_SETUP.md`](docs/ACCELERATOR_CI_SETUP.md), section

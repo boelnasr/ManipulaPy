@@ -301,13 +301,17 @@ runner. The check is evidence only. `publish.yml` and `gpu-release-gate.yml`
 do not read it, and branch protection must not require it. Design:
 `docs/superpowers/specs/2026-12-13-tpu-colab-runner-design.md`.
 
-The credential carries the `cloud-platform` scope, so two rules are not
-optional:
+The credential carries the `cloud-platform` scope, so choose its account
+with care, and keep the runner on its own Linux user:
 
-- **Use a dedicated Google account** with no Google Cloud projects and no
-  billing account, so the scope reaches nothing but Colab. It still needs
-  Colab access to TPU v5e (a plan or compute units), which `colab usage`
-  shows below.
+- **The account.** A dedicated Google account with no Google Cloud projects
+  and no billing keeps the scope from reaching anything but Colab. It needs
+  its own Colab access to TPU v5e (a plan or compute units, shown by
+  `colab usage` below): with a balance of 0 Colab never assigns it a v5e,
+  and every run ends in "Allocation request for V5E1 timed out". This
+  repository's runner uses the owner's own account instead (owner decision,
+  2026-12-14), accepting that the credential also reaches the owner's Cloud
+  projects; the separate Linux user is then the main guard.
 - **Run this runner as its own Linux user.** The GPU runner runs as your
   login user; with a separate user and a `700` home directory, its jobs cannot
   read the credential file. That only holds if your login user cannot become
@@ -344,7 +348,7 @@ colab version
 Skip `gcloud init` and `gcloud auth login`: only the ADC file is needed, and
 gcloud is used only to create it.
 
-### C.3 Create the ADC credential with the dedicated account
+### C.3 Create the ADC credential
 
 The scope list is the one `colab readme` documents for `--auth adc`:
 
@@ -354,8 +358,9 @@ gcloud auth application-default login --no-launch-browser \
 chmod 600 ~/.config/gcloud/application_default_credentials.json
 ```
 
-Open the printed URL in a private browser window, sign in with the
-**dedicated** account (not your own), and paste the code back. To withdraw
+Open the printed URL in a private browser window, sign in with the account
+chosen above, and paste the code back. To switch accounts later, run
+`gcloud auth application-default revoke` first, then this login again. To withdraw
 the credential later, run `gcloud auth application-default revoke` as this
 user.
 
@@ -494,7 +499,7 @@ Phase 3 — Release
 
 Colab TPU runner (evidence only)
 
-- [ ] Dedicated Google account with no Cloud projects or billing
+- [ ] Account chosen: dedicated with its own Colab compute units, or your own (see above)
 - [ ] `gha-colab` user with a `700` home; colab CLI and gcloud installed for it
 - [ ] ADC created with the `colab readme` scopes; `colab --auth adc sessions` works
 - [ ] Runner registered with only the `colab-tpu` label, installed as a service
