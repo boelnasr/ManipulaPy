@@ -308,11 +308,12 @@ with care, and keep the runner on its own Linux user:
   and no billing keeps the scope from reaching anything but Colab, but it
   must be able to get a TPU v5e from Colab. A fresh dedicated account's
   first run here ended in "Allocation request for V5E1 timed out" after
-  about 9 minutes. The cause is not confirmed: `colab usage` showed 0.00
-  compute units, but the owner's own account also shows 0.00 and does get
-  v5e runtimes, so a new account may first need to open Colab in a browser
-  and accept its terms, or capacity was short. Sign in to
-  colab.research.google.com once with a dedicated account before using it.
+  about 9 minutes; `colab usage` showed 0.00 compute units for it, while the
+  owner's account, which gets v5e runtimes, has a positive balance. Whether
+  the zero balance alone caused the timeout is not confirmed (a new account
+  may also need to open Colab in a browser and accept its terms). Before
+  using a dedicated account, open colab.research.google.com with it once
+  and give it compute units.
   This repository's runner uses the owner's own account instead (owner
   decision, 2026-12-14), accepting that the credential also reaches the
   owner's Cloud projects; the separate Linux user is then the main guard.
@@ -503,7 +504,7 @@ Phase 3 — Release
 
 Colab TPU runner (evidence only)
 
-- [ ] Account chosen: a dedicated one that has opened Colab once, or your own (see above)
+- [ ] Account chosen: a dedicated one that has opened Colab once and has compute units, or your own (see above)
 - [ ] `gha-colab` user with a `700` home; colab CLI and gcloud installed for it
 - [ ] ADC created with the `colab readme` scopes; `colab --auth adc sessions` works
 - [ ] Runner registered with only the `colab-tpu` label, installed as a service
