@@ -1819,11 +1819,6 @@ class TestJaxProductionGradientContract:
         jax, jnp = _requires_jax()
         from ManipulaPy.backend import jax_backend
 
-        if not on_tpu and _real_tpu():
-            pytest.skip(
-                "the 1e-300 control flushes to 0 in a real TPU's float32 "
-                "exponent range; patching the TPU check cannot change that"
-            )
         monkeypatch.setattr(jax_backend, "_on_tpu", lambda: on_tpu)
         with use_backend("jax"):
 
@@ -1833,6 +1828,13 @@ class TestJaxProductionGradientContract:
             run = jax.jit(angle) if jitted else angle
             theta = float(run(jnp.eye(3, dtype=jnp.float64)))
 
+        if not on_tpu and _real_tpu():
+            # On a real TPU the 1e-300 floor flushes to 0 in float32's
+            # exponent range (the accc7b9 v5e run: theta == 0), which is why
+            # the TPU route takes 1e-35. Check that flush instead of skipping:
+            # the TPU suites fail on any skip.
+            assert theta == 0.0
+            return
         # A direct relative check: log_tier(0.0)'s TPU atol (1e-4) would let
         # 0 pass for either floor (the v5e error for 1e-35 was 3e-8 relative).
         expected = math.sqrt(floor) / 2

@@ -82,8 +82,12 @@ python -c "from numba import cuda; print(cuda.is_available())"
 
 Requirements: NVIDIA driver 580 or newer, visible `/dev/nvidia*`, compute
 capability ≥ 7.5 (Turing or newer), Python 3.12 available, and roughly 20 GB
-free disk — the three jobs install `.[dev,cuda]`, `.[dev,pytorch]` and
-`.[dev,jax-cuda]` into separate environments. Both floors come from the
+free disk — the three jobs install the hash-locked files
+`.github/requirements/gpu-cupy.txt`, `.github/requirements/test-torch.txt` and
+`.github/requirements/gpu-jax.txt`, then the project with `--no-deps`. No job
+creates a virtual environment; each uses the interpreter from its
+`actions/setup-python` step. To reproduce a job, install its lock with
+`--require-hashes`, not the extras. Both floors come from the
 `torch-cuda` lock, which installs PyTorch built for CUDA 13.2: it runs on
 drivers ≥ 580 (CUDA 13 minor-version compatibility) and not on Maxwell, Pascal
 or Volta GPUs, which CUDA 13's libraries dropped. The `jax-cuda` wheels are
