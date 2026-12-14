@@ -165,8 +165,9 @@ live GPU evidence alone.
 The workflow uses no GitHub secret. The colab CLI signs in with Application
 Default Credentials that live only on the runner and carry the
 `cloud-platform` scope. A dedicated Google account with no Cloud projects or
-billing is the safer choice, but it needs its own Colab compute units; this
-repository's runner uses the owner's own account, an accepted risk
+billing is the safer choice, but a fresh one timed out in TPU allocation
+here (cause unconfirmed); this repository's runner uses the owner's own
+account, an accepted risk
 (2026-12-14). Either way the runner runs as its own Linux user so other
 runners' jobs cannot read the credential. Fork pull requests never
 reach it: the job has the GPU jobs' head-repository guard, and fork workflows

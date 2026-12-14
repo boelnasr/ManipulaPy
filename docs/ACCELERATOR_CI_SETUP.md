@@ -305,13 +305,17 @@ The credential carries the `cloud-platform` scope, so choose its account
 with care, and keep the runner on its own Linux user:
 
 - **The account.** A dedicated Google account with no Google Cloud projects
-  and no billing keeps the scope from reaching anything but Colab. It needs
-  its own Colab access to TPU v5e (a plan or compute units, shown by
-  `colab usage` below): with a balance of 0 Colab never assigns it a v5e,
-  and every run ends in "Allocation request for V5E1 timed out". This
-  repository's runner uses the owner's own account instead (owner decision,
-  2026-12-14), accepting that the credential also reaches the owner's Cloud
-  projects; the separate Linux user is then the main guard.
+  and no billing keeps the scope from reaching anything but Colab, but it
+  must be able to get a TPU v5e from Colab. A fresh dedicated account's
+  first run here ended in "Allocation request for V5E1 timed out" after
+  about 9 minutes. The cause is not confirmed: `colab usage` showed 0.00
+  compute units, but the owner's own account also shows 0.00 and does get
+  v5e runtimes, so a new account may first need to open Colab in a browser
+  and accept its terms, or capacity was short. Sign in to
+  colab.research.google.com once with a dedicated account before using it.
+  This repository's runner uses the owner's own account instead (owner
+  decision, 2026-12-14), accepting that the credential also reaches the
+  owner's Cloud projects; the separate Linux user is then the main guard.
 - **Run this runner as its own Linux user.** The GPU runner runs as your
   login user; with a separate user and a `700` home directory, its jobs cannot
   read the credential file. That only holds if your login user cannot become
@@ -499,7 +503,7 @@ Phase 3 — Release
 
 Colab TPU runner (evidence only)
 
-- [ ] Account chosen: dedicated with its own Colab compute units, or your own (see above)
+- [ ] Account chosen: a dedicated one that has opened Colab once, or your own (see above)
 - [ ] `gha-colab` user with a `700` home; colab CLI and gcloud installed for it
 - [ ] ADC created with the `colab readme` scopes; `colab --auth adc sessions` works
 - [ ] Runner registered with only the `colab-tpu` label, installed as a service
