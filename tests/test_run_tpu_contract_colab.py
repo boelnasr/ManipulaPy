@@ -240,11 +240,8 @@ def test_probe_returns_the_backend_cases_that_did_not_pass(
     # A JaxBackend case runs a production op, so it gates the result; a raw
     # JAX case only records what XLA:TPU supports.
     outcomes = ("ok", "fail", "error", "crash", "hang")
-    cases = [
-        f"{kind} {o}" for kind in ("JaxBackend.op", "float32 op") for o in outcomes
-    ]
-    monkeypatch.setattr(driver, "PROBE_CASES", cases)
-    monkeypatch.setattr(driver, "PROBE_TIMEOUT_S", 3.0)
+    kinds = ("JaxBackend.op", "float32 op")
+    real_timeout = driver.PROBE_TIMEOUT_S
     monkeypatch.setattr(
         driver,
         "PROBE_SRC",
@@ -255,14 +252,28 @@ def test_probe_returns_the_backend_cases_that_did_not_pass(
         "if outcome == 'error':\n    sys.exit('ModuleNotFoundError: ManipulaPy')\n"
         "print('ok rel_err=1.00e-08' if outcome == 'ok' else 'FAIL RuntimeError: x')\n",
     )
-    failed = driver._probe(tmp_path, {})
-    assert failed == [f"JaxBackend.op {o}" for o in outcomes[1:]]
-    results = {
-        line[:26].strip(): line[26:].strip()
-        for line in capsys.readouterr().out.splitlines()
-        if line.startswith(tuple(cases))
-    }
-    for kind in ("JaxBackend.op", "float32 op"):  # both kinds still print
+
+    def run(outs, timeout):
+        cases = [f"{kind} {o}" for kind in kinds for o in outs]
+        monkeypatch.setattr(driver, "PROBE_CASES", cases)
+        monkeypatch.setattr(driver, "PROBE_TIMEOUT_S", timeout)
+        failed = driver._probe(tmp_path, {})
+        lines = capsys.readouterr().out.splitlines()
+        return failed, {
+            line[:26].strip(): line[26:].strip()
+            for line in lines
+            if line.startswith(tuple(cases))
+        }
+
+    # Only the hang case needs a short limit. Aborting a child can take more
+    # than 3 s on a loaded CI runner (it did on the Python 3.14 job), so the
+    # other outcomes keep the driver's real timeout.
+    failed, results = run(outcomes[:-1], real_timeout)
+    hang_failed, hang_results = run(("hang",), 3.0)
+    assert failed == [f"JaxBackend.op {o}" for o in outcomes[1:-1]]
+    assert hang_failed == ["JaxBackend.op hang"]
+    results.update(hang_results)
+    for kind in kinds:  # both kinds still print
         assert results[f"{kind} ok"] == "ok rel_err=1.00e-08"
         assert results[f"{kind} fail"] == "FAIL RuntimeError: x"
         assert results[f"{kind} error"] == "ModuleNotFoundError: ManipulaPy"
