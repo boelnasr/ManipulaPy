@@ -703,6 +703,8 @@ def test_torch_cross_shapes_and_dtype_match_numpy():
             np.array([1, 0, 0], dtype=np.int64),
             np.array([0.0, 1.0, 0.0], dtype=np.float32),
         ),  # 3x3 mixed dtype
+        (np.array([1.0, 2.0]), np.array([np.inf, 4.0, 5.0])),  # 2x3, inf
+        (np.array([np.inf, 4.0, 5.0]), np.array([1.0, 2.0])),  # 3x2, inf
     ]
     for a, b in cases:
         with warnings.catch_warnings():
@@ -2648,6 +2650,8 @@ def _jnp_cross_raising_on_non_3(real_cross):
         ([1, 2], [3, 4]),
         ([1, 2], [3.0, 4.0, 5.0]),
         ([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]),
+        ([1.0, 2.0], [np.inf, 4.0, 5.0]),
+        ([np.inf, 4.0, 5.0], [1.0, 2.0]),
     ],
 )
 @pytest.mark.parametrize("jitted", [False, True])

@@ -625,17 +625,22 @@ class JaxBackend(ArrayBackend):
         # jax 0.12 (like NumPy 2.5) removed 2-component operands from
         # jnp.cross. Keep their old meaning on every JAX version, as
         # NumpyBackend.cross does: a missing z is 0, two 2-vectors give the
-        # scalar z. Shapes are static, so this stays jit-traceable.
+        # scalar z. Shapes are static, so this stays jit-traceable. The old
+        # 2x3 formulas drop every product with the missing z: padding it with
+        # 0 would turn 0 * inf into NaN.
         a, b = self._promote(a, b)
         la = a.shape[-1] if a.ndim else None
         lb = b.shape[-1] if b.ndim else None
-        if la == 2 and lb == 2:
-            return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+        if 2 not in (la, lb) or la not in (2, 3) or lb not in (2, 3):
+            return jnp.cross(a, b)
+        z = a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+        if la == lb:
+            return z
         if la == 2:
-            a = jnp.concatenate([a, jnp.zeros_like(a[..., :1])], axis=-1)
-        if lb == 2:
-            b = jnp.concatenate([b, jnp.zeros_like(b[..., :1])], axis=-1)
-        return jnp.cross(a, b)
+            x, y = a[..., 1] * b[..., 2], -(a[..., 0] * b[..., 2])
+        else:
+            x, y = -(a[..., 2] * b[..., 1]), a[..., 2] * b[..., 0]
+        return jnp.stack(jnp.broadcast_arrays(x, y, z), axis=-1)
 
     def matmul(self, a: Any, b: Any) -> Any:
         a, b = self._promote(a, b)

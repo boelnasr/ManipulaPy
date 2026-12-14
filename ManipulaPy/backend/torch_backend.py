@@ -615,20 +615,16 @@ class TorchBackend(ArrayBackend):
         if la == 2 and lb == 2:
             return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
         # Mixed 2x3 / 3x2: np.cross treats the missing 3rd component as 0 and
-        # returns a 3-vector; pad the 2-component operand with a zero z.
-        if la == 2:
-            a = self._pad_z(a)
-        if lb == 2:
-            b = self._pad_z(b)
-        return torch.linalg.cross(a, b, dim=-1)
-
-    @staticmethod
-    def _pad_z(v: "torch.Tensor") -> "torch.Tensor":
-        """Append a zero third component along the last axis (2-vec -> 3-vec)."""
-        zeros = torch.zeros(
-            (*v.shape[:-1], 1), dtype=v.dtype, device=v.device
-        )
-        return torch.cat((v, zeros), dim=-1)
+        # returns a 3-vector. Use its formulas, which drop every product with
+        # that 0: padding it would turn 0 * inf into NaN.
+        if la == 2 and lb == 3:
+            x, y = a[..., 1] * b[..., 2], -(a[..., 0] * b[..., 2])
+        elif la == 3 and lb == 2:
+            x, y = -(a[..., 2] * b[..., 1]), a[..., 2] * b[..., 0]
+        else:
+            return torch.linalg.cross(a, b, dim=-1)
+        z = a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+        return torch.stack(torch.broadcast_tensors(x, y, z), dim=-1)
 
     def matmul(self, a: Any, b: Any) -> Any:
         ta, tb = self.asarray(a), self.asarray(b)
