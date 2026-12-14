@@ -2545,6 +2545,19 @@ def test_numpy_svdvals_inf_batch_keeps_its_finite_matrices(
         NumpyBackend().svdvals(np.concatenate([batch, nan_matrix[None]]))
 
 
+@pytest.mark.parametrize("numpy_254_svd", [False, True])
+@pytest.mark.parametrize("a", [np.array([np.inf]), np.array(np.inf)])
+def test_numpy_svdvals_below_2d_keeps_numpys_shape_error(monkeypatch, a, numpy_254_svd):
+    """A 1-D or 0-D input raises NumPy's LinAlgError even when it holds inf:
+    the inf fallback applies to matrices only."""
+    if numpy_254_svd:
+        monkeypatch.setattr(
+            np.linalg, "svd", _svd_raising_on_non_finite(np.linalg.svd)
+        )
+    with pytest.raises(np.linalg.LinAlgError):
+        NumpyBackend().svdvals(a)
+
+
 @pytest.mark.parametrize(
     "a, b, expected",
     [
@@ -2575,6 +2588,41 @@ def test_numpy_cross_two_component_dtype_follows_promotion():
     assert NumpyBackend().cross(a, b).dtype == np.int32
     c = np.array([3.0, 4.0, 5.0], dtype=np.float32)
     assert NumpyBackend().cross(a, c).dtype == np.float64
+
+
+@pytest.mark.parametrize(
+    "a, b, expected",
+    [
+        ([1.0, 2.0], [np.inf, 4.0, 5.0], [10.0, -5.0, -np.inf]),
+        ([np.inf, 4.0, 5.0], [1.0, 2.0], [-10.0, 5.0, np.inf]),
+    ],
+)
+def test_numpy_cross_mixed_dimension_keeps_finite_components(a, b, expected):
+    """The old 2x3 formulas never multiply by the missing z, so an inf in
+    one component leaves the others finite (padding z with 0 gave NaN)."""
+    out = NumpyBackend().cross(np.array(a), np.array(b))
+    np.testing.assert_array_equal(out, expected)
+
+
+@pytest.mark.parametrize(
+    "a, b, expected",
+    [
+        ([1, 2], [3, 4], 254),
+        ([1, 2], [3, 4, 5], [10, 251, 254]),
+        ([3, 4, 5], [1, 2], [246, 5, 2]),
+    ],
+)
+def test_numpy_cross_two_component_unsigned_wraps_silently(a, b, expected):
+    """Like the old np.cross, unsigned results wrap around without an
+    overflow warning, even under np.errstate(over="raise")."""
+    import warnings
+
+    a, b = np.array(a, dtype=np.uint8), np.array(b, dtype=np.uint8)
+    with warnings.catch_warnings(), np.errstate(all="raise"):
+        warnings.simplefilter("error")
+        out = NumpyBackend().cross(a, b)
+    assert out.dtype == np.uint8
+    np.testing.assert_array_equal(out, expected)
 
 
 def _jnp_cross_raising_on_non_3(real_cross):

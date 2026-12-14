@@ -38,17 +38,27 @@ def _cross(a: Any, b: Any) -> Any:
     NumPy 2.0 deprecated and NumPy 2.5 removed 2-component vectors in
     np.cross. Keep their old result on every NumPy version: a missing z
     component is 0, and two 2-vectors give the scalar z-component.
+
+    The components use the old formulas, which drop every product with the
+    missing z: padding it with 0 would turn ``0 * inf`` into NaN. Ufuncs,
+    not scalar operators, keep integer wraparound silent, as it was.
     """
     a, b = np.asarray(a), np.asarray(b)
     la = a.shape[-1] if a.ndim else None
     lb = b.shape[-1] if b.ndim else None
-    if la == 2 and lb == 2:
-        return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+    if 2 not in (la, lb) or la not in (2, 3) or lb not in (2, 3):
+        return np.cross(a, b)
+    dtype = np.result_type(a, b)
+    a, b = a.astype(dtype, copy=False), b.astype(dtype, copy=False)
+    mul = np.multiply
+    z = np.subtract(mul(a[..., 0], b[..., 1]), mul(a[..., 1], b[..., 0]))
+    if la == lb:
+        return z
     if la == 2:
-        a = np.concatenate([a, np.zeros_like(a[..., :1])], axis=-1)
-    if lb == 2:
-        b = np.concatenate([b, np.zeros_like(b[..., :1])], axis=-1)
-    return np.cross(a, b)
+        x, y = mul(a[..., 1], b[..., 2]), np.negative(mul(a[..., 0], b[..., 2]))
+    else:
+        x, y = np.negative(mul(a[..., 2], b[..., 1])), mul(a[..., 2], b[..., 0])
+    return np.stack(np.broadcast_arrays(x, y, z), axis=-1)
 
 
 class NumpyBackend(ArrayBackend):
@@ -103,7 +113,8 @@ class NumpyBackend(ArrayBackend):
             # it so it does not change with the NumPy version; a NaN anywhere
             # raises on every version.
             a = np.asarray(a)
-            if np.isnan(a).any() or not np.isinf(a).any():
+            # Below 2-D the error is about the shape, not the values: keep it.
+            if a.ndim < 2 or np.isnan(a).any() or not np.isinf(a).any():
                 raise
             # 1x1 probe: exactly the dtype svd would have returned.
             probe = np.linalg.svd(np.ones((1, 1), dtype=a.dtype), compute_uv=False)
