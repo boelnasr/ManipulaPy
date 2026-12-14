@@ -11,6 +11,7 @@ import sys
 import numpy as np
 import pytest
 
+from tests._cpu_mode import run_in_cpu_mode
 from tests._kernel_digest import cuda_kernel_digests
 from ManipulaPy import cuda_kernels
 from ManipulaPy.cuda_kernels import (
@@ -206,6 +207,17 @@ OWNERS = {
     ],
 }
 
+# The facade imports these in one mode only (cuda_kernels/__init__.py): the CPU
+# stand-ins without CUDA, and the real implementations' helpers with a live
+# device. CPU_NAMESPACE and OWNERS describe the CPU mode.
+CPU_ONLY = {"MockCuda": _runtime, "_MockMemoryPool": memory}
+GPU_ONLY = {
+    "_GlobalCudaMemoryPool": memory,
+    "_auto_tune_kernel_config": trajectory_kernels,
+    "jit_kwargs": trajectory_kernels,
+    "matrix_vector_multiply_6x6": trajectory_kernels,
+}
+
 # Module-qualified keys: a bare function name is not unique across the package,
 # so a same-named kernel in the later module would overwrite the earlier entry
 # and hide a real edit to it. See tests/_kernel_digest.py.
@@ -228,10 +240,14 @@ def test_exact_all_list_and_order():
     assert cuda_kernels.__all__ == EXPECTED_ALL
 
 
-def test_complete_cpu_namespace_manifest():
-    assert not cuda_kernels.CUDA_AVAILABLE
+def test_complete_namespace_manifest():
+    """The facade's namespace is pinned in both modes: CPU_NAMESPACE without
+    CUDA, and with a live device the CPU stand-ins swapped for GPU_ONLY."""
+    expected = CPU_NAMESPACE
+    if cuda_kernels.CUDA_AVAILABLE:
+        expected = (CPU_NAMESPACE - set(CPU_ONLY)) | set(GPU_ONLY)
     actual = {name for name in vars(cuda_kernels) if not name.startswith("__")}
-    assert actual == CPU_NAMESPACE | {
+    assert actual == expected | {
         "_runtime",
         "memory",
         "trajectory_kernels",
@@ -241,9 +257,16 @@ def test_complete_cpu_namespace_manifest():
 
 
 @pytest.mark.parametrize(
-    "owner,name", [(owner, name) for owner, names in OWNERS.items() for name in names]
+    "owner,name",
+    [(owner, name) for owner, names in OWNERS.items() for name in names]
+    + [(owner, name) for name, owner in GPU_ONLY.items()],
 )
 def test_symbol_destination_and_package_identity(owner, name):
+    absent = GPU_ONLY if not cuda_kernels.CUDA_AVAILABLE else CPU_ONLY
+    if name in absent:
+        # The other mode's name: neither its owner nor the facade defines it.
+        assert not hasattr(owner, name) and not hasattr(cuda_kernels, name)
+        return
     assert getattr(cuda_kernels, name) is getattr(owner, name)
 
 
@@ -438,6 +461,10 @@ def test_numba_initialization_order():
 
 
 def test_cpu_mirror_surface(capsys):
+    if cuda_kernels.CUDA_AVAILABLE:
+        # The CPU stand-ins exist only without CUDA.
+        run_in_cpu_mode(__file__, "test_cpu_mirror_surface")
+        return
     messages = {
         "trajectory_kernel": "CUDA trajectory kernel not available",
         "trajectory_kernel_vectorized": "CUDA vectorized trajectory kernel not available",

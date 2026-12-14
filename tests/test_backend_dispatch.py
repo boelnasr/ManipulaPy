@@ -2804,6 +2804,10 @@ def test_gpu_capable_backend_dispatches_joint_trajectory_to_kernel(monkeypatch):
     monkeypatch.setattr(
         traj_impl._runtime, "_cuda_routing_enabled", lambda _cuda_available: True
     )
+    # With a real GPU the planner raises cpu_threshold to SM count x 1000 /
+    # joints, far above this 8 x 2 problem; pin the CPU-host properties so
+    # cuda_threshold=0 holds and the test checks routing, not the threshold.
+    monkeypatch.setattr(traj_impl._runtime, "get_gpu_properties", lambda: None)
     monkeypatch.setattr(be, "_active", _GpuCapableBackend())
 
     launched = []

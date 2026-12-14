@@ -169,10 +169,14 @@ jobs:
         run: python -m pytest tests/test_public_api_freeze.py -q
       - name: Run CuPy and CUDA contracts without skips
         run: |
-          python -m pytest tests/test_backend_dispatch.py -k cupy \
+          python -m pytest tests/test_backend_dispatch.py -k "cupy or joint_trajectory" \
             --junitxml=cupy-backend.xml -q
           python scripts/assert_junit_no_skips.py cupy-backend.xml
-          python -m pytest tests/test_cuda_kernels.py --junitxml=cupy-gpu.xml -q
+          # The CPU-mode contracts run here too: with a live device they check
+          # the GPU-mode surface and re-run the CPU-mode checks in a child with
+          # CUDA disabled (tests/_cpu_mode.py), so nothing skips (issue #86).
+          python -m pytest tests/test_cuda_kernels.py tests/test_cuda_kernels_cpu.py \
+            tests/test_cuda_kernels_restructure_compat.py --junitxml=cupy-gpu.xml -q
           python scripts/assert_junit_no_skips.py cupy-gpu.xml
 
   torch-cuda:
