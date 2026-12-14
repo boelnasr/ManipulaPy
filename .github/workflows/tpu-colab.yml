@@ -80,6 +80,13 @@ jobs:
 
       - name: Run the TPU contract on a Colab TPU v5e
         timeout-minutes: 50
+        env:
+          # The TPU assignment is one HTTP request, and without this the CLI
+          # uses the HTTP default read timeout. v5e assignments took 7-8
+          # minutes on 2026-12-14, and two runs gave up after about 9
+          # ("Allocation request for V5E1 timed out"). 20 minutes of waiting
+          # plus a ~15-minute run stays inside the 45-minute stop below.
+          COLAB_CLI_REQUEST_TIMEOUT: "1200"
         run: |
           set -euo pipefail
           echo "Testing commit ${TESTED_SHA}"

@@ -137,6 +137,15 @@ def test_colab_is_stopped_with_sigint_before_the_job_times_out() -> None:
     assert limit + kill_after < _job()["timeout-minutes"]
 
 
+def test_tpu_assignment_wait_fits_inside_the_stop():
+    """A slow v5e assignment gets a long request timeout, still shorter
+    than the SIGINT stop around colab run."""
+    run = next(s for s in _job()["steps"] if "colab --auth adc run" in s.get("run", ""))
+    wait_s = float(run["env"]["COLAB_CLI_REQUEST_TIMEOUT"])
+    assert wait_s >= 15 * 60
+    assert wait_s + 15 * 60 < 45 * 60
+
+
 def _verdict(tmp_path: Path, log_text: "str | None") -> int:
     step = _step(VERDICT_STEP)
     assert "continue-on-error" not in step and "if" not in step
