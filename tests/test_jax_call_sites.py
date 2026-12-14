@@ -50,7 +50,7 @@ from ManipulaPy.kinematics.ik_helpers import (
 from ManipulaPy.kinematics.trac_ik import TracIKSolver
 from ManipulaPy.singularity import Singularity
 from ManipulaPy.utils import MatrixLog3, extract_screw_list, skew_symmetric_to_vector
-from tests._tpu_tolerance import assert_close, cond_tier
+from tests._tpu_tolerance import assert_close, cond_tier, on_tpu
 
 
 def _real_jax_available() -> bool:
@@ -265,6 +265,9 @@ def test_pinv_float32_cutoff_matches_numpy():
     NumPy evaluates ``s > rcond * max(s)`` in float64 even for float32 input;
     JAX compares in the input precision, so a value landing exactly on the
     cutoff was dropped where NumPy retains it.
+
+    On TPU, pinv drops singular values up to ``_TPU_PINV_RTOL_FLOOR`` (1e-7)
+    of the largest by design, so the reference there is NumPy at that cutoff.
     """
     import jax.numpy as jnp
 
@@ -275,7 +278,12 @@ def test_pinv_float32_cutoff_matches_numpy():
     matrix[4, 1] = np.float32(1e-15)
     probe = np.array([0, 0, 0, 0, 1, 0], dtype=np.float32)
 
-    expected = np.asarray(get_registered("numpy").pinv(matrix)) @ probe
+    reference = get_registered("numpy").pinv(matrix)
+    if on_tpu():
+        from ManipulaPy.backend.jax_backend import _TPU_PINV_RTOL_FLOOR
+
+        reference = np.linalg.pinv(matrix, rtol=_TPU_PINV_RTOL_FLOOR)
+    expected = np.asarray(reference) @ probe
     observed = np.asarray(get_registered("jax").pinv(jnp.asarray(matrix))) @ probe
 
     assert_close(observed, expected, rtol=1e-6, tier="standard")
