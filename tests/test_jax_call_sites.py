@@ -1009,13 +1009,16 @@ def test_tpu_svd_route_shifts_the_eigh_input(monkeypatch):
     real_eigh = jax.lax.linalg.eigh
 
     def spy(x, *args, **kwargs):
-        jax.debug.callback(lambda value: inputs.append(np.asarray(value)), x)
+        inputs.append(np.asarray(x))
         return real_eigh(x, *args, **kwargs)
 
     monkeypatch.setattr(jax.lax.linalg, "eigh", spy)
-    for op in (backend.svdvals, backend.svd, backend.pinv):
-        jax.block_until_ready(op(_PANDA_J_SPACE))
-    jax.effects_barrier()
+    # Eager, so the spy sees concrete arrays. jax.debug.callback would need a
+    # CPU device, which the jax-cuda job (JAX_PLATFORMS=cuda) and the TPU
+    # driver (JAX_PLATFORMS=tpu) do not expose.
+    with jax.disable_jit():
+        for op in (backend.svdvals, backend.svd, backend.pinv):
+            jax.block_until_ready(op(_PANDA_J_SPACE))
 
     assert len(inputs) == 3
     for x in inputs:
