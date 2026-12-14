@@ -140,10 +140,14 @@ def test_colab_is_stopped_with_sigint_before_the_job_times_out() -> None:
 def test_tpu_assignment_wait_fits_inside_the_stop():
     """A slow v5e assignment gets a long request timeout, still shorter
     than the SIGINT stop around colab run."""
-    run = next(s for s in _job()["steps"] if "colab --auth adc run" in s.get("run", ""))
-    wait_s = float(run["env"]["COLAB_CLI_REQUEST_TIMEOUT"])
+    step = _step(RUN_STEP)
+    wait_s = float(step["env"]["COLAB_CLI_REQUEST_TIMEOUT"])
+    match = re.search(r"--kill-after=\d+m (\d+)m colab ", _flat(step["run"]))
+    assert match, "colab is not wrapped in `timeout`"
+    stop_s = int(match.group(1)) * 60
+    measured_run_s = 37 * 60  # the full run at accc7b9, assignment included
     assert wait_s >= 15 * 60
-    assert wait_s + 15 * 60 < 45 * 60
+    assert wait_s + measured_run_s - 8 * 60 < stop_s  # 8 min: that run's wait
 
 
 def _verdict(tmp_path: Path, log_text: "str | None") -> int:

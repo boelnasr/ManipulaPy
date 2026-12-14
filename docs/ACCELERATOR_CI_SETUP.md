@@ -417,7 +417,8 @@ Settings → Actions → Runners should now list `colab-tpu` as Idle.
   again. Only pull requests from this repository qualify.
 - **Automatically:** every push to a `release/**` branch.
 
-A run takes about 15 minutes of TPU v5e time and spends compute units. Look
+A run takes about 35 minutes of TPU v5e time (36.5 minutes at accc7b9 on
+2026-12-14, the TPU assignment included) and spends compute units. Look
 at the `tpu-colab-<sha>-<attempt>` artifact for the full log. While the runner
 is offline, triggered runs wait in the queue and GitHub drops them after 24
 hours. That blocks nothing, because no gate reads the check.

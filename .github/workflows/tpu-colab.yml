@@ -43,13 +43,14 @@ jobs:
       contains(github.event.pull_request.labels.*.name, 'tpu') &&
       (github.event.action != 'labeled' || github.event.label.name == 'tpu'))
     runs-on: [self-hosted, colab-tpu]
-    # The last full run took about 10 minutes of suites plus the install, so
-    # about 15 minutes with VM allocation and the op probe. The driver's own
-    # limits (900 s per test, 60 s per probe case, 900 s of silence for colab)
-    # bound each piece, not the total, so the run step stops colab after 45
-    # minutes, three times a normal run. The job limit leaves room after that
-    # for the VM teardown and the log upload.
-    timeout-minutes: 60
+    # The full run at accc7b9 (2026-12-14) took 36.5 minutes, assignment
+    # included: the call-site suite alone took 14 minutes on TPU, most of it
+    # the pinv second-derivative tests. The driver's own limits (900 s per
+    # test, 60 s per probe case, 900 s of silence for colab) bound each
+    # piece, not the total, so the run step stops colab after 60 minutes.
+    # The job limit leaves room after that for the checkout, the VM teardown
+    # and the log upload.
+    timeout-minutes: 80
     env:
       # On pull_request, GITHUB_SHA is the merge commit, which the driver's
       # plain clone of the repository cannot check out; test the head commit.
@@ -79,13 +80,13 @@ jobs:
           colab --auth adc usage
 
       - name: Run the TPU contract on a Colab TPU v5e
-        timeout-minutes: 50
+        timeout-minutes: 65
         env:
           # The TPU assignment is one HTTP request, and without this the CLI
           # uses the HTTP default read timeout. v5e assignments took 7-8
           # minutes on 2026-12-14, and two runs gave up after about 9
           # ("Allocation request for V5E1 timed out"). 20 minutes of waiting
-          # plus a ~15-minute run stays inside the 45-minute stop below.
+          # plus a ~35-minute run stays inside the 60-minute stop below.
           COLAB_CLI_REQUEST_TIMEOUT: "1200"
         run: |
           set -euo pipefail
@@ -93,7 +94,7 @@ jobs:
           # SIGINT, not SIGTERM: colab releases the VM in a finally block, which
           # a KeyboardInterrupt runs and a default SIGTERM skips.
           rc=0
-          timeout --signal=INT --kill-after=2m 45m \
+          timeout --signal=INT --kill-after=2m 60m \
             colab --auth adc run --tpu v5e1 --timeout 900 \
             scripts/run_tpu_contract_colab.py "$TESTED_SHA" 2>&1 | tee "$LOG" || rc=$?
           # The next steps judge the log; the exit status is only context.
