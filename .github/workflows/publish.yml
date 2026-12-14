@@ -30,8 +30,10 @@ jobs:
             --index-url https://download.pytorch.org/whl/cpu \
             -r .github/requirements/torch-cpu.txt
 
+      # --no-isolation: setuptools and wheel come from build-publish.txt's
+      # hashes, not from an unpinned download into an isolated build env.
       - name: Build sdist and wheel
-        run: python -m build
+        run: python -m build --no-isolation
 
       # The sdist is assembled from the working tree, not from git, so any
       # untracked file matching a MANIFEST.in include is published. This is the

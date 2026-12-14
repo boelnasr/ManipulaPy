@@ -453,9 +453,11 @@ jobs:
             -r .github/requirements/torch-cpu.txt
       - name: Build and inspect package
         run: |
-          python -m build
+          # The backend and the runtime dependencies come from build-check.txt's
+          # hashes: no isolated build env, and the wheel installs with --no-deps.
+          python -m build --no-isolation
           python scripts/check_sdist_tracked.py dist/*.tar.gz
-          python -m pip install dist/*.whl
+          python -m pip install --no-deps dist/*.whl
           python -c "import ManipulaPy; print(ManipulaPy.__version__)"
       - name: Upload build artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
