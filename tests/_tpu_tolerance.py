@@ -15,9 +15,16 @@ failed on TPU:
 * ``near_singular``: a rotation angle within ``SMALL_ANGLE`` of 0 or
   ``NEAR_PI`` of pi, half-turn IK branches, or ``cond(J) >= ILL_CONDITIONED``.
 
-The tier numbers are provisional until the complete TPU run replaces them. See
-the Backends user guide (``docs/source/user_guide/Backends.rst``) for the
-published contract.
+The tier numbers come from the complete TPU v5e run (a57cedb, every row
+passed). Only rows where the tier's own pair was the applied tolerance measure
+it. Each such row is judged by the criterion it passed on (relative or absolute
+error, whichever had the larger margin). A tier's rtol is the smallest
+{1, 2, 5} x 10^k that is at least 5x the worst relative error so judged, and
+likewise its atol, but never tighter than the provisional pair: one run is the
+only evidence. Worst measured errors (relative / absolute): standard 9.6e-8 /
+3.0e-8, log_grad 2.2e-7 / 2.6e-6, near_singular 1.3e-7 / 1.9e-5. See the
+Backends user guide (``docs/source/user_guide/Backends.rst``) for the published
+contract.
 
 Set ``MANIPULAPY_TOLERANCE_LOG`` to a file path to append one JSON line per
 :func:`assert_close` call with the measured error, so the run can set the tiers.
@@ -34,11 +41,11 @@ import sys
 
 import numpy as np
 
-# (rtol, atol). Provisional: the near-singular pair matches the loosest
-# existing CPU gradient tolerance.
+# (rtol, atol), set from the v5e run as the module docstring describes. The
+# provisional pairs were (1e-6, 1e-7), (5e-6, 5e-6) and (1e-4, 1e-4).
 TIERS: dict[str, tuple[float, float]] = {
-    "standard": (1e-6, 1e-7),
-    "log_grad": (5e-6, 5e-6),
+    "standard": (1e-6, 2e-7),
+    "log_grad": (5e-6, 2e-5),
     "near_singular": (1e-4, 1e-4),
 }
 

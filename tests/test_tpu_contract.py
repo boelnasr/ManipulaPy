@@ -7,10 +7,10 @@ TPU v5e through ``scripts/run_tpu_contract_colab.py`` or ``tpu-release.yml`` and
 must pass with zero skips.  Running it on a CPU or GPU fails the platform
 assertion instead of silently validating a fallback device.
 
-float64 on a TPU is emulated on a bf16-native MXU, so the comparisons go
-through ``assert_close`` with the TPU tiers from ``tests/_tpu_tolerance.py``
-(see the Backends user guide) instead of float64-exact tolerances.  Integer
-matmul stays exact.
+float64 on a TPU is emulated with float32 words and float32's exponent range,
+so the comparisons go through ``assert_close`` with the TPU tiers from
+``tests/_tpu_tolerance.py`` (see the Backends user guide) instead of
+float64-exact tolerances.  Integer matmul stays exact.
 
 Hosted CI still excludes this file with ``--ignore`` in ``test.yml``.
 """

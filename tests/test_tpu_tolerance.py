@@ -27,7 +27,7 @@ def test_tolerance_uses_the_tier_on_tpu_but_never_tightens(monkeypatch):
     monkeypatch.setattr(tt, "on_tpu", lambda: True)
     assert tt.tolerance("standard", rtol=1e-12, atol=1e-12) == {
         "rtol": 1e-6,
-        "atol": 1e-7,
+        "atol": 2e-7,
     }
     assert tt.tolerance("standard", rtol=1e-5, atol=1e-6) == {
         "rtol": 1e-5,
@@ -162,13 +162,13 @@ def test_assert_close_logs_zero_max_rel_when_no_element_is_above_atol(
 
 
 def test_assert_close_judges_max_rel_by_the_tier_atol_on_tpu(tmp_path, monkeypatch):
-    # The caller's atol is 0, but on TPU the standard tier applies 1e-7.
+    # The caller's atol is 0, but on TPU the standard tier applies 2e-7.
     log = tmp_path / "tol.jsonl"
     monkeypatch.setenv("MANIPULAPY_TOLERANCE_LOG", str(log))
     monkeypatch.setattr(tt, "on_tpu", lambda: True)
     tt.assert_close([2.0, 0.0], [2.0 * (1 + 1e-9), 5e-8], tier="standard")
     entry = _last_entry(log)
-    assert entry["atol"] == 1e-7
+    assert entry["atol"] == 2e-7
     assert entry["max_rel"] == pytest.approx(1e-9, rel=1e-3)
     assert entry["max_abs"] == pytest.approx(5e-8)
 
