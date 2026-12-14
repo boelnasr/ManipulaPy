@@ -280,7 +280,8 @@ def _tpu_pinv(a: Any, rtol: float) -> Any:
 # Doublings of the series in _tpu_pinv_parts_jvp: they sum its first 2**32
 # terms, which leaves a relative error of q**(2**33) for a ratio q of the
 # largest dropped to the smallest kept singular value, below rounding for
-# q < 1 - 5e-9.
+# q < 1 - 5e-9. Closer to 1 the sum falls short of the coupling (it holds
+# 1 - q**(2**33) of it); _tpu_pinv_parts_jvp says why that is accepted.
 _TPU_PINV_SERIES_DOUBLINGS = 32
 
 
@@ -321,10 +322,16 @@ def _tpu_pinv_parts_jvp(primals: Any, tangents: Any) -> Any:
     ``(A_k^T A_k) Z - Z (A_d A_d^T) = Pi_V (da^T + P da A_d^T)(I - Pi_U)``
     and ``W = W Pi_U`` solves
     ``W (A_k A_k^T) - (A_d^T A_d) W = (I - Pi_V)(da^T + A_d^T da P) Pi_U``.
-    The cutoff separates the kept and dropped spectra, so
+    The cutoff orders the kept and dropped spectra, so
     ``Z = sum_p G^(p+1) R N^p`` converges, with ``G = P P^T``,
     ``N = A_d A_d^T`` and ``R`` the right-hand side, and likewise ``W``. It
-    reduces to Golub-Pereyra when every dropped value is 0. ``dA_d`` follows:
+    reduces to Golub-Pereyra when every dropped value is 0. The summed terms
+    reach working precision only while the ratio q of the largest dropped to
+    the smallest kept value is below 1 - 5e-9 (``_TPU_PINV_SERIES_DOUBLINGS``);
+    closer to the cutoff the coupling comes out too small. That is accepted:
+    there the derivative grows like ``1 / (s_k**2 - s_d**2)`` (about 1e23 at a
+    1e-10 relative gap) and is of no more use than at the cutoff itself.
+    ``dA_d`` follows:
     ``(I - Pi_U) da (I - Pi_V) - A_k Z A_d - A_d W A_k``.
 
     Every term is a product of ``P``, ``A_d`` and ``A``, and the tangent

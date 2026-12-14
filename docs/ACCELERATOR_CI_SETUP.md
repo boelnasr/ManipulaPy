@@ -80,10 +80,14 @@ python -c "import torch; print(torch.cuda.is_available())"
 python -c "from numba import cuda; print(cuda.is_available())"
 ```
 
-Requirements: NVIDIA driver supporting CUDA 12.x, visible `/dev/nvidia*`,
-compute capability ≥ 6.0, Python 3.12 available, and roughly 20 GB free disk —
-the three jobs install `.[dev,cuda]`, `.[dev,pytorch]` and `.[dev,jax-cuda]`
-into separate environments.
+Requirements: NVIDIA driver 580 or newer, visible `/dev/nvidia*`, compute
+capability ≥ 7.5 (Turing or newer), Python 3.12 available, and roughly 20 GB
+free disk — the three jobs install `.[dev,cuda]`, `.[dev,pytorch]` and
+`.[dev,jax-cuda]` into separate environments. Both floors come from the
+`torch-cuda` lock, which installs PyTorch built for CUDA 13.2: it runs on
+drivers ≥ 580 (CUDA 13 minor-version compatibility) and not on Maxwell, Pascal
+or Volta GPUs, which CUDA 13's libraries dropped. The `jax-cuda` wheels are
+CUDA 12.9.
 
 PyTorch and JAX ship their own CUDA runtime in their wheels; for them the
 driver is what matters. **CuPy does not.** `cupy-cuda12x` loads NVRTC
