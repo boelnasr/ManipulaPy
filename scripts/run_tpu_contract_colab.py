@@ -448,6 +448,9 @@ def _probe(clone: Path, env: dict[str, str]) -> list[str]:
             else:
                 lines = out.strip().splitlines()
                 result = lines[-1] if lines else f"FAIL rc={rc}"
+                # An ok line counts only from a child that then exited 0.
+                if rc != 0 and result.split()[:1] == ["ok"]:
+                    result = f"FAIL rc={rc} after: {result}"
         print(f"{case:26s} {result}", flush=True)
         if case.startswith("JaxBackend.") and result.split()[:1] != ["ok"]:
             failed.append(case)

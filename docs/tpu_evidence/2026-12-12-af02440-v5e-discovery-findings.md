@@ -5,12 +5,12 @@ Result: `RESULT: FAIL (contract, callsites, gradients)`. Each suite ran to compl
 
 ## Suites
 
-| Suite | Collected | Passed | Failed | Crashed |
+| Suite | Selected | Passed | Failed | Crashed |
 |---|---|---|---|---|
 | contract | 23 | 21 | 2 | 0 |
 | freeze | 11 | 11 | 0 | 0 |
 | callsites | 64 | 58 | 6 | 0 |
-| gradients (`-k jax -m "not cross_framework"`) | 119 | 110 | 9 | 0 |
+| gradients (`-k jax -m "not cross_framework"`) | 119 (of 261; 142 deselected) | 110 | 9 | 0 |
 
 ## Op probe (one process per case)
 

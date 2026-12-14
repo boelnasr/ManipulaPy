@@ -17,6 +17,7 @@ from ManipulaPy.backend import get_backend, use_backend
 from ManipulaPy.dynamics import ManipulatorDynamics
 
 from tests._tpu_tolerance import assert_close, log_tier, on_tpu
+from tests._tpu_tolerance import on_tpu as _real_tpu
 
 
 def _to_host(value):
@@ -1002,6 +1003,12 @@ def test_matrix_log6_round_trip_is_exact_at_small_angles(backend_name, theta_val
     tier = log_tier(theta_val)
     assert_close(observed, screw * theta_val, tier=tier, rtol=1e-7, atol=1e-12)
     assert_close(via_logm, screw * theta_val, tier=tier, rtol=1e-7, atol=1e-12)
+    # On TPU the near-singular atol (1e-4) exceeds the whole angular block at
+    # these angles, so a zeroed rotation would pass the checks above: check
+    # the angle against theta itself (the v5e error at 5e-7 was 8.5e-22).
+    if theta_val:
+        for out in (observed, via_logm):
+            assert abs(out[2] - theta_val) <= 1e-5 * theta_val
 
 
 def _numpy_log6_vec(theta):
@@ -1812,6 +1819,11 @@ class TestJaxProductionGradientContract:
         jax, jnp = _requires_jax()
         from ManipulaPy.backend import jax_backend
 
+        if not on_tpu and _real_tpu():
+            pytest.skip(
+                "the 1e-300 control flushes to 0 in a real TPU's float32 "
+                "exponent range; patching the TPU check cannot change that"
+            )
         monkeypatch.setattr(jax_backend, "_on_tpu", lambda: on_tpu)
         with use_backend("jax"):
 
@@ -1821,9 +1833,11 @@ class TestJaxProductionGradientContract:
             run = jax.jit(angle) if jitted else angle
             theta = float(run(jnp.eye(3, dtype=jnp.float64)))
 
-        assert_close(
-            theta, math.sqrt(floor) / 2, tier=log_tier(0.0), rtol=1e-12, atol=0.0
-        )
+        # A direct relative check: log_tier(0.0)'s TPU atol (1e-4) would let
+        # 0 pass for either floor (the v5e error for 1e-35 was 3e-8 relative).
+        expected = math.sqrt(floor) / 2
+        assert theta > 0.0
+        assert abs(theta - expected) <= 1e-6 * expected
 
     @pytest.mark.parametrize("axis", TestProductionGradientContract._PI_AXES)
     def test_tpu_route_log_gradients_at_exactly_pi_match_the_cpu_route(

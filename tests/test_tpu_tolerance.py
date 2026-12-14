@@ -129,6 +129,22 @@ def test_assert_close_logs_max_rel_only_above_the_applied_atol(tmp_path, monkeyp
     assert entry["max_abs"] == pytest.approx(1e-9, rel=1e-3)  # over all elements
 
 
+@pytest.mark.parametrize("special", [np.inf, -np.inf, np.nan])
+def test_assert_close_measures_matching_nonfinite_entries_as_exact(
+    tmp_path, monkeypatch, special
+):
+    # The assertion passes equal infs (and NaN pairs, as assert_allclose's
+    # equal_nan does); inf - inf must not make the logged maxima NaN, which
+    # summarize_tolerances would then carry as the tier's maximum.
+    log = tmp_path / "tol.jsonl"
+    monkeypatch.setenv("MANIPULAPY_TOLERANCE_LOG", str(log))
+    tt.assert_close([special, 1.0 + 2e-9], [special, 1.0], tier="standard", rtol=1e-8)
+    entry = _last_entry(log)
+    assert entry["passed"] is True
+    assert entry["max_abs"] == pytest.approx(2e-9, rel=1e-3)
+    assert entry["max_rel"] == pytest.approx(2e-9, rel=1e-3)
+
+
 @pytest.mark.parametrize(
     ("actual", "desired"),
     [([0.0, 2.0], [1e-8, 2.0]), ([1e-9, 0.0], [0.0, 5e-9])],

@@ -101,15 +101,22 @@ def _measure(
             dtype = np.result_type(actual, desired, np.float64)
         actual = actual.astype(dtype)
         desired = desired.astype(dtype)
-        diff = np.abs(actual - desired)
-        desired = np.broadcast_to(desired, diff.shape)
-        above_atol = np.abs(desired) > atol
-        max_abs = float(np.max(diff)) if diff.size else 0.0
-        max_rel = (
-            float(np.max(diff[above_atol] / np.abs(desired[above_atol])))
-            if np.any(above_atol)
-            else 0.0
-        )
+        with np.errstate(invalid="ignore", divide="ignore"):
+            diff = np.abs(actual - desired)
+            if dtype is not object:
+                # Equal infs, and the NaN pairs assert_allclose counts as
+                # equal, pass the assertion: measure them as 0, not as the
+                # NaN that inf - inf gives.
+                matched = (actual == desired) | (np.isnan(actual) & np.isnan(desired))
+                diff = np.where(matched, 0.0, diff)
+            desired = np.broadcast_to(desired, diff.shape)
+            above_atol = np.abs(desired) > atol
+            max_abs = float(np.max(diff)) if diff.size else 0.0
+            max_rel = (
+                float(np.max(diff[above_atol] / np.abs(desired[above_atol])))
+                if np.any(above_atol)
+                else 0.0
+            )
     except (TypeError, ValueError):
         return None, None
     return max_abs, max_rel

@@ -239,7 +239,7 @@ def test_probe_returns_the_backend_cases_that_did_not_pass(
 ):
     # A JaxBackend case runs a production op, so it gates the result; a raw
     # JAX case only records what XLA:TPU supports.
-    outcomes = ("ok", "fail", "error", "crash", "hang")
+    outcomes = ("ok", "fail", "error", "ok-exit-1", "crash", "hang")
     kinds = ("JaxBackend.op", "float32 op")
     real_timeout = driver.PROBE_TIMEOUT_S
     monkeypatch.setattr(
@@ -250,6 +250,8 @@ def test_probe_returns_the_backend_cases_that_did_not_pass(
         "if outcome == 'crash':\n    os.abort()\n"
         "if outcome == 'hang':\n    time.sleep(30)\n"
         "if outcome == 'error':\n    sys.exit('ModuleNotFoundError: ManipulaPy')\n"
+        "if outcome == 'ok-exit-1':\n"
+        "    print('ok rel_err=1.00e-08', flush=True)\n    sys.exit(1)\n"
         "print('ok rel_err=1.00e-08' if outcome == 'ok' else 'FAIL RuntimeError: x')\n",
     )
 
@@ -277,6 +279,7 @@ def test_probe_returns_the_backend_cases_that_did_not_pass(
         assert results[f"{kind} ok"] == "ok rel_err=1.00e-08"
         assert results[f"{kind} fail"] == "FAIL RuntimeError: x"
         assert results[f"{kind} error"] == "ModuleNotFoundError: ManipulaPy"
+        assert results[f"{kind} ok-exit-1"] == "FAIL rc=1 after: ok rel_err=1.00e-08"
         assert results[f"{kind} crash"] == "CRASH signal 6"
         assert results[f"{kind} hang"] == "TIMEOUT after 3s"
 
