@@ -58,7 +58,9 @@ jobs:
     steps:
       - name: Checkout the tested commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        # The first fetch on this runner took 26 s; a later one stalled past
+        # 2 minutes on the home network, so allow a slow link.
+        timeout-minutes: 10
         with:
           # colab run uploads the driver from this checkout, so it is the copy
           # at the tested commit.
@@ -66,11 +68,15 @@ jobs:
           persist-credentials: false
 
       - name: Check the colab CLI
-        timeout-minutes: 1
+        timeout-minutes: 3
         run: |
           set -euo pipefail
           command -v colab
           colab version
+          # Compute-unit balance and rate of the runner's account, so a TPU
+          # allocation that times out can be told apart from an account with
+          # no TPU entitlement. Allocates no VM.
+          colab --auth adc usage
 
       - name: Run the TPU contract on a Colab TPU v5e
         timeout-minutes: 50
