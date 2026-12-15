@@ -82,6 +82,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to `ManipulatorController` must return a 6-row `[ω; v]` space Jacobian, as
   `ManipulatorDynamics.jacobian` does, and `manipulability_ellipsoid` now also
   calls the manipulator's `forward_kinematics`.
+- **`OptimizedTrajectoryPlanning` uses an explicit `cuda_threshold` exactly
+  (#117).** On a GPU the planner raised any value to
+  `SM count × 1000 / joints` (500 below `target_speedup=40`), and
+  `get_performance_stats()` re-tuned it into 50–5000 as a side effect. So
+  `cuda_threshold=0` did not send small problems to the GPU, including in the
+  planner's own benchmarks. `cuda_threshold` now defaults to `None`, which
+  keeps that adaptive behaviour: 10, raised from the SM count, and re-tuned by
+  `get_performance_stats()`. An integer is used as given and never re-tuned.
+  **Behaviour change** on GPU hosts only: code that passes `cuda_threshold`
+  now gets exactly that threshold. That includes planners from
+  `create_optimized_planner`, which passes its own SM-based threshold:
+  `get_performance_stats()` no longer re-tunes it. Without a GPU nothing
+  changes.
 ### Security
 - **URDF and xacro XML is parsed through `defusedxml`, and subprocess calls
   are hardened.** **Behaviour change:** XML that declares entities is refused

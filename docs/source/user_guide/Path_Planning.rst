@@ -95,7 +95,7 @@ Basic Setup with Optimizations
        joint_limits=joint_limits,
        torque_limits=torque_limits,
        use_cuda=None,            # Auto-detect (None/True/False)
-       cuda_threshold=100,       # Floor for N*joints; on a GPU raised to an SM-based minimum
+       cuda_threshold=100,       # GPU from N*joints >= 100; omit for the adaptive default
        memory_pool_size_mb=256,  # GPU memory pool size
        enable_profiling=False    # Disable profiling for production
    )
@@ -1090,7 +1090,10 @@ Advanced Optimization Techniques
 Adaptive Performance Tuning
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The planner automatically adapts its execution strategy based on performance history:
+The planner adapts its execution strategy based on performance history when
+``cuda_threshold`` is left at its default (``None``): ``get_performance_stats()``
+re-tunes the threshold from the measured CPU and GPU times. An explicit
+``cuda_threshold``, such as the ``100`` above, is used exactly and never re-tuned:
 
 .. code-block:: python
 
@@ -1689,7 +1692,7 @@ Real-world configuration examples for different use cases:
        print("1. HIGH-THROUGHPUT BATCH PROCESSING:")
        batch_config = {
            'use_cuda': True,              # Force GPU usage
-           'cuda_threshold': 50,          # Floor only: on a GPU the SM-based minimum still applies
+           'cuda_threshold': 50,          # GPU from N*joints >= 50, used exactly
            'memory_pool_size_mb': 2048,   # Large memory pool for batch ops
            'enable_profiling': True       # Monitor performance
        }
@@ -1862,7 +1865,7 @@ The optimized `TrajectoryPlanning` class provides significant performance improv
 
 **Configuration Guidelines:**
 
-- **High-throughput**: `use_cuda=True`, large `memory_pool_size_mb` (`cuda_threshold` is only a floor: on a GPU the planner uses `max(cuda_threshold, SM count * 500 or 1000 / joints)`, so a small value does not force the GPU path)
+- **High-throughput**: `use_cuda=True`, large `memory_pool_size_mb`; `cuda_threshold=0` sends every problem to the GPU (an explicit `cuda_threshold` is used exactly, while the default `None` adapts it to the GPU)
 
 - **Real-time**: moderate memory pool; raise `cuda_threshold` (for example 200) to keep small problems on the CPU
 

@@ -216,7 +216,7 @@ Usage Examples
        processor.dynamics,
        joint_limits=[(-np.pi, np.pi)] * 6,
        use_cuda=None,  # Auto-detect
-       cuda_threshold=100,  # GPU only from N * joints >= 100 (a floor; default: 10)
+       cuda_threshold=100,  # GPU from N * joints >= 100 (default None: adaptive)
        memory_pool_size_mb=256,  # 256MB GPU memory pool
        enable_profiling=True
    )
@@ -381,7 +381,8 @@ Usage Examples
 
 **Adaptive Threshold Tuning**::
 
-   # The planner automatically adapts thresholds based on performance
+   # Only the default cuda_threshold=None adapts: get_performance_stats()
+   # re-tunes it from the measured CPU and GPU times. An explicit value stays.
    initial_threshold = planner.cpu_threshold
    
    # Run several operations
@@ -393,6 +394,7 @@ Usage Examples
            N=800,  # Around threshold
            method=3
        )
+       planner.get_performance_stats()
    
    # Check if threshold adapted
    final_threshold = planner.cpu_threshold
@@ -451,8 +453,9 @@ Performance Characteristics
 
   - **At or above it**: GPU, if CUDA is available and the CuPy backend is active
 
-  - ``cpu_threshold`` starts at ``cuda_threshold`` (default 10), is raised on
-    GPUs with many multiprocessors, and is adapted at run time within 50-5000
+  - An explicit ``cuda_threshold`` is used as ``cpu_threshold`` exactly. With the
+    default ``cuda_threshold=None`` it starts at 10, is raised on GPUs with many
+    multiprocessors, and ``get_performance_stats()`` re-tunes it within 50-5000
 
 **Memory Usage:**
 

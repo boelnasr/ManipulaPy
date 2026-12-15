@@ -130,7 +130,7 @@ class OptimizedTrajectoryPlanning(
         torque_limits=None,
         *,  # ――― everything after * is keyword-only ―――
         use_cuda: Optional[bool] = None,
-        cuda_threshold: int = 10,
+        cuda_threshold: Optional[int] = None,
         memory_pool_size_mb: Optional[int] = None,
         enable_profiling: bool = False,
         auto_optimize: bool = True,
@@ -153,8 +153,11 @@ class OptimizedTrajectoryPlanning(
             • True  → force GPU (raise if CUDA absent)
             • False → force CPU
 
-        cuda_threshold     : int
+        cuda_threshold     : None | int
             Min. (N × joints) before we bother launching the GPU.
+            • None → adaptive (default): 10, raised from the GPU's SM count,
+            and re-tuned by ``get_performance_stats()``
+            • int  → used exactly as given; 0 sends every problem to the GPU
 
         memory_pool_size_mb: int | None
             If set, resize the global CUDA memory pool (in MB).
@@ -258,16 +261,20 @@ class OptimizedTrajectoryPlanning(
             _runtime.get_gpu_properties() if self.cuda_available else None
         )
 
-        # Adaptive threshold based on target speedup
-        if self.cuda_available and self.gpu_properties:
+        # Only the default threshold adapts to the GPU; an explicit value is
+        # the caller's routing decision and is used as given.
+        self._adaptive_threshold = cuda_threshold is None
+        if not self._adaptive_threshold:
+            self.cpu_threshold = cuda_threshold
+        elif self.cuda_available and self.gpu_properties:
             sm_count = self.gpu_properties["multiprocessor_count"]
             # Calculate threshold for target speedup
             min_elements_per_sm = 1000 if target_speedup >= 40 else 500
             self.cpu_threshold = max(
-                cuda_threshold, int(sm_count * min_elements_per_sm / len(joint_limits))
+                10, int(sm_count * min_elements_per_sm / len(joint_limits))
             )
         else:
-            self.cpu_threshold = cuda_threshold
+            self.cpu_threshold = 10
 
         # optionally resize a global memory-pool
         if memory_pool_size_mb is not None and self.cuda_available:
@@ -474,8 +481,13 @@ class OptimizedTrajectoryPlanning(
         if self.cuda_available:
             stats["memory_pool_stats"] = _runtime.get_memory_pool_stats()
 
-        # Simple EWMA auto-tune for adaptive threshold
-        if stats["avg_gpu_time"] > 0 and stats["avg_cpu_time"] > 0:
+        # Simple EWMA auto-tune, for the default (adaptive) threshold only.
+        # Bare instances built without __init__ keep the historical tuning.
+        if (
+            getattr(self, "_adaptive_threshold", True)
+            and stats["avg_gpu_time"] > 0
+            and stats["avg_cpu_time"] > 0
+        ):
             efficiency_ratio = stats["avg_cpu_time"] / stats["avg_gpu_time"]
             self.cpu_threshold = int(
                 0.9 * self.cpu_threshold + 0.1 * efficiency_ratio * self.cpu_threshold

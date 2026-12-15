@@ -2804,10 +2804,6 @@ def test_gpu_capable_backend_dispatches_joint_trajectory_to_kernel(monkeypatch):
     monkeypatch.setattr(
         traj_impl._runtime, "_cuda_routing_enabled", lambda _cuda_available: True
     )
-    # With a real GPU the planner raises cpu_threshold to SM count x 1000 /
-    # joints, far above this 8 x 2 problem; pin the CPU-host properties so
-    # cuda_threshold=0 holds and the test checks routing, not the threshold.
-    monkeypatch.setattr(traj_impl._runtime, "get_gpu_properties", lambda: None)
     monkeypatch.setattr(be, "_active", _GpuCapableBackend())
 
     launched = []
@@ -2835,6 +2831,74 @@ def test_gpu_capable_backend_dispatches_joint_trajectory_to_kernel(monkeypatch):
     planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 8, 5)
 
     assert launched == [8]
+
+
+_STUB_GPU = {"multiprocessor_count": 70, "max_threads_per_block": 1024}
+
+
+def _planner_on_stub_gpu(monkeypatch, **kwargs):
+    """Build a 6-joint planner that sees a usable 70-SM GPU."""
+    monkeypatch.setattr(
+        traj_impl._runtime, "_cuda_routing_enabled", lambda _cuda_available: True
+    )
+    monkeypatch.setattr(
+        traj_impl._runtime, "get_gpu_properties", lambda: dict(_STUB_GPU)
+    )
+    return OptimizedTrajectoryPlanning(
+        None,
+        "nonexistent.urdf",
+        None,
+        [(-5.0, 5.0)] * 6,
+        auto_optimize=False,
+        **kwargs,
+    )
+
+
+def _record_cpu_and_gpu_timings(planner):
+    """Give the stats getter one 10x-faster GPU call to tune from."""
+    planner.performance_stats.update(
+        gpu_calls=1, cpu_calls=1, total_gpu_time=0.1, total_cpu_time=1.0
+    )
+
+
+def test_explicit_cuda_threshold_is_used_exactly_on_a_gpu(monkeypatch):
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=0)
+
+    assert planner.cpu_threshold == 0
+    assert planner._should_use_gpu(1, 6)
+
+
+def test_default_cuda_threshold_is_raised_from_the_sm_count(monkeypatch):
+    planner = _planner_on_stub_gpu(monkeypatch)
+
+    assert planner.cpu_threshold == int(70 * 1000 / 6)
+
+
+def test_default_cuda_threshold_without_a_gpu_is_ten():
+    planner = OptimizedTrajectoryPlanning(
+        None, "nonexistent.urdf", None, [(-5.0, 5.0)] * 6, auto_optimize=False
+    )
+
+    assert planner.cpu_threshold == 10
+
+
+def test_performance_stats_keep_an_explicit_cuda_threshold(monkeypatch):
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=0)
+    _record_cpu_and_gpu_timings(planner)
+
+    planner.get_performance_stats()
+
+    assert planner.cpu_threshold == 0
+
+
+def test_performance_stats_retune_the_default_threshold(monkeypatch):
+    planner = _planner_on_stub_gpu(monkeypatch)
+    _record_cpu_and_gpu_timings(planner)
+
+    planner.get_performance_stats()
+
+    # EWMA 0.9 t + 0.1 * 10 * t, then clamped to [50, 5000].
+    assert planner.cpu_threshold == 5000
 
 
 def test_numpy_backend_never_launches_joint_trajectory_kernel(monkeypatch):
