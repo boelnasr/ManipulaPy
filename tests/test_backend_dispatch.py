@@ -4183,3 +4183,229 @@ class TestBrokenOptionalBackendImport:
         assert "not installed" not in message.lower(), message
         # Must give the user somewhere to go.
         assert "numpy" in message.lower(), message
+
+
+# ---------------------------------------------------------------------------
+# Planner CPU paths under the CuPy backend
+# ---------------------------------------------------------------------------
+
+# Selects the CPU path (work below the threshold) or the GPU path (threshold 0).
+_CPU_PATH_THRESHOLD = 10**12
+_GPU_PATH_THRESHOLD = 0
+
+
+def _native_cupy():
+    """Return the CuPy module when a real device is usable, else skip."""
+    if importlib.util.find_spec("cupy") is None:
+        pytest.skip("CuPy is not installed")
+    import cupy as cp
+
+    if not isinstance(getattr(cp, "ndarray", None), type):
+        pytest.skip("CuPy test double does not provide native array types")
+    try:
+        cp.asarray([0.0])
+    except Exception as exc:  # pragma: no cover - device/runtime dependent
+        pytest.skip(f"CuPy runtime is unavailable: {exc}")
+    return cp
+
+
+def _cupy_host_path_planner(cuda_threshold):
+    return OptimizedTrajectoryPlanning(
+        None,
+        "nonexistent.urdf",
+        _planar_2r_dynamics(),
+        [(-5.0, 5.0), (-5.0, 5.0)],
+        cuda_threshold=cuda_threshold,
+        auto_optimize=False,
+    )
+
+
+def _cupy_host_path_calls(planner, n=12):
+    """Every public planner method with fixed deterministic inputs."""
+    theta = np.linspace(0.0, 1.0, n * 2).reshape(n, 2)
+    dtheta = theta * 0.5
+    ddtheta = theta * 0.1
+    xstart = np.eye(4)
+    xend = np.eye(4)
+    xend[:3, :3] = [[0.8, -0.6, 0.0], [0.6, 0.8, 0.0], [0.0, 0.0, 1.0]]
+    xend[:3, 3] = [0.3, 0.2, 0.1]
+    batch_start = np.zeros((3, 2))
+    batch_end = np.full((3, 2), 0.5)
+    return {
+        "joint_trajectory": lambda: planner.joint_trajectory(
+            [0.0, 0.0], [1.0, -0.5], 1.0, n, 5
+        ),
+        "batch_joint_trajectory": lambda: planner.batch_joint_trajectory(
+            batch_start, batch_end, 1.0, n, 5
+        ),
+        "cartesian_trajectory": lambda: planner.cartesian_trajectory(
+            xstart, xend, 1.0, n, 5
+        ),
+        "inverse_dynamics_trajectory": lambda: planner.inverse_dynamics_trajectory(
+            theta, dtheta, ddtheta
+        ),
+        "forward_dynamics_trajectory": lambda: planner.forward_dynamics_trajectory(
+            np.zeros(2),
+            np.zeros(2),
+            np.full((n, 2), 0.1),
+            np.array([0.0, 0.0, -9.81]),
+            np.zeros((n, 6)),
+            0.01,
+            1,
+        ),
+    }
+
+
+def _flatten_arrays(result):
+    if isinstance(result, dict):
+        return dict(result)
+    return {"result": result}
+
+
+@pytest.mark.parametrize(
+    "path,threshold", [("cpu", _CPU_PATH_THRESHOLD), ("gpu", _GPU_PATH_THRESHOLD)]
+)
+@pytest.mark.parametrize(
+    "method",
+    [
+        "joint_trajectory",
+        "batch_joint_trajectory",
+        "cartesian_trajectory",
+        "inverse_dynamics_trajectory",
+        "forward_dynamics_trajectory",
+    ],
+)
+def test_cupy_backend_planner_return_types_are_pinned(method, path, threshold):
+    """Under CuPy every public planner method returns float32 CuPy arrays.
+
+    This is the return contract 1.5.0 shipped; moving the CPU-side math to
+    NumPy must not change it, on either the CPU or the GPU path. CPU-path
+    values must equal the NumPy backend's, which the same code now produces.
+    """
+    cp = _native_cupy()
+    expected = _flatten_arrays(
+        _cupy_host_path_calls(_cupy_host_path_planner(_CPU_PATH_THRESHOLD))[method]()
+    )
+    with be.use_backend("cupy"):
+        actual = _flatten_arrays(
+            _cupy_host_path_calls(_cupy_host_path_planner(threshold))[method]()
+        )
+
+    assert actual.keys() == expected.keys()
+    for key, value in actual.items():
+        assert isinstance(value, cp.ndarray), f"{method}[{key}] is {type(value)!r}"
+        assert value.dtype == np.float32
+        assert value.shape == expected[key].shape
+        # CPU path: identical NumPy arithmetic. GPU path: float32 kernels.
+        tolerance = 1e-12 if path == "cpu" else 1e-4
+        np.testing.assert_allclose(
+            cp.asnumpy(value), expected[key], rtol=0.0, atol=tolerance
+        )
+
+
+def test_cupy_backend_planner_cpu_paths_compute_on_numpy(monkeypatch):
+    """The CPU-side planner math runs on NumPy even while CuPy is active.
+
+    Each spy records the backend that is live inside the call and the array
+    types it receives; a CuPy backend there means one GPU launch per small op.
+    """
+    cp = _native_cupy()
+    seen = []
+
+    def _record(label, args):
+        arrays = [a for a in args if isinstance(a, (np.ndarray, cp.ndarray))]
+        seen.append(
+            (
+                label,
+                type(be.get_backend()).__name__,
+                [type(a).__module__.split(".")[0] for a in arrays],
+            )
+        )
+
+    def _spy(owner, name, label):
+        original = getattr(owner, name)
+
+        def spy(*args, **kwargs):
+            _record(label, args)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, spy)
+
+    planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+    runtime = traj_impl._runtime
+    _spy(runtime, "_traj_cpu_njit", "joint kernel")
+    _spy(runtime, "MatrixLog3", "rotation log")
+    _spy(runtime, "MatrixExp3", "rotation exp")
+    _spy(planner.dynamics, "inverse_dynamics", "inverse dynamics")
+    _spy(planner.dynamics, "forward_dynamics", "forward dynamics")
+
+    with be.use_backend("cupy"):
+        for call in _cupy_host_path_calls(planner).values():
+            call()
+        assert type(be.get_backend()).__name__ == "CupyBackend"
+
+    labels = {label for label, _, _ in seen}
+    assert labels == {
+        "joint kernel",
+        "rotation log",
+        "rotation exp",
+        "inverse dynamics",
+        "forward dynamics",
+    }
+    for label, backend_name, array_modules in seen:
+        assert backend_name == "NumpyBackend", label
+        assert set(array_modules) == {"numpy"}, label
+
+
+def test_cupy_backend_planner_cpu_paths_restore_backend_on_error(monkeypatch):
+    """A failing CPU path leaves CuPy active, not the NumPy scope it ran in."""
+    _native_cupy()
+    planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(traj_impl._runtime, "_traj_cpu_njit", boom)
+    with be.use_backend("cupy"):
+        with pytest.raises(RuntimeError, match="boom"):
+            planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 4, 5)
+        assert type(be.get_backend()).__name__ == "CupyBackend"
+
+
+def test_cupy_backend_planner_cpu_paths_accept_cupy_inputs():
+    """CuPy-array inputs are moved to host once and results come back as CuPy."""
+    cp = _native_cupy()
+    planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+    theta = np.linspace(0.0, 1.0, 24).reshape(12, 2)
+    expected = planner.inverse_dynamics_trajectory(theta, theta * 0.5, theta * 0.1)
+    with be.use_backend("cupy"):
+        actual = planner.inverse_dynamics_trajectory(
+            cp.asarray(theta), cp.asarray(theta * 0.5), cp.asarray(theta * 0.1)
+        )
+        joint = planner.joint_trajectory(
+            cp.asarray([0.0, 0.0]), cp.asarray([1.0, -0.5]), 1.0, 5, 5
+        )
+    assert isinstance(actual, cp.ndarray)
+    np.testing.assert_allclose(cp.asnumpy(actual), expected, rtol=0.0, atol=1e-12)
+    assert isinstance(joint["positions"], cp.ndarray)
+
+
+def test_cupy_backend_cartesian_trajectory_is_not_launch_bound():
+    """N = 500 Cartesian points must not cost one GPU launch per small op.
+
+    Before the fix this took about 0.3 s per 100 points under CuPy against
+    about 0.01 s on NumPy; the generous bound only catches a regression to
+    per-point CuPy launches, not ordinary timing noise.
+    """
+    import time
+
+    _native_cupy()
+    planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+    xend = np.eye(4)
+    xend[:3, 3] = [0.3, 0.2, 0.1]
+    with be.use_backend("cupy"):
+        planner.cartesian_trajectory(np.eye(4), xend, 1.0, 20, 5)  # warm up
+        start = time.perf_counter()
+        planner.cartesian_trajectory(np.eye(4), xend, 1.0, 500, 5)
+        elapsed = time.perf_counter() - start
+    assert elapsed < 0.5, f"{elapsed:.3f}s for N=500"

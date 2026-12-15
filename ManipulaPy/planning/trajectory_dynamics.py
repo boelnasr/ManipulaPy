@@ -3,6 +3,7 @@
 """Inverse/forward dynamics trajectory mixin - ManipulaPy"""
 
 from . import _kernels as _runtime
+from ._host import on_host
 from ._kernels import Dict, Tuple, np
 
 
@@ -305,6 +306,7 @@ class _DynamicsMixin:
             if "torques_trajectory" in locals():
                 _runtime.return_cuda_array(torques_trajectory)
 
+    @on_host
     def _inverse_dynamics_cpu(
         self,
         thetalist_trajectory,
@@ -577,6 +579,7 @@ class _DynamicsMixin:
             if "d_ddthetamat" in locals():
                 _runtime.return_cuda_array(d_ddthetamat)
 
+    @on_host
     def _forward_dynamics_cpu(
         self, thetalist, dthetalist, taumat, g, Ftipmat, dt, intRes
     ) -> Dict[str, np.ndarray]:

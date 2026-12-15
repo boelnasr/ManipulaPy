@@ -77,6 +77,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `jax.jacfwd` of the mass matrix on a TPU; `partial_derivative` still does.
 
 ### Fixed
+- **The planner's CPU paths no longer run on small CuPy arrays under the CuPy
+  backend.** With `set_backend("cupy")` or `use_backend("cupy")`,
+  `cartesian_trajectory`, `inverse_dynamics_trajectory` and
+  `forward_dynamics_trajectory` (and the joint and batch CPU paths) did their
+  per-point and per-step math as one GPU launch per tiny operation, 30-60x
+  slower than on NumPy. They now compute on NumPy and convert once at the
+  boundary, so the returned arrays are the same CuPy float32 arrays as before.
+  Measured on an RTX 5070 Ti, 2-joint planar arm: `cartesian_trajectory`
+  with N = 2,000 took 7.5 s and now takes 0.17 s (NumPy: 0.17 s), and
+  `_inverse_dynamics_cpu` with N = 200 took 3.3 s and now takes 0.06 s
+  (NumPy: 0.06 s). The backend is switched to NumPy process-wide for the
+  duration of each such call.
 - **`Singularity.condition_number` no longer raises for a Jacobian holding
   `inf` on NumPy 2.5.4+.** From 2.5.4, NumPy's SVD raises for any non-finite
   input; earlier releases returned NaN singular values when the input held

@@ -3,6 +3,7 @@
 """Joint- and Cartesian-space trajectory generation mixin - ManipulaPy"""
 
 from . import _kernels as _runtime
+from ._host import host_compute, on_host
 from ._kernels import (
     Dict,
     Tuple,
@@ -273,6 +274,7 @@ class _GenerationMixin:
             )
             return self._joint_trajectory_cpu(thetastart, thetaend, Tf, N, method)
 
+    @on_host
     def _joint_trajectory_cpu(
         self, thetastart, thetaend, Tf, N, method
     ) -> Dict[str, np.ndarray]:
@@ -428,6 +430,7 @@ class _GenerationMixin:
                 thetastart_batch, thetaend_batch, Tf, N, method
             )
 
+    @on_host
     def _batch_joint_trajectory_cpu(
         self, thetastart_batch, thetaend_batch, Tf, N, method
     ) -> Dict[str, np.ndarray]:
@@ -525,51 +528,51 @@ class _GenerationMixin:
         # Callers may pass backend-native transforms, and TransToRp only
         # slices,
         # so force pstart/pend to host NumPy for the unchanged GPU velocity path
-        # (see _cartesian_trajectory_gpu). This is a no-op for NumPy inputs. The
-        # assembly below runs on the backend copies (``*_b``).
+        # (see _cartesian_trajectory_gpu). This is a no-op for NumPy inputs.
         Rstart, pstart = _runtime.TransToRp(Xstart)
         Rend, pend = _runtime.TransToRp(Xend)
+        Rstart = backend.to_numpy(backend.asarray(Rstart))
+        Rend = backend.to_numpy(backend.asarray(Rend))
         pstart = backend.to_numpy(backend.asarray(pstart))
         pend = backend.to_numpy(backend.asarray(pend))
-        Rstart_b = backend.asarray(Rstart)
-        Rend_b = backend.asarray(Rend)
-        pstart_b = backend.asarray(pstart)
-        pend_b = backend.asarray(pend)
 
         # Compute orientation interpolation on the host (complex matrix ops).
         # The straight-line position at step i is the SE(3) translation column,
         # so it is assembled directly instead of building the full 4x4 pose.
+        # The loop is N small 3x3 operations: under a GPU backend each would be
+        # a device launch, so it runs on NumPy and converts once afterwards.
         orientation_rows = []
         position_rows = []
-        for i in range(N):
-            if method == 3:
-                s = _runtime.CubicTimeScaling(Tf, timegap * i)
-            else:
-                s = _runtime.QuinticTimeScaling(Tf, timegap * i)
+        with host_compute():
+            host = _runtime.get_backend()
+            for i in range(N):
+                if method == 3:
+                    s = _runtime.CubicTimeScaling(Tf, timegap * i)
+                else:
+                    s = _runtime.QuinticTimeScaling(Tf, timegap * i)
 
-            orientation_rows.append(
-                backend.matmul(
-                    Rstart_b,
-                    _runtime.MatrixExp3(
-                        _runtime.MatrixLog3(backend.matmul(Rstart_b.T, Rend_b)) * s
-                    ),
+                orientation_rows.append(
+                    host.matmul(
+                        Rstart,
+                        _runtime.MatrixExp3(
+                            _runtime.MatrixLog3(host.matmul(Rstart.T, Rend)) * s
+                        ),
+                    )
                 )
-            )
-            position_rows.append(s * pend_b + (1 - s) * pstart_b)
+                position_rows.append(s * pend + (1 - s) * pstart)
 
-        if position_rows:
-            orientations = backend.asarray(
-                backend.stack(orientation_rows), dtype=backend.float32
-            )
-            traj_pos = backend.asarray(
-                backend.stack(position_rows), dtype=backend.float32
-            )
-        else:
-            # N <= 0: base built np.zeros((N, 3, 3)) and np.array([]) (shape
-            # (0,)). Route N through the orientation preallocation so N == 0
-            # yields (0, 3, 3) while N < 0 raises ValueError exactly as base did.
-            orientations = backend.zeros((N, 3, 3), dtype=backend.float32)
-            traj_pos = backend.zeros((0,), dtype=backend.float32)
+            if position_rows:
+                orientations = host.asarray(
+                    host.stack(orientation_rows), dtype=host.float32
+                )
+                traj_pos = host.asarray(host.stack(position_rows), dtype=host.float32)
+            else:
+                # N <= 0: base built np.zeros((N, 3, 3)) and np.array([]) (shape
+                # (0,)). Route N through the orientation preallocation so N == 0
+                # yields (0, 3, 3) while N < 0 raises ValueError exactly as base
+                # did.
+                orientations = host.zeros((N, 3, 3), dtype=host.float32)
+                traj_pos = host.zeros((0,), dtype=host.float32)
 
         # Use GPU for position/velocity/acceleration computation if beneficial
         use_gpu = self._should_use_gpu(N, 3)  # 3 coordinates (x,y,z)
@@ -673,6 +676,7 @@ class _GenerationMixin:
             if "traj_pos_dummy" in locals():
                 _runtime.return_cuda_array(traj_pos_dummy)
 
+    @on_host
     def _cartesian_trajectory_cpu(
         self, pstart, pend, Tf, N, method
     ) -> Tuple[np.ndarray, np.ndarray]:
