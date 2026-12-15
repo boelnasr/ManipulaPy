@@ -65,7 +65,8 @@ class _Dynamics:
         return np.ones(len(q)) * 0.2
 
     def jacobian(self, q):
-        return np.eye(3, len(q))
+        # Space Jacobian [omega; v] of a purely translational stand-in.
+        return np.vstack([np.zeros((3, len(q))), np.eye(3, len(q))])
 
     def forward_dynamics(self, q, dq, tau, g, ftip):
         return np.ones(len(q)) * 0.5
@@ -251,7 +252,7 @@ def test_caller_replaced_state_does_not_use_stale_owner_metadata(state_name):
 
 def test_adaptive_normalizes_state_and_every_dynamics_result():
     controller = ManipulatorController(_Dynamics())
-    args = ([0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.1, -0.2], 0.5)
+    args = ([0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.1, -0.2], 0.5)
     controller.adaptive_control(*args)
 
     spy = _LawSpyBackend()
@@ -325,7 +326,7 @@ def test_all_stateless_laws_return_backend_native_results_with_numpy_parity():
     results = [
         controller.pd_control([1, 1], [0, 0], [0, 0], [0, 0], [2, 2], [1, 1]),
         controller.robust_control(
-            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.2, 0.2], [0.5, 0.5]
+            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.2, 0.2], [0.5, 0.5]
         ),
         controller.feedforward_control([0, 0], [0, 0], [0, 0], [0, 0, -9.81], [0] * 6),
         controller.pd_feedforward_control(
@@ -363,7 +364,8 @@ def test_cartesian_control_preserves_jacobian_transpose_and_gain_semantics(kp, k
             return transform
 
         def jacobian(self, q):
-            return np.array([[1, 0], [0, 2], [1, 1]])
+            # [omega; v] with no rotation, so the linear block is used as given.
+            return np.array([[0, 0], [0, 0], [0, 0], [1, 0], [0, 2], [1, 1]])
 
     controller = ManipulatorController(_CartesianDynamics())
     tau = controller.cartesian_space_control([1, 0, 0], [0, 0], [0.2, -0.1], kp, kd)
@@ -487,10 +489,10 @@ def test_remaining_control_laws_have_real_cupy_native_parity_when_available():
     numpy_controller = ManipulatorController(_Dynamics())
     expected = [
         numpy_controller.robust_control(
-            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.2, 0.2], [0.5, 0.5]
+            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.2, 0.2], [0.5, 0.5]
         ),
         numpy_controller.adaptive_control(
-            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.1, -0.2], 0.5
+            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.1, -0.2], 0.5
         ),
         numpy_controller.feedforward_control(
             [0, 0], [0, 0], [0, 0], [0, 0, -9.81], [0] * 6
@@ -516,10 +518,10 @@ def test_remaining_control_laws_have_real_cupy_native_parity_when_available():
     with be.use_backend("cupy"):
         actual = [
             cupy_controller.robust_control(
-                [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.2, 0.2], [0.5, 0.5]
+                [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.2, 0.2], [0.5, 0.5]
             ),
             cupy_controller.adaptive_control(
-                [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.1, -0.2], 0.5
+                [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.1, -0.2], 0.5
             ),
             cupy_controller.feedforward_control(
                 [0, 0], [0, 0], [0, 0], [0, 0, -9.81], [0] * 6

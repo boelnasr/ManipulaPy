@@ -81,7 +81,7 @@ AST_HASHES = {
     "calculate_settling_time": "9c3911311f99842d0fce16306434ecdf7e6337b3974aa932c3616955fc325868",  # noqa: E501
     "calculate_steady_state_error": "aa5f1c304c35f850f2d595eb1ea6eb4d5a143ab6d50a0296ff1e0bbfc7c2e3cf",  # noqa: E501
     "joint_space_control": "17426c4265e1726effa204a5a2e84e0ecebbce60bab4f85cc2bcead6c2ebfb98",  # noqa: E501
-    "cartesian_space_control": "06c7214324b1050267aa48c9b7860e63300f6b7ca9baed66890c2313cc4447b1",  # noqa: E501
+    "cartesian_space_control": "8b3fdd7ec2e637e8810a1968fecd8a621e4c0c005b896a2b07ee75ace7585c7e",  # noqa: E501
     "ziegler_nichols_tuning": "3785f71019a8b233d012b9bc0eef95d8049783ed2d8eb143ddfa14632f29bf46",  # noqa: E501
     "tune_controller": "517a36c4bb55bc37a4ba8cfbe174c7665673797c9483b95d1d9a2bb893f065e3",  # noqa: E501
     "find_ultimate_gain_and_period": "2c23306bb54c7f53bc0b359950bc2fca69e2bbc3b3ecf37bd78cc3b822139720",  # noqa: E501

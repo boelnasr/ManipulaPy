@@ -105,14 +105,23 @@ class Singularity:
         """
         Plot the manipulability ellipsoid for a given set of joint angles.
 
+        The linear ellipsoid uses the Jacobian from joint rates to the velocity
+        of the end-effector point (m/s), the angular one the angular rows of
+        the space Jacobian (rad/s).
+
         Parameters:
             thetalist (numpy.ndarray): Array of joint angles in radians.
             ax (matplotlib.axes._subplots.Axes3DSubplot, optional): Matplotlib 3D axis to plot on. Defaults to None.
         """
         backend = get_backend()
         J = backend.asarray(self.serial_manipulator.jacobian(thetalist, frame="space"))
-        J_v = J[:3, :]  # Linear velocity part of the Jacobian
-        J_w = J[3:, :]  # Angular velocity part of the Jacobian
+        # The space Jacobian is [omega; v], and its v rows move the point at the
+        # space origin; the end effector moves at v + omega x p.
+        position = backend.asarray(
+            self.serial_manipulator.forward_kinematics(thetalist)
+        )[:3, 3]
+        J_w = J[:3, :]
+        J_v = J[3:, :] + backend.cross(J_w.T, position[None, :]).T
 
         # Ellipsoid axis math (SVD + guarded radii) is dispatched through the
         # active backend; converted to host arrays for the matplotlib plotting.

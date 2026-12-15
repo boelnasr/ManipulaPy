@@ -324,7 +324,7 @@ Visualization Methods
    :param matplotlib.axes.Axes3D ax: Optional 3D axis for plotting
    
    Creates two ellipsoids:
-   - **Blue ellipsoid**: Linear velocity capabilities
+   - **Blue ellipsoid**: Linear velocity capabilities of the end-effector point
 
    - **Red ellipsoid**: Angular velocity capabilities
 

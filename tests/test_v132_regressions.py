@@ -587,8 +587,8 @@ class TestControlRegressions(unittest.TestCase):
                 return T
 
             def jacobian(self, current_joint_angles) -> np.ndarray:
-                """Return a fixed translational Jacobian stub."""
-                return np.vstack([np.eye(3), np.zeros((3, 3))])
+                """Return a fixed translational [omega; v] Jacobian stub."""
+                return np.vstack([np.zeros((3, 3)), np.eye(3)])
 
         ctrl = ManipulatorController(Dynamics())
         tau = ctrl.cartesian_space_control(
@@ -1064,6 +1064,10 @@ class TestSingularityRegressions(unittest.TestCase):
                 """Return a singular (all-zero) 6x6 Jacobian stub."""
                 return np.zeros((6, 6))
 
+            def forward_kinematics(self, thetalist) -> np.ndarray:
+                """Return the identity end-effector pose."""
+                return np.eye(4)
+
         class RecordingAxis:
             def __init__(self) -> None:
                 """Initialize the axis stub with an empty surfaces list."""
@@ -1093,6 +1097,10 @@ class TestSingularityRegressions(unittest.TestCase):
             def jacobian(self, thetalist, frame="space") -> np.ndarray:
                 """Return an underactuated (6x1) Jacobian stub."""
                 return np.array([[1.0], [0.0], [0.0], [0.0], [1.0], [0.0]])
+
+            def forward_kinematics(self, thetalist) -> np.ndarray:
+                """Return the identity end-effector pose."""
+                return np.eye(4)
 
         class RecordingAxis:
             def __init__(self) -> None:

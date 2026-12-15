@@ -256,6 +256,10 @@ class _ComputedTorqueConcern:
         """
         Cartesian Space Control.
 
+        Computes ``tau = J_v^T (Kp e - Kd J_v qdot)``, where ``e`` is the
+        end-effector position error in the space frame (m) and ``J_v`` maps
+        joint rates to the velocity of the end-effector point (m/s).
+
         Inputs follow the active backend selected by the caller.
 
         Parameters:
@@ -278,10 +282,12 @@ class _ComputedTorqueConcern:
             self.dynamics.forward_kinematics(current_joint_angles)
         )[:3, 3]
         e = desired_position - current_position
-        # Position-only control: use linear (3xN) part of Jacobian
-        J_v = _runtime._as_backend_array(self.dynamics.jacobian(current_joint_angles))[
-            :3, :
-        ]
+        # Position-only control needs the end-effector point's linear Jacobian.
+        # The space Jacobian is [omega; v], and its v rows move the point at the
+        # space origin; the end effector moves at v + omega x p.
+        J = _runtime._as_backend_array(self.dynamics.jacobian(current_joint_angles))
+        backend = _runtime.get_backend()
+        J_v = J[3:, :] + backend.cross(J[:3, :].T, current_position[None, :]).T
         cartesian_velocity = J_v @ current_joint_velocities
         Kp_term = Kp @ e if Kp.ndim == 2 else Kp * e
         Kd_term = Kd @ cartesian_velocity if Kd.ndim == 2 else Kd * cartesian_velocity

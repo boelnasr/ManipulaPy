@@ -70,7 +70,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`pip install -r requirements.txt` now gives a working URDF loader.**
   `requirements.txt` lists `defusedxml`, which the loader imports, and
   `pillow`, the other core dependency it lacked.
-
+- **`ManipulatorController.cartesian_space_control` and
+  `Singularity.manipulability_ellipsoid` use the end-effector linear Jacobian
+  (#116).** Both took rows 0–2 of the space Jacobian as the linear-velocity
+  Jacobian, but ManipulaPy orders it `[ω; v]`: rows 0–2 are the angular
+  velocity, and rows 3–5 the velocity of the point at the space-frame origin.
+  Both now use `J_v = J[3:] - [p]× J[:3]`, the velocity of the end-effector
+  point at position `p`, and the ellipsoid's angular block is `J[:3]`.
+  **Behaviour change:** `cartesian_space_control` returns different torques
+  for every robot, and both ellipsoid plots change. A custom `dynamics` given
+  to `ManipulatorController` must return a 6-row `[ω; v]` space Jacobian, as
+  `ManipulatorDynamics.jacobian` does, and `manipulability_ellipsoid` now also
+  calls the manipulator's `forward_kinematics`.
 ### Security
 - **URDF and xacro XML is parsed through `defusedxml`, and subprocess calls
   are hardened.** **Behaviour change:** XML that declares entities is refused

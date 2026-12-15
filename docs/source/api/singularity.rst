@@ -77,7 +77,9 @@ Ellipsoid Visualization
 
    **Technical Details:**
    
-   - Separates Jacobian into linear (J[:3,:]) and angular (J[3:,:]) components
+   - Splits the space Jacobian ``[ω; v]`` into the angular rows ``J[:3,:]`` and the
+     end-effector linear Jacobian ``J[3:,:] - [p]× J[:3,:]``, where ``p`` is the
+     end-effector position from forward kinematics
    - Computes SVD for each component: U, S, V = svd(J_component)
    - Ellipsoid radii calculated as 1/sqrt(singular_values)
    - Generates sphere points and transforms using U and radii
@@ -127,7 +129,7 @@ All methods rely on the Jacobian matrix computation from the SerialManipulator:
 
 - **Dimensions**: 6×n matrix (6 DOF × n joints)
 
-- **Components**: The source labels rows 0-2 as linear and rows 3-5 as angular; the Jacobian follows the screw-axis ordering [ω; v] (see :doc:`kinematics`), so check this when reading the ellipsoid plots
+- **Components**: Rows 0-2 are the angular velocity and rows 3-5 the linear velocity of the point at the space-frame origin, in the screw-axis ordering [ω; v] (see :doc:`kinematics`). The end effector moves at v + ω × p, so ``manipulability_ellipsoid`` uses ``J[3:,:] - [p]× J[:3,:]`` as its linear block
 
 Singularity Threshold
 -----------------------

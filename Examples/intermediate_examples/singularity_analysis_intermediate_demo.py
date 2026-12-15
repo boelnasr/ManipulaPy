@@ -428,9 +428,11 @@ class IntermediateSingularityDemo:
             # Get Jacobian
             J = self.robot.jacobian(config)
             
-            # Split into linear and angular parts
-            J_v = J[:3, :]  # Linear velocity
-            J_w = J[3:, :]  # Angular velocity
+            # The space Jacobian is [omega; v]; its v rows move the point at the
+            # space origin, and the end effector moves at v + omega x p.
+            p = self.robot.forward_kinematics(config)[:3, 3]
+            J_w = J[:3, :]  # Angular velocity
+            J_v = J[3:, :] + np.cross(J_w.T, p).T  # End-effector linear velocity
             
             # Compute manipulability ellipsoids
             ellipsoid_data[name] = {
