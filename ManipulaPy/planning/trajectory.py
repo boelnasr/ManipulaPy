@@ -3,7 +3,7 @@
 """Joint- and Cartesian-space trajectory generation mixin - ManipulaPy"""
 
 from . import _kernels as _runtime
-from ._host import host_compute, on_host
+from ._host import host_compute, host_scope_needed, on_host
 from ._kernels import (
     Dict,
     Tuple,
@@ -528,19 +528,28 @@ class _GenerationMixin:
         # Callers may pass backend-native transforms, and TransToRp only
         # slices,
         # so force pstart/pend to host NumPy for the unchanged GPU velocity path
-        # (see _cartesian_trajectory_gpu). This is a no-op for NumPy inputs.
+        # (see _cartesian_trajectory_gpu). This is a no-op for NumPy inputs. The
+        # assembly below runs on the backend copies (``*_b``), or on NumPy
+        # copies under CuPy (see below).
         Rstart, pstart = _runtime.TransToRp(Xstart)
         Rend, pend = _runtime.TransToRp(Xend)
-        Rstart = backend.to_numpy(backend.asarray(Rstart))
-        Rend = backend.to_numpy(backend.asarray(Rend))
         pstart = backend.to_numpy(backend.asarray(pstart))
         pend = backend.to_numpy(backend.asarray(pend))
+        Rstart_b = backend.asarray(Rstart)
+        Rend_b = backend.asarray(Rend)
+        pstart_b = backend.asarray(pstart)
+        pend_b = backend.asarray(pend)
+        if host_scope_needed(backend):
+            Rstart_b = backend.to_numpy(Rstart_b)
+            Rend_b = backend.to_numpy(Rend_b)
+            pstart_b = pstart
+            pend_b = pend
 
         # Compute orientation interpolation on the host (complex matrix ops).
         # The straight-line position at step i is the SE(3) translation column,
         # so it is assembled directly instead of building the full 4x4 pose.
-        # The loop is N small 3x3 operations: under a GPU backend each would be
-        # a device launch, so it runs on NumPy and converts once afterwards.
+        # The loop is N small 3x3 operations: under CuPy each would be a device
+        # launch, so there it runs on NumPy and converts once afterwards.
         orientation_rows = []
         position_rows = []
         with host_compute():
@@ -553,13 +562,13 @@ class _GenerationMixin:
 
                 orientation_rows.append(
                     host.matmul(
-                        Rstart,
+                        Rstart_b,
                         _runtime.MatrixExp3(
-                            _runtime.MatrixLog3(host.matmul(Rstart.T, Rend)) * s
+                            _runtime.MatrixLog3(host.matmul(Rstart_b.T, Rend_b)) * s
                         ),
                     )
                 )
-                position_rows.append(s * pend + (1 - s) * pstart)
+                position_rows.append(s * pend_b + (1 - s) * pstart_b)
 
             if position_rows:
                 orientations = host.asarray(

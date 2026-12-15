@@ -252,13 +252,18 @@ def use_backend(name: str) -> Iterator[ArrayBackend]:
     The previously active backend is restored on exit, including when the
     body raises.
     """
-    previous = get_backend()
+    # The process-wide selection is what gets restored, never a context-local
+    # override; an explicit use_backend wins inside a local scope.
+    global _active
+    with _LOCK:
+        previous = _active
     set_backend(name)
+    token = _local.set(None)
     try:
         yield get_backend()
     finally:
+        _local.reset(token)
         with _LOCK:
-            global _active
             _active = previous
 
 

@@ -366,3 +366,43 @@ def test_forward_dynamics_cpu_does_not_mask_a_dynamics_bookkeeping_error():
             np.zeros(2), np.zeros(2), np.zeros((3, 2)), np.zeros(3), np.zeros((3, 6)),
             0.1, 1,
         )
+
+
+@requires_torch
+def test_inverse_dynamics_trajectory_cpu_keeps_autograd_under_torch():
+    """The planner's CPU path stays on torch, so gradients flow through it.
+
+    The CuPy-only host scope must not detach (``TorchBackend.to_numpy`` does).
+    """
+    import torch
+
+    planner = OptimizedTrajectoryPlanning(
+        None, "nonexistent.urdf", _dynamics(), _JOINT_LIMITS, use_cuda=False
+    )
+    theta_np = np.array([[0.1, -0.2, 0.3], [0.2, 0.1, -0.1]])
+    zeros_np = np.zeros_like(theta_np)
+
+    with use_backend("torch") as backend:
+        theta = torch.tensor(
+            theta_np, dtype=torch.float64, requires_grad=True, device=backend._device
+        )
+        zeros = torch.zeros_like(theta)
+        torques = planner.inverse_dynamics_trajectory(theta, zeros, zeros)
+        assert torques.requires_grad
+        torques.sum().backward()
+        grad = _to_host(theta.grad)
+
+    def total(values):
+        return float(
+            np.sum(planner.inverse_dynamics_trajectory(values, zeros_np, zeros_np))
+        )
+
+    eps = 1e-3
+    numeric = np.zeros_like(theta_np)
+    for index in np.ndindex(theta_np.shape):
+        plus, minus = theta_np.copy(), theta_np.copy()
+        plus[index] += eps
+        minus[index] -= eps
+        numeric[index] = (total(plus) - total(minus)) / (2 * eps)
+    # float32 torque output limits the finite difference's accuracy.
+    np.testing.assert_allclose(grad, numeric, rtol=1e-2, atol=1e-2)

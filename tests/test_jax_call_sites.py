@@ -48,6 +48,7 @@ from ManipulaPy.kinematics.ik_helpers import (
     workspace_heuristic_guess,
 )
 from ManipulaPy.kinematics.trac_ik import TracIKSolver
+from ManipulaPy.planning.trajectory_planning import OptimizedTrajectoryPlanning
 from ManipulaPy.singularity import Singularity
 from ManipulaPy.utils import MatrixLog3, extract_screw_list, skew_symmetric_to_vector
 from tests._tpu_tolerance import assert_close, cond_tier, on_tpu
@@ -1697,3 +1698,25 @@ def test_tpu_ik_half_turn_branch_survives_trace_noise(monkeypatch):
         theta, np.asarray(theta_np), tier="near_singular", rtol=1e-6, atol=1e-6
     )
     assert abs(np.pi - atan2["arctan2"][0]) < 1e-6
+
+
+@requires_jax
+def test_inverse_dynamics_trajectory_cpu_is_differentiable_under_jax():
+    """``jax.grad`` traces through the planner's CPU path (no host conversion)."""
+    import jax
+    import jax.numpy as jnp
+
+    planner = OptimizedTrajectoryPlanning(
+        None, "nonexistent.urdf", _dynamics(), _JOINT_LIMITS, use_cuda=False
+    )
+    theta_np = np.array([[0.1, -0.2, 0.3], [0.2, 0.1, -0.1]])
+    zeros = jnp.zeros_like(jnp.asarray(theta_np))
+
+    with use_backend("jax"):
+        grad = jax.grad(
+            lambda theta: planner.inverse_dynamics_trajectory(theta, zeros, zeros).sum()
+        )(jnp.asarray(theta_np))
+
+    grad = np.asarray(grad)
+    assert grad.shape == theta_np.shape
+    assert np.all(np.isfinite(grad)) and np.any(grad != 0.0)

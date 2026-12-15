@@ -4504,3 +4504,110 @@ def test_cupy_backend_planner_cpu_path_leaves_robot_objects_untouched(
             if name == "inverse_dynamics":
                 continue
             assert vars(dynamics)[name] is value, name
+
+
+def test_use_backend_nested_in_local_override_restores_the_global_backend(
+    monkeypatch,
+):
+    """use_backend wins inside a local scope and never leaks the override."""
+    probe = NumpyBackend()
+    monkeypatch.setitem(be._REGISTRY, "use-probe", probe)
+    be.set_backend("use-probe")
+
+    with be._local_backend("numpy"):
+        assert be.get_backend() is be.get_registered("numpy")
+        with be.use_backend("use-probe") as inner:
+            assert inner is probe
+            assert be.get_backend() is probe
+        # The local override is back, and the global selection was not changed
+        # to the override's backend by use_backend's exit.
+        assert be.get_backend() is be.get_registered("numpy")
+
+    assert be.get_backend() is probe
+
+
+def _cupy_planner_with_robot_attrs(dynamics):
+    return OptimizedTrajectoryPlanning(
+        None,
+        "nonexistent.urdf",
+        dynamics,
+        [(-5.0, 5.0), (-5.0, 5.0)],
+        cuda_threshold=_CPU_PATH_THRESHOLD,
+        auto_optimize=False,
+    )
+
+
+def test_cupy_backend_planner_cpu_path_leaves_gpu_state_and_robot_alone(monkeypatch):
+    """A CPU-path call keeps the caller's GPU caches and robot arrays intact.
+
+    The planner view that sees the host robot must not run the planner's
+    finalizer (which would clean up memory shared with the caller's planner),
+    and the caller's dynamics must still hold CuPy arrays during the call.
+    """
+    import gc
+
+    cp = _native_cupy()
+    cleanups = []
+    original_cleanup = OptimizedTrajectoryPlanning.cleanup_gpu_memory
+
+    def counting_cleanup(self):
+        cleanups.append(self)
+        return original_cleanup(self)
+
+    monkeypatch.setattr(
+        OptimizedTrajectoryPlanning, "cleanup_gpu_memory", counting_cleanup
+    )
+    with be.use_backend("cupy"):
+        planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+        dynamics = planner.dynamics
+        planner._gpu_arrays["sentinel"] = None
+        planner._kernel_cache["sentinel"] = object()
+        gpu_arrays, kernel_cache = planner._gpu_arrays, planner._kernel_cache
+        during = []
+        original = type(dynamics).inverse_dynamics
+
+        def spy(self, *args, **kwargs):
+            during.append(isinstance(dynamics.S_list, cp.ndarray))
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(type(dynamics), "inverse_dynamics", spy)
+        theta = np.linspace(0.0, 1.0, 24).reshape(12, 2)
+        planner.inverse_dynamics_trajectory(theta, theta, theta)
+        gc.collect()
+
+    assert during and all(during)
+    assert cleanups == []
+    assert planner._gpu_arrays is gpu_arrays and "sentinel" in gpu_arrays
+    assert planner._kernel_cache is kernel_cache and "sentinel" in kernel_cache
+
+
+def test_cupy_backend_planner_cpu_path_converts_cupy_arrays_held_in_lists():
+    """CuPy arrays inside Glist / Mlist_per_link reach the NumPy path as NumPy.
+
+    Left on the device they raised inside the dynamics call, which the
+    per-point handler turned into silent zero torques.
+    """
+    cp = _native_cupy()
+    reference_dynamics = _planar_2r_dynamics()
+    reference = _cupy_planner_with_robot_attrs(
+        reference_dynamics
+    ).inverse_dynamics_trajectory(
+        np.linspace(0.1, 1.0, 24).reshape(12, 2),
+        np.full((12, 2), 0.3),
+        np.full((12, 2), 0.2),
+    )
+    assert np.max(np.abs(reference)) > 1.0
+
+    with be.use_backend("cupy"):
+        dynamics = _planar_2r_dynamics()
+        dynamics.Glist = [cp.asarray(g) for g in dynamics.Glist]
+        dynamics.Mlist_per_link = [cp.asarray(m) for m in dynamics.Mlist_per_link]
+        before = list(dynamics.Glist)
+        actual = _cupy_planner_with_robot_attrs(dynamics).inverse_dynamics_trajectory(
+            np.linspace(0.1, 1.0, 24).reshape(12, 2),
+            np.full((12, 2), 0.3),
+            np.full((12, 2), 0.2),
+        )
+        assert all(a is b for a, b in zip(dynamics.Glist, before))
+
+    np.testing.assert_allclose(cp.asnumpy(actual), reference, rtol=0.0, atol=1e-6)

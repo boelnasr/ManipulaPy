@@ -79,7 +79,7 @@ _BASE_MOVED_METHOD_HASHES = {
     # returned host arrays under a non-default backend. Everything else in this
     # map is still byte-identical to the pre-restructure body.
     "batch_joint_trajectory": "9b4bc5c9d52f2f48b7818832bab4abe9bf0d6226b53ab3967ea1512789930dce",
-    "cartesian_trajectory": "a409f7ffda00086dc399aa773a35e8f050411c7b14287c4b27ab2b1498ba7bfe",
+    "cartesian_trajectory": "7fc7784a62f5822706969668fc2628e09cbf8d4f7194a49723cbeb3c3e95bff3",
     "joint_trajectory": "58b2685013876277df3c73f27a7e8167191e6219e9937c3e7233301c94163681",
     "_forward_dynamics_cpu": "7c46f96d82e099d2502488489e20871a36b4b9adf6bf71ecdcc1e33e1525aea9",
     "_forward_dynamics_gpu": "362b9aee44dd89821e036d8dd6dcbce3529d31fe8240b0af88fb4df7c069cd1e",
