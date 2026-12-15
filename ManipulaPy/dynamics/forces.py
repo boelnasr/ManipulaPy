@@ -40,6 +40,13 @@ class _ForcesConcern:
         """
         backend = _runtime.get_backend()
         n = len(thetalist)
+        if self.Mlist_per_link is not None:
+            # Recursive Newton-Euler with zero acceleration and zero gravity is
+            # exactly this term, without the 2n mass-matrix evaluations of the
+            # finite-difference Christoffel sum below.
+            zero = backend.zeros((n,), dtype=backend.float64)
+            no_gravity = backend.zeros((3,), dtype=backend.float64)
+            return self._rnea(thetalist, dthetalist, zero, no_gravity)
         dtheta = backend.asarray(dthetalist, dtype=backend.float64)
 
         dM = self._mass_matrix_derivatives(thetalist)
@@ -93,44 +100,11 @@ class _ForcesConcern:
             )
             return self._gravity_forces_legacy(thetalist, g)
 
-        # g(θ)_i = Σ_k (J_k^T F_k)_i, where J_k is the body Jacobian of link k's
-        # CoM and F_k = [0; m_k R_k^T (-g)] is the gravity-balancing wrench in
-        # that CoM frame (Modern Robotics §8.3 / base accelerated by -g). The
-        # per-link CoM Jacobian construction matches mass_matrix exactly.
-        J_s = self.jacobian(thetalist, frame="space")  # (6, n)
-
-        grav = backend.zeros((n,), dtype=backend.float64)
-        for k in range(n):
-            T_k_zero = backend.asarray(self.Mlist_per_link[k])
-            T_k = self.forward_kinematics(thetalist[: k + 1], frame="space")
-            T_k_at_zero = self.forward_kinematics(
-                backend.zeros((k + 1,), dtype=backend.float64), frame="space"
-            )
-            T_link_to_com = backend.matmul(backend.inv(T_k_at_zero), T_k_zero)
-            T_k_com = backend.matmul(T_k, T_link_to_com)
-
-            # Columns i > k stay zero: joint i is downstream of link k.
-            J_k_active = backend.matmul(
-                _runtime.ad(backend.inv(T_k_com)), J_s[:, : k + 1]
-            )
-            J_k = backend.concatenate(
-                (
-                    J_k_active,
-                    backend.zeros((6, n - (k + 1)), dtype=J_k_active.dtype),
-                ),
-                axis=1,
-            )
-
-            # Pure force m_k * R_k^T (-g) in the CoM body frame; no moment,
-            # since the force acts through the CoM origin. [moment; force]
-            # ordering pairs with the [omega; v] twist of J_k. The -g sign is
-            # the v1.3.2 gravity correction (base accelerated by -g).
-            m_k = backend.asarray(self.Glist[k])[3, 3]
-            force = m_k * backend.matmul(T_k_com[:3, :3].T, -g)
-            F = backend.concatenate((backend.zeros((3,), dtype=force.dtype), force))
-            grav = grav + backend.matmul(J_k.T, F)
-
-        return grav
+        # Recursive Newton-Euler at rest with the base accelerated by -g
+        # (Modern Robotics §8.3): link k's wrench G_k [0; R_k^T (-g)] is the
+        # CoM force m_k R_k^T (-g) of the former sum Σ_k J_k^T F_k.
+        zero = backend.zeros((n,), dtype=backend.float64)
+        return self._rnea(thetalist, zero, zero, g)
 
     def _gravity_forces_legacy(
         self,

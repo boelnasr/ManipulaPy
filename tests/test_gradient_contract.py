@@ -1312,14 +1312,15 @@ class TestJaxProductionGradientContract:
         assert_close(actual, expected, tier="log_grad", rtol=1e-5, atol=1e-7)
 
     def test_inverse_dynamics_jit_and_jacrev_on_the_tpu_route(self, monkeypatch):
-        """jit and jacrev go through the TPU-only jacfwd of the mass matrix.
+        """jit and jacrev of inverse dynamics are finite and right on the TPU route.
 
-        On TPU ``_mass_matrix_derivatives`` is ``jax.jacfwd`` of the mass
-        matrix, so ``jacrev`` of inverse dynamics is reverse-over-forward. The
-        route is forced here by patching ``_on_tpu``; the spy proves it ran.
-        Inputs and the Jacobian tolerance are the nonzero-velocity test's above;
-        the torques use the core-math parity tolerance, and jit-vs-eager the FK
-        jit test's.
+        Since 1.5.0 inverse dynamics is recursive Newton-Euler, so on TPU it no
+        longer takes ``jax.jacfwd`` of the mass matrix (the TPU branch of
+        ``_mass_matrix_derivatives``, which ``partial_derivative`` still uses);
+        the spy proves no jacfwd ran. The route is forced here by patching
+        ``_on_tpu``. Inputs and the Jacobian tolerance are the nonzero-velocity
+        test's above; the torques use the core-math parity tolerance, and
+        jit-vs-eager the FK jit test's.
         """
         jax, jnp = _requires_jax()
         from ManipulaPy.backend import jax_backend
@@ -1365,7 +1366,7 @@ class TestJaxProductionGradientContract:
                 configuration,
             )
 
-        assert differentiated == [dyn.mass_matrix] * 3
+        assert differentiated == []
         assert np.all(np.isfinite(jacobian))
         assert_close(torques, expected_torques, tier="standard", rtol=1e-8, atol=1e-10)
         assert_close(jacobian, expected_jacobian, tier="log_grad", rtol=1e-5, atol=1e-7)

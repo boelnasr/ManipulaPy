@@ -16,6 +16,7 @@ import ManipulaPy.dynamics.forces as forces
 import ManipulaPy.dynamics.id_fd as id_fd
 import ManipulaPy.dynamics.manipulator_dynamics as implementation
 import ManipulaPy.dynamics.mass_matrix as mass_matrix
+import ManipulaPy.dynamics.rnea as rnea
 from ManipulaPy.kinematics import SerialManipulator
 from tests._class_namespace import class_namespace
 
@@ -38,6 +39,7 @@ _RESTRUCTURING_IMPLEMENTATION_NAMES = frozenset(
         "_ForcesConcern",
         "_InverseForwardDynamicsConcern",
         "_MassMatrixConcern",
+        "_RecursiveNewtonEulerConcern",
     }
 )
 _BASE_CLASS_NAMES = frozenset(
@@ -47,6 +49,8 @@ _BASE_CLASS_NAMES = frozenset(
     inverse_dynamics mass_matrix partial_derivative velocity_quadratic_forces
     """.split()
 )
+# 1.5.0 added the recursive Newton-Euler method to the class.
+_RNEA_CLASS_NAMES = frozenset({"_rnea"})
 _MOVED_METHOD_HASHES = {
     "_concrete_cache_key": "96bd46837d447c74b367698b223917dde1f8edceb9b760ed4b25b8a492388f79",
     "mass_matrix": "a8da8827c2754a286fe44b78ffd0a42a25998551dcfc7043e6cb1db60c2e4b63",
@@ -54,11 +58,14 @@ _MOVED_METHOD_HASHES = {
     # Not the pre-split AST: the TPU-only jax.jacfwd route (finding D3) came later.
     "_mass_matrix_derivatives": "fafd5d8ff249220c7fb8b5a6199980f855a0a5b470b4218f6eabc8a06c1a43ca",
     "partial_derivative": "078f7bd17e4d4e9a083a24dc59c167b4bdd9f868874b14056f141c1bb335b898",
-    "velocity_quadratic_forces": "a5ddf2956722f91a452944b49fb9bc613bc564bf202ce7b4b7ad4aad171ca177",
-    "gravity_forces": "b1ef9b0e1753d49e554ece7bf6a46fc5461eb8ee1ddca5c7860ed5c71080f0fd",
+    # Not the pre-split AST: in 1.5.0 velocity_quadratic_forces, gravity_forces,
+    # inverse_dynamics and forward_dynamics use _rnea when Mlist_per_link is set.
+    "velocity_quadratic_forces": "51b41697e197b52ad1127513dea781e6844395aafdec80302336279f54f509e7",
+    "gravity_forces": "36df88e15282b0b0bc255925029c6895c5edcc3e67af440ef1cfe5acebb58b99",
     "_gravity_forces_legacy": "d2d8c22847c3e979d7031e1572ac2640dd1b50bd5139f8a7bbc0c54d2594762b",
-    "inverse_dynamics": "cbd56645f4f22cd16218899666ef845d623ccbff79adcf961e65b99d68b302fd",
-    "forward_dynamics": "6783a72b2d786f7d48fbac92b259148dde84822608a3b974a5241831f61674ed",
+    "inverse_dynamics": "79e3efe1ab3c1c41c8b574c53601accc3473683a95903de4ebef6f563842ed70",
+    "forward_dynamics": "49a419f0af8a711dd788dec3a1d1e8ddef7961cafdc7e55374cd9f58e2cab63e",
+    "_rnea": "b2c43f92fbd95e35625443dec1990c07b8dfab5fd2bc36b5f7a95a3954b78423",
 }
 _METHOD_OWNERS = {
     "_concrete_cache_key": cache._CacheConcern,
@@ -71,6 +78,7 @@ _METHOD_OWNERS = {
     "_gravity_forces_legacy": forces._ForcesConcern,
     "inverse_dynamics": id_fd._InverseForwardDynamicsConcern,
     "forward_dynamics": id_fd._InverseForwardDynamicsConcern,
+    "_rnea": rnea._RecursiveNewtonEulerConcern,
 }
 
 
@@ -131,7 +139,9 @@ def test_facade_and_class_names_are_frozen():
     assert implementation_names == (
         _BASE_IMPLEMENTATION_NAMES | _RESTRUCTURING_IMPLEMENTATION_NAMES
     )
-    assert class_namespace(implementation.ManipulatorDynamics) == _BASE_CLASS_NAMES
+    assert class_namespace(implementation.ManipulatorDynamics) == (
+        _BASE_CLASS_NAMES | _RNEA_CLASS_NAMES
+    )
 
 
 def test_historical_package_namespace_and_star_import_are_frozen():

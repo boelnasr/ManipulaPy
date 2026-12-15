@@ -38,6 +38,7 @@ from .cache import _CacheConcern
 from .forces import _ForcesConcern
 from .id_fd import _InverseForwardDynamicsConcern
 from .mass_matrix import _MassMatrixConcern
+from .rnea import _RecursiveNewtonEulerConcern
 
 
 class ManipulatorDynamics(SerialManipulator):
@@ -84,3 +85,4 @@ class ManipulatorDynamics(SerialManipulator):
     _gravity_forces_legacy = _ForcesConcern.__dict__["_gravity_forces_legacy"]
     inverse_dynamics = _InverseForwardDynamicsConcern.__dict__["inverse_dynamics"]
     forward_dynamics = _InverseForwardDynamicsConcern.__dict__["forward_dynamics"]
+    _rnea = _RecursiveNewtonEulerConcern.__dict__["_rnea"]

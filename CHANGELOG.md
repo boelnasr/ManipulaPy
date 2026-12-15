@@ -54,6 +54,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change, or an ndarray return replaced by `torch.Tensor`) while ignoring
   NumPy's rendering. numba 0.68 is not yet validated and stays excluded.
   CI's Python 3.12 jobs now test numba 0.67 with NumPy 2.5.5 (#87).
+- **Inverse and forward dynamics, the Coriolis term and gravity use the
+  recursive Newton-Euler algorithm.** `velocity_quadratic_forces`, and
+  through it `inverse_dynamics` and `forward_dynamics`, took the Coriolis
+  term from a central-difference derivative of the mass matrix, 2n
+  mass-matrix evaluations per call, and `gravity_forces` summed a CoM
+  Jacobian per link. All four now make one recursive Newton-Euler pass
+  (Modern Robotics §8.3) on the same model: the link CoM frames
+  `Mlist_per_link`, the inertias `Glist` and the base accelerated by `-g`.
+  `inverse_dynamics` still adds the tip wrench as `J_s^T Ftip`, and
+  `forward_dynamics` still solves with `mass_matrix`. Results agree with 1.4
+  to within 1e-9 of the largest torque (measured 1.5e-10 on the bundled
+  Panda and UR5, the finite difference's own error; gravity to rounding).
+  NumPy `inverse_dynamics` on the 8-joint Panda takes 1.0 ms per call instead
+  of 42 ms, 41× faster (`Benchmark/backend_speed_benchmark.py --backend
+  numpy`). Robots built without `Mlist_per_link` keep the legacy path, its
+  results and its warnings. Otherwise these methods no longer take
+  `jax.jacfwd` of the mass matrix on a TPU; `partial_derivative` still does.
 
 ### Fixed
 - **`Singularity.condition_number` no longer raises for a Jacobian holding

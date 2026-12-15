@@ -38,6 +38,6 @@ from .manipulator_dynamics import ManipulatorDynamics  # noqa: F401
 
 # Importing the facade loads its concern modules and registers them as package
 # attributes. Keep those implementation details out of the historical namespace.
-for _concern_module in ("cache", "forces", "id_fd", "mass_matrix"):
+for _concern_module in ("cache", "forces", "id_fd", "mass_matrix", "rnea"):
     globals().pop(_concern_module, None)
 del _concern_module
