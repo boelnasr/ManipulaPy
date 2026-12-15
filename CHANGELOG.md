@@ -26,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Error grows with the condition number; the near-singular tier is weaker
   than on CPU or GPU. See the Backends guide
   (`docs/source/user_guide/Backends.rst`) for the TPU float64 properties.
+- **`Benchmark/backend_speed_benchmark.py`** times forward kinematics, the
+  space Jacobian, the mass matrix and inverse dynamics of the bundled Panda on
+  one backend: NumPy, CuPy, PyTorch (`--device cpu` or `cuda`), or JAX on
+  whatever device it finds (CPU, CUDA or TPU). It times eager calls and Python
+  loops, `torch.func.vmap` batches and `torch.compile` for PyTorch, and `jit`,
+  `jit(vmap)` batches and `jit(jacrev)` for JAX. The first call, which includes
+  compilation, is reported apart from the steady-state median; a row that fails
+  (say, out of device memory) is recorded and the run goes on. `--pip` installs
+  ManipulaPy at a given commit first, for Colab runs.
 
 ### Changed
 - **Python 3.11–3.14 are supported; 3.9 and 3.10 are dropped.**
@@ -102,6 +111,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which includes `NUMBA_DISABLE_CUDA=1`, NumPy now draws the joint samples
   uniformly within the limits from `numpy.random.default_rng(1234)`. The CUDA
   path is unchanged. The two paths give different samples.
+- **`Benchmark/performance_benchmark.py` timed the CPU in its GPU rows on 1.4
+  and later.** The CUDA kernels launch only under a GPU backend, and the script
+  never selected one. GPU rows now run under `use_backend("cupy")` and CPU rows
+  under `use_backend("numpy")`. Each row records the path that actually ran,
+  and a row that ran on the other path is marked failed. Times are now the
+  median after an untimed warm-up call (before: a mean that included the first
+  call, with Numba compilation), results are copied to the host inside the
+  timed region, and the inputs are seeded.
 
 ### Security
 - **URDF and xacro XML is parsed through `defusedxml`, and subprocess calls
