@@ -871,8 +871,11 @@ class URDF:
             else:
                 Mlist_per_link.append(child_link_T.copy())
 
+            # The dynamics evaluate G_k in the CoM frame Mlist_per_link[k]
+            # (inertial origin xyz + rpy), so use the URDF tensor as given
+            # there, not the parallel-axis shift to the link origin.
             if child_link.inertial:
-                G_list.append(child_link.inertial.spatial_inertia)
+                G_list.append(child_link.inertial.spatial_inertia_at_com)
             else:
                 G_list.append(np.eye(6, dtype=np.float64))
 

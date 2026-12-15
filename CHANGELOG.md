@@ -63,9 +63,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (Modern Robotics §8.3) on the same model: the link CoM frames
   `Mlist_per_link`, the inertias `Glist` and the base accelerated by `-g`.
   `inverse_dynamics` still adds the tip wrench as `J_s^T Ftip`, and
-  `forward_dynamics` still solves with `mass_matrix`. Results agree with 1.4
-  to within 1e-9 of the largest torque (measured 1.5e-10 on the bundled
-  Panda and UR5, the finite difference's own error; gravity to rounding).
+  `forward_dynamics` still solves with `mass_matrix`. For the same link
+  inertias, results agree with 1.4 to within 1e-9 of the largest torque
+  (measured 1.5e-10 on the bundled Panda and UR5, the finite difference's own
+  error; gravity to rounding). The inertias of URDF-built robots change
+  separately: see the centre-of-mass inertia fix under Fixed.
   Gravity now comes from the full spatial inertia `G_k`, as the mass matrix
   already did; for a centre-of-mass inertia `[[I, 0], [0, m I]]` that equals
   the old mass-only result, and only a hand-built `Glist` with other coupling
@@ -77,6 +79,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `jax.jacfwd` of the mass matrix on a TPU; `partial_derivative` still does.
 
 ### Fixed
+- **URDF-built dynamics use each link's inertia about its centre of mass.**
+  `URDF.extract_screw_axes` places each link's dynamics frame
+  (`Mlist_per_link`) at its centre of mass, oriented by the `<inertial>`
+  origin's rpy, but filled `G_list` with `Inertial.spatial_inertia`, the
+  rotational inertia moved to the link origin by the parallel-axis theorem.
+  So a link whose centre of mass sits at `r` from its origin had
+  `m (|r|^2 I - r r^T)` too much rotational inertia. `G_list` now holds
+  `Inertial.spatial_inertia_at_com`, the URDF inertia in the frame it is
+  given in; `Inertial.spatial_inertia` itself is unchanged.
+  **Behaviour change:** the mass matrix, `inverse_dynamics`,
+  `forward_dynamics` and `velocity_quadratic_forces` change for such robots;
+  gravity torques do not. On the bundled UR5 the mass matrix was up to 19%
+  off and inverse dynamics 1.5%; built with `URDFToSerialManipulator`, both
+  now match PyBullet to about 1e-12 (relative to the largest entry, 5 random
+  configurations). Robots whose links have no centre-of-mass offset, and
+  URDFs without `<inertial>` elements such as the bundled Panda, are
+  unchanged.
 - **The planner's CPU paths no longer run on small CuPy arrays under the CuPy
   backend.** With `set_backend("cupy")` or `use_backend("cupy")`,
   `cartesian_trajectory`, `inverse_dynamics_trajectory` and
