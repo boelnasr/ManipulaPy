@@ -66,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `forward_dynamics` still solves with `mass_matrix`. Results agree with 1.4
   to within 1e-9 of the largest torque (measured 1.5e-10 on the bundled
   Panda and UR5, the finite difference's own error; gravity to rounding).
+  Gravity now comes from the full spatial inertia `G_k`, as the mass matrix
+  already did; for a centre-of-mass inertia `[[I, 0], [0, m I]]` that equals
+  the old mass-only result, and only a hand-built `Glist` with other coupling
+  terms gives different gravity torques.
   NumPy `inverse_dynamics` on the 8-joint Panda takes 1.0 ms per call instead
   of 42 ms, 41× faster (`Benchmark/backend_speed_benchmark.py --backend
   numpy`). Robots built without `Mlist_per_link` keep the legacy path, its

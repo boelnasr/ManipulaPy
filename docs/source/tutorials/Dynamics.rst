@@ -2058,9 +2058,17 @@ The class implements an intelligent caching system for mass matrix computations:
 
 **Numerical Methods**
 
-The velocity_quadratic_forces method builds Christoffel symbols from numerical
-derivatives of the mass matrix. The derivative tensor dM[i, j, k] is computed
-by finite differences and cached; ``partial_derivative`` reads from it:
+``inverse_dynamics``, ``forward_dynamics``, ``velocity_quadratic_forces`` and
+``gravity_forces`` use one recursive Newton-Euler pass (Modern Robotics,
+section 8.3) over the link centre-of-mass frames: an outward pass carries each
+link's twist and acceleration, with the base accelerated by :math:`-g` for
+gravity, and an inward pass sums the link wrenches and projects them onto the
+joint screws. The Coriolis term is that pass with zero acceleration and zero
+gravity, and gravity is the pass at rest. Only ``partial_derivative`` still
+differentiates the mass matrix: it reads the derivative tensor dM[i, j, k],
+computed by finite differences and cached (models built without
+``Mlist_per_link`` also take their Coriolis term from that tensor, through
+Christoffel symbols):
 
 .. code-block:: python
 
@@ -2081,7 +2089,7 @@ The implementation is based on the Newton-Euler formulation of robot dynamics:
 
 Where:
 - :math:`M(\theta)` is computed from per-link body Jacobians (see below)
-- :math:`C(\theta,\dot{\theta})` uses Christoffel symbols 
+- :math:`C(\theta,\dot{\theta})\dot{\theta}` comes from the recursive Newton-Euler pass above
 - :math:`G(\theta)` considers gravitational potential energy
 - :math:`J^T(\theta)F_{ext}` maps external forces to joint space
 
@@ -2107,7 +2115,7 @@ The ManipulaPy dynamics module provides a comprehensive implementation of robot 
 
 - **Efficient mass matrix computation** with caching
 
-- **Accurate Coriolis force calculation** using numerical methods
+- **Accurate Coriolis force calculation** using recursive Newton-Euler
 
 - **Gravity compensation** for various orientations
 
