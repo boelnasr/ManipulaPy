@@ -9,6 +9,7 @@ convert once, at its boundary, back to the array type the caller's backend
 returns.
 """
 
+import contextvars
 import copy
 import functools
 from contextlib import contextmanager
@@ -39,8 +40,7 @@ def host_compute():
         yield
 
 
-_MISSING = object()
-_VIEW_CLASSES = {}
+_entry_backend = contextvars.ContextVar("manipulapy_entry_backend", default=None)
 
 
 def _device_to_host(value, backend):
@@ -77,27 +77,18 @@ def _host_copy(model, backend):
     return clone
 
 
-def _planner_view(planner, dynamics, robot):
-    """A throwaway view of ``planner`` that sees the host robot.
+def host_model(model):
+    """``model`` as the host-side CPU path should read it.
 
-    The view's class has a no-op ``__del__``: the planner's finalizer cleans up
-    GPU memory shared with the caller's planner, and must not run when the
-    view is collected.
+    Inside an :func:`on_host` call under CuPy, a hand-built robot may hold
+    CuPy arrays (also inside lists) that NumPy cannot read implicitly; this
+    returns a shallow copy with host versions of them, leaving the caller's
+    object untouched. In every other case it returns ``model`` itself.
     """
-    cls = type(planner)
-    view_cls = _VIEW_CLASSES.get(cls)
-    if view_cls is None:
-        view_cls = type(
-            cls.__name__,
-            (cls,),
-            {"__del__": lambda self: None, "__module__": cls.__module__},
-        )
-        _VIEW_CLASSES[cls] = view_cls
-    view = object.__new__(view_cls)
-    view.__dict__.update(planner.__dict__)
-    view.dynamics = dynamics
-    view.serial_manipulator = robot
-    return view
+    backend = _entry_backend.get()
+    if backend is None or not host_scope_needed(backend):
+        return model
+    return _host_copy(model, backend)
 
 
 def _to_host(value, backend):
@@ -128,27 +119,12 @@ def on_host(method):
             return method(self, *args, **kwargs)
         args = tuple(_to_host(arg, backend) for arg in args)
         kwargs = {key: _to_host(arg, backend) for key, arg in kwargs.items()}
-        dynamics = _host_copy(getattr(self, "dynamics", None), backend)
-        robot = _host_copy(getattr(self, "serial_manipulator", None), backend)
-        target = self
-        if dynamics is not getattr(self, "dynamics", None) or robot is not getattr(
-            self, "serial_manipulator", None
-        ):
-            # The path reads self.dynamics, so run it on a view of the planner
-            # that sees the host robot; the caller's planner is not modified.
-            target = _planner_view(self, dynamics, robot)
+        token = _entry_backend.set(backend)
         try:
             with host_compute():
-                result = method(target, *args, **kwargs)
+                result = method(self, *args, **kwargs)
         finally:
-            if target is not self:
-                # Keep what the path assigned on ``self`` (e.g. timing fields);
-                # the shared dicts such as performance_stats are already shared.
-                for name, value in vars(target).items():
-                    if name not in ("dynamics", "serial_manipulator") and (
-                        vars(self).get(name, _MISSING) is not value
-                    ):
-                        setattr(self, name, value)
+            _entry_backend.reset(token)
         return _to_backend(result, backend)
 
     return wrapper

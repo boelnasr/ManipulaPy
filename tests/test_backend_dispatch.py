@@ -12,6 +12,7 @@ Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-
 """
 
 import builtins
+import contextvars
 import importlib
 import importlib.util
 import inspect
@@ -4423,8 +4424,11 @@ def test_local_backend_override_is_context_local_and_restored(monkeypatch):
     with be._local_backend("local-probe") as active:
         assert active is other
         assert be.get_backend() is other
+        # An explicitly empty context: a thread may otherwise inherit this
+        # one (free-threaded builds, Thread(context=...)).
         worker = threading.Thread(
-            target=lambda: seen_elsewhere.append(be.get_backend())
+            target=contextvars.Context().run,
+            args=(lambda: seen_elsewhere.append(be.get_backend()),),
         )
         worker.start()
         worker.join()
@@ -4452,7 +4456,8 @@ def test_cupy_backend_planner_cpu_path_does_not_switch_other_threads():
             observed.append(type(be.get_backend()).__name__)
 
     with be.use_backend("cupy"):
-        thread = threading.Thread(target=watcher)
+        # Explicitly empty context so the watcher cannot inherit ours.
+        thread = threading.Thread(target=contextvars.Context().run, args=(watcher,))
         thread.start()
         try:
             for _ in range(3):
@@ -4581,33 +4586,85 @@ def test_cupy_backend_planner_cpu_path_leaves_gpu_state_and_robot_alone(monkeypa
     assert planner._kernel_cache is kernel_cache and "sentinel" in kernel_cache
 
 
-def test_cupy_backend_planner_cpu_path_converts_cupy_arrays_held_in_lists():
-    """CuPy arrays inside Glist / Mlist_per_link reach the NumPy path as NumPy.
+@pytest.mark.parametrize("glist_form", ["list", "stacked"])
+def test_cupy_backend_planner_cpu_path_reads_a_hand_built_cupy_robot(
+    glist_form, monkeypatch
+):
+    """A robot whose arrays are all CuPy gives NumPy results, and stays as is.
 
-    Left on the device they raised inside the dynamics call, which the
-    per-point handler turned into silent zero torques.
+    ``S_list``, ``B_list``, ``Glist`` (a list of CuPy arrays, or one stacked
+    CuPy array) and ``Mlist_per_link`` are device arrays; left on the device
+    under the NumPy scope they raised inside the dynamics call, which the
+    per-point handler turned into silent zero torques. The caller's objects
+    must be the same objects before, during and after the call.
     """
     cp = _native_cupy()
-    reference_dynamics = _planar_2r_dynamics()
-    reference = _cupy_planner_with_robot_attrs(
-        reference_dynamics
-    ).inverse_dynamics_trajectory(
-        np.linspace(0.1, 1.0, 24).reshape(12, 2),
-        np.full((12, 2), 0.3),
-        np.full((12, 2), 0.2),
+    theta = np.linspace(0.1, 1.0, 24).reshape(12, 2)
+    dtheta = np.full((12, 2), 0.3)
+    ddtheta = np.full((12, 2), 0.2)
+    gravity = np.array([0.0, 0.0, -9.81])
+    expected_planner = _cupy_planner_with_robot_attrs(_planar_2r_dynamics())
+    expected_inverse = expected_planner.inverse_dynamics_trajectory(
+        theta, dtheta, ddtheta
     )
-    assert np.max(np.abs(reference)) > 1.0
+    expected_forward = expected_planner.forward_dynamics_trajectory(
+        np.zeros(2),
+        np.zeros(2),
+        np.full((12, 2), 0.1),
+        gravity,
+        np.zeros((12, 6)),
+        0.01,
+        1,
+    )
+    assert np.max(np.abs(expected_inverse)) > 1.0
+    assert np.max(np.abs(expected_forward["accelerations"])) > 0.1
 
     with be.use_backend("cupy"):
         dynamics = _planar_2r_dynamics()
-        dynamics.Glist = [cp.asarray(g) for g in dynamics.Glist]
+        if glist_form == "list":
+            dynamics.Glist = [cp.asarray(g) for g in dynamics.Glist]
+        else:
+            dynamics.Glist = cp.asarray(np.stack(dynamics.Glist))
         dynamics.Mlist_per_link = [cp.asarray(m) for m in dynamics.Mlist_per_link]
-        before = list(dynamics.Glist)
-        actual = _cupy_planner_with_robot_attrs(dynamics).inverse_dynamics_trajectory(
-            np.linspace(0.1, 1.0, 24).reshape(12, 2),
-            np.full((12, 2), 0.3),
-            np.full((12, 2), 0.2),
-        )
-        assert all(a is b for a, b in zip(dynamics.Glist, before))
+        assert isinstance(dynamics.S_list, cp.ndarray)
+        assert isinstance(dynamics.B_list, cp.ndarray)
+        planner = _cupy_planner_with_robot_attrs(dynamics)
+        planner_before = dict(vars(planner))
+        dynamics_before = dict(vars(dynamics))
+        during = []
 
-    np.testing.assert_allclose(cp.asnumpy(actual), reference, rtol=0.0, atol=1e-6)
+        def same_objects():
+            return all(vars(dynamics)[k] is v for k, v in dynamics_before.items())
+
+        for name in ("inverse_dynamics", "forward_dynamics"):
+            original = getattr(type(dynamics), name)
+
+            def spy(self, *args, _original=original, **kwargs):
+                during.append(same_objects() and planner.dynamics is dynamics)
+                return _original(self, *args, **kwargs)
+
+            monkeypatch.setattr(type(dynamics), name, spy)
+
+        inverse = planner.inverse_dynamics_trajectory(theta, dtheta, ddtheta)
+        forward = planner.forward_dynamics_trajectory(
+            np.zeros(2),
+            np.zeros(2),
+            np.full((12, 2), 0.1),
+            gravity,
+            np.zeros((12, 6)),
+            0.01,
+            1,
+        )
+
+        assert during and all(during)
+        assert same_objects()
+        assert planner.dynamics is dynamics
+        for key, value in planner_before.items():
+            if key not in {"_last_cpu_time"}:
+                assert vars(planner)[key] is value, key
+
+    np.testing.assert_allclose(cp.asnumpy(inverse), expected_inverse, atol=1e-6)
+    for key in ("positions", "velocities", "accelerations"):
+        np.testing.assert_allclose(
+            cp.asnumpy(forward[key]), expected_forward[key], atol=1e-6
+        )

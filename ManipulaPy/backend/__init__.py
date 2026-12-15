@@ -62,9 +62,11 @@ _LOCK = threading.RLock()
 _REGISTRY: Dict[str, ArrayBackend] = {}
 _active: ArrayBackend
 # Context-local override used by library internals to run a host path on a
-# specific backend without touching the process-wide selection. ContextVars are
-# per-thread (a new thread starts with the default), so it never leaks to other
-# threads. Not part of the public API.
+# specific backend without touching the process-wide selection. On GIL builds a
+# new thread starts with the default, so the override does not reach other
+# threads. On free-threaded builds (3.14, where ``thread_inherit_context`` is on
+# by default) or with ``Thread(context=...)`` a thread can inherit the caller's
+# context, and then sees the override. Not part of the public API.
 _local: "contextvars.ContextVar[Optional[ArrayBackend]]" = contextvars.ContextVar(
     "manipulapy_local_backend", default=None
 )
@@ -235,8 +237,9 @@ def get_backend() -> ArrayBackend:
 def _local_backend(name: str) -> Iterator[ArrayBackend]:
     """Private: make ``name`` the backend for this context only.
 
-    Unlike :func:`use_backend` this does not change the process-wide selection,
-    so other threads are unaffected. Restored on exit, including on error.
+    Unlike :func:`use_backend` this does not change the process-wide selection.
+    Restored on exit, including on error. A ``set_backend`` call made inside
+    the scope stays hidden by the override until the scope exits.
     """
     token = _local.set(get_registered(name))
     try:

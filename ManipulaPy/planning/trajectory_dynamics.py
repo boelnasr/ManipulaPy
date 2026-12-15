@@ -3,7 +3,7 @@
 """Inverse/forward dynamics trajectory mixin - ManipulaPy"""
 
 from . import _kernels as _runtime
-from ._host import on_host
+from ._host import host_model, on_host
 from ._kernels import Dict, Tuple, np
 
 
@@ -337,6 +337,7 @@ class _DynamicsMixin:
             clipped to the configured torque limits.
         """
         backend = _runtime.get_backend()
+        dynamics = host_model(self.dynamics)
         start_time = _runtime.time.time()
 
         num_points = thetalist_trajectory.shape[0]
@@ -346,7 +347,7 @@ class _DynamicsMixin:
         torque_rows = []
         for i in range(num_points):
             try:
-                torques = self.dynamics.inverse_dynamics(
+                torques = dynamics.inverse_dynamics(
                     thetalist_trajectory[i],
                     dthetalist_trajectory[i],
                     ddthetalist_trajectory[i],
@@ -607,6 +608,7 @@ class _DynamicsMixin:
             ``(num_steps, num_joints)`` array.
         """
         backend = _runtime.get_backend()
+        dynamics = host_model(self.dynamics)
         start_time = _runtime.time.time()
 
         num_steps = taumat.shape[0]
@@ -642,7 +644,7 @@ class _DynamicsMixin:
                 # masked into a silently zero-acceleration trajectory.
                 try:
                     # Compute forward dynamics
-                    ddtheta = self.dynamics.forward_dynamics(
+                    ddtheta = dynamics.forward_dynamics(
                         current_theta, current_dtheta, taumat[i], g, Ftipmat[i]
                     )
                 except Exception as e:

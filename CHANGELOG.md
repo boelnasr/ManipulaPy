@@ -90,9 +90,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (NumPy: 0.06 s). This applies to the CuPy backend only: NumPy, PyTorch
   (autograd) and JAX (`grad`, tracing) behave as before. The NumPy scope is
   local to the calling thread and context, so other threads keep their
-  backend, and the caller's planner and robot objects are not modified (CuPy
-  arrays held in the robot, also inside `Glist` and `Mlist_per_link`, are
-  read through host copies).
+  backend, and the caller's planner and robot objects are not modified. A
+  hand-built robot that holds CuPy arrays (also inside `Glist` and
+  `Mlist_per_link`) is read through host copies made on each call.
 - **`Singularity.condition_number` no longer raises for a Jacobian holding
   `inf` on NumPy 2.5.4+.** From 2.5.4, NumPy's SVD raises for any non-finite
   input; earlier releases returned NaN singular values when the input held
