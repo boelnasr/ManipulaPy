@@ -8,6 +8,8 @@ The reference Jacobians here come from central differences of forward
 kinematics, so the tests do not rely on either convention.
 """
 
+import types
+
 import numpy as np
 import pytest
 
@@ -121,7 +123,10 @@ def test_manipulability_ellipsoid_uses_the_end_effector_jacobian_blocks(
 
 @pytest.mark.parametrize("name", ["torch", "jax"])
 def test_cartesian_space_control_matches_numpy_on_other_backends(name):
-    pytest.importorskip(name)
+    # Without torch, conftest puts a stand-in object in sys.modules, which
+    # importorskip accepts; only the real module is a ModuleType.
+    if not isinstance(pytest.importorskip(name), types.ModuleType):
+        pytest.skip(f"{name} is not installed")
     robot = _ur5()
     args = (
         np.array([0.4, 0.1, 0.5]),
