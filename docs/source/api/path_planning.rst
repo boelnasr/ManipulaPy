@@ -9,10 +9,6 @@ This page documents **ManipulaPy.path_planning**, the module for optimized traje
 .. tip::
    For conceptual explanations, see :doc:`../user_guide/Trajectory_Planning`.
 
------------------
-Quick Navigation
------------------
-
 .. contents::
    :local:
    :depth: 2
@@ -30,49 +26,18 @@ OptimizedTrajectoryPlanning Class
 
    Highly optimized trajectory planning class with adaptive GPU/CPU execution, memory pooling, and batch processing capabilities.
 
+   .. note::
+      The GPU path is only taken when CUDA is available **and** the active
+      backend is CuPy, the only backend with ``gpu_capable = True`` (see
+      :doc:`backend`). Under NumPy, PyTorch and JAX the planner runs on the CPU.
+
    .. rubric:: Constructor
 
    .. automethod:: __init__
 
-      **Parameters:**
-
-        - **serial_manipulator** (*SerialManipulator*) -- Robot kinematics object
-        - **urdf_path** (*str*) -- Path to URDF file for collision checking
-        - **dynamics** (*ManipulatorDynamics*) -- Robot dynamics object
-        - **joint_limits** (*list*) -- Joint limits as [(min, max), ...] tuples
-        - **torque_limits** (*list*, optional) -- Torque limits as [(min, max), ...] tuples
-        - **use_cuda** (*bool*, optional) -- Force GPU (True), CPU (False), or auto-detect (None)
-        - **cuda_threshold** (*int*) -- Minimum problem size before using GPU (default: 50)
-        - **memory_pool_size_mb** (*int*, optional) -- GPU memory pool size in MB
-        - **enable_profiling** (*bool*) -- Enable CUDA profiling for performance analysis
-
-      **Attributes Created:**
-
-        - **collision_checker** (*CollisionChecker*) -- URDF-based collision detection
-        - **potential_field** (*PotentialField*) -- Artificial potential field for obstacle avoidance
-        - **cuda_available** (*bool*) -- Whether CUDA acceleration is available
-        - **gpu_properties** (*dict*) -- GPU device properties for optimization
-        - **performance_stats** (*dict*) -- Performance tracking for GPU/CPU usage
-
    .. rubric:: Core Trajectory Generation
 
    .. automethod:: joint_trajectory
-
-      **Parameters:**
-
-        - **thetastart** (*array_like*) -- Starting joint angles in radians
-        - **thetaend** (*array_like*) -- Target joint angles in radians
-        - **Tf** (*float*) -- Total trajectory time in seconds
-        - **N** (*int*) -- Number of trajectory points
-        - **method** (*int*) -- Time scaling method (3=cubic, 5=quintic)
-
-      **Returns:**
-
-        - **trajectory** (*dict*) -- Dictionary containing:
-          
-          - **positions** (*numpy.ndarray*) -- Joint positions (N×n)
-          - **velocities** (*numpy.ndarray*) -- Joint velocities (N×n)
-          - **accelerations** (*numpy.ndarray*) -- Joint accelerations (N×n)
 
       **Adaptive Execution:** Automatically chooses GPU or CPU based on problem size and hardware availability.
 
@@ -82,40 +47,11 @@ OptimizedTrajectoryPlanning Class
 
    .. automethod:: batch_joint_trajectory
 
-      **Parameters:**
-
-        - **thetastart_batch** (*numpy.ndarray*) -- Starting angles for multiple trajectories (batch_size, num_joints)
-        - **thetaend_batch** (*numpy.ndarray*) -- Ending angles for multiple trajectories (batch_size, num_joints)
-        - **Tf** (*float*) -- Total trajectory time in seconds
-        - **N** (*int*) -- Number of trajectory points
-        - **method** (*int*) -- Time scaling method (3=cubic, 5=quintic)
-
-      **Returns:**
-
-        - **trajectory** (*dict*) -- Batch trajectory data with shape (batch_size, N, num_joints)
-
       **3D Parallelization:** Uses CUDA 3D grids for (batch, time, joint) parallel computation.
 
       **Memory Optimization:** Efficient memory pooling for large batch processing.
 
    .. automethod:: cartesian_trajectory
-
-      **Parameters:**
-
-        - **Xstart** (*numpy.ndarray*) -- Initial SE(3) transformation matrix (4×4)
-        - **Xend** (*numpy.ndarray*) -- Target SE(3) transformation matrix (4×4)
-        - **Tf** (*float*) -- Total trajectory time in seconds
-        - **N** (*int*) -- Number of trajectory points
-        - **method** (*int*) -- Time scaling method (3=cubic, 5=quintic)
-
-      **Returns:**
-
-        - **trajectory** (*dict*) -- Dictionary containing:
-          
-          - **positions** (*numpy.ndarray*) -- Cartesian positions (N×3)
-          - **velocities** (*numpy.ndarray*) -- Linear velocities (N×3)
-          - **accelerations** (*numpy.ndarray*) -- Linear accelerations (N×3)
-          - **orientations** (*numpy.ndarray*) -- Rotation matrices (N×3×3)
 
       **Hybrid Computation:** Uses GPU for position derivatives, CPU for complex orientation interpolation.
 
@@ -125,18 +61,6 @@ OptimizedTrajectoryPlanning Class
 
    .. automethod:: inverse_dynamics_trajectory
 
-      **Parameters:**
-
-        - **thetalist_trajectory** (*numpy.ndarray*) -- Joint angle trajectory (N×n)
-        - **dthetalist_trajectory** (*numpy.ndarray*) -- Joint velocity trajectory (N×n)
-        - **ddthetalist_trajectory** (*numpy.ndarray*) -- Joint acceleration trajectory (N×n)
-        - **gravity_vector** (*array_like*, optional) -- Gravity vector [gx, gy, gz] (default: [0, 0, -9.81])
-        - **Ftip** (*array_like*, optional) -- End-effector wrench [fx, fy, fz, mx, my, mz] (default: zeros)
-
-      **Returns:**
-
-        - **torques** (*numpy.ndarray*) -- Required joint torques (N×n)
-
       **Adaptive Execution:** GPU with 2D parallelization for large trajectories, CPU for small ones.
 
       **Memory Management:** Automatic memory pooling and pinned memory transfers.
@@ -144,24 +68,6 @@ OptimizedTrajectoryPlanning Class
       **Robust Fallback:** Automatic CPU fallback on GPU errors.
 
    .. automethod:: forward_dynamics_trajectory
-
-      **Parameters:**
-
-        - **thetalist** (*numpy.ndarray*) -- Initial joint angles
-        - **dthetalist** (*numpy.ndarray*) -- Initial joint velocities
-        - **taumat** (*numpy.ndarray*) -- Applied torque trajectory (N×n)
-        - **g** (*numpy.ndarray*) -- Gravity vector [gx, gy, gz]
-        - **Ftipmat** (*numpy.ndarray*) -- External force trajectory (N×6)
-        - **dt** (*float*) -- Integration time step
-        - **intRes** (*int*) -- Integration resolution (sub-steps per dt)
-
-      **Returns:**
-
-        - **simulation** (*dict*) -- Dictionary containing:
-          
-          - **positions** (*numpy.ndarray*) -- Simulated joint positions (N×n)
-          - **velocities** (*numpy.ndarray*) -- Simulated joint velocities (N×n)
-          - **accelerations** (*numpy.ndarray*) -- Simulated joint accelerations (N×n)
 
       **Parallel Integration:** GPU-accelerated numerical integration with automatic joint limit enforcement.
 
@@ -215,48 +121,15 @@ OptimizedTrajectoryPlanning Class
 
       Determine if GPU should be used based on problem size and availability.
 
-      **Parameters:**
-
-        - **N** (*int*) -- Number of trajectory points
-        - **num_joints** (*int*) -- Number of joints
-
-      **Returns:**
-
-        - **bool** -- True if GPU should be used
-
    .. automethod:: _get_or_resize_gpu_array
 
       Return a pooled CUDA array with the requested shape/dtype.
-
-      **Parameters:**
-
-        - **array_name** (*str*) -- Key for array cache
-        - **shape** (*tuple*) -- Desired array shape
-        - **dtype** (*np.dtype*) -- Desired data type
-
-      **Returns:**
-
-        - **cuda.device_array or None** -- GPU array or None if CUDA unavailable
 
    .. rubric:: Performance Monitoring
 
    .. automethod:: get_performance_stats
 
       Get comprehensive performance statistics for GPU vs CPU usage.
-
-      **Returns:**
-
-        - **dict** -- Performance statistics including:
-          
-          - **gpu_calls** (*int*) -- Number of GPU function calls
-          - **cpu_calls** (*int*) -- Number of CPU function calls
-          - **total_gpu_time** (*float*) -- Total GPU execution time
-          - **total_cpu_time** (*float*) -- Total CPU execution time
-          - **avg_gpu_time** (*float*) -- Average GPU execution time
-          - **avg_cpu_time** (*float*) -- Average CPU execution time
-          - **gpu_usage_percent** (*float*) -- Percentage of operations using GPU
-          - **memory_transfers** (*int*) -- Number of memory transfers
-          - **kernel_launches** (*int*) -- Number of CUDA kernel launches
 
    .. automethod:: reset_performance_stats
 
@@ -265,14 +138,6 @@ OptimizedTrajectoryPlanning Class
    .. automethod:: benchmark_performance
 
       Benchmark the performance of GPU vs CPU implementations.
-
-      **Parameters:**
-
-        - **test_cases** (*list*, optional) -- List of test cases to benchmark
-
-      **Returns:**
-
-        - **dict** -- Benchmark results for each test case
 
    .. rubric:: Memory Management
 
@@ -284,62 +149,17 @@ OptimizedTrajectoryPlanning Class
 
    .. automethod:: plot_trajectory
 
-      **Parameters:**
-
-        - **trajectory_data** (*dict*) -- Trajectory data with positions, velocities, accelerations
-        - **Tf** (*float*) -- Total trajectory time
-        - **title** (*str*, optional) -- Plot title (default: "Joint Trajectory")
-        - **labels** (*list*, optional) -- Joint labels for legend
-
    .. automethod:: plot_tcp_trajectory
-
-      **Parameters:**
-
-        - **trajectory** (*list*) -- List of joint angle configurations
-        - **dt** (*float*) -- Time step between trajectory points
 
    .. automethod:: plot_cartesian_trajectory
 
-      **Parameters:**
-
-        - **trajectory_data** (*dict*) -- Cartesian trajectory data
-        - **Tf** (*float*) -- Total trajectory time
-        - **title** (*str*, optional) -- Plot title (default: "Cartesian Trajectory")
-
    .. automethod:: plot_ee_trajectory
-
-      **Parameters:**
-
-        - **trajectory_data** (*dict*) -- End-effector trajectory data
-        - **Tf** (*float*) -- Total trajectory time
-        - **title** (*str*, optional) -- Plot title (default: "End-Effector Trajectory")
 
    .. rubric:: Utility Methods
 
    .. automethod:: calculate_derivatives
 
-      **Parameters:**
-
-        - **positions** (*array_like*) -- Position trajectory
-        - **dt** (*float*) -- Time step between positions
-
-      **Returns:**
-
-        - **velocity** (*numpy.ndarray*) -- Finite difference velocities
-        - **acceleration** (*numpy.ndarray*) -- Finite difference accelerations
-        - **jerk** (*numpy.ndarray*) -- Finite difference jerk
-
    .. automethod:: plan_trajectory
-
-      **Parameters:**
-
-        - **start_position** (*list*) -- Initial joint configuration
-        - **target_position** (*list*) -- Desired joint configuration
-        - **obstacle_points** (*list*) -- Environment obstacle points
-
-      **Returns:**
-
-        - **trajectory** (*list*) -- Planned joint trajectory waypoints
 
 ------------------------
 TrajectoryPlanning Class
@@ -361,35 +181,9 @@ Utility Functions
 
    Factory function to create an optimized trajectory planner with recommended settings.
 
-   **Parameters:**
-
-     - **serial_manipulator** (*SerialManipulator*) -- SerialManipulator instance
-     - **urdf_path** (*str*) -- Path to URDF file
-     - **dynamics** (*ManipulatorDynamics*) -- ManipulatorDynamics instance
-     - **joint_limits** (*list*) -- Joint limits
-     - **torque_limits** (*list*, optional) -- Torque limits
-     - **gpu_memory_mb** (*int*, optional) -- GPU memory pool size in MB
-     - **enable_profiling** (*bool*) -- Enable CUDA profiling
-
-   **Returns:**
-
-     - **OptimizedTrajectoryPlanning** -- Configured planner instance
-
 .. autofunction:: compare_implementations
 
    Compare performance between CPU and GPU implementations.
-
-   **Parameters:**
-
-     - **serial_manipulator** (*SerialManipulator*) -- SerialManipulator instance
-     - **urdf_path** (*str*) -- Path to URDF file
-     - **dynamics** (*ManipulatorDynamics*) -- ManipulatorDynamics instance
-     - **joint_limits** (*list*) -- Joint limits
-     - **test_params** (*dict*, optional) -- Test parameters
-
-   **Returns:**
-
-     - **dict** -- Comparison results including timing and accuracy metrics
 
 --------------------------
 CPU Optimization Functions
@@ -399,35 +193,11 @@ CPU Optimization Functions
 
    Numba-optimized CPU trajectory generation with parallel execution.
 
-   **Parameters:**
-
-     - **thetastart** (*numpy.ndarray*) -- Starting joint angles
-     - **thetaend** (*numpy.ndarray*) -- Ending joint angles
-     - **Tf** (*float*) -- Final time
-     - **N** (*int*) -- Number of trajectory points
-     - **method** (*int*) -- Time scaling method
-
-   **Returns:**
-
-     - **tuple** -- (positions, velocities, accelerations) arrays
-
    **Optimization:** Uses Numba's parallel prange for CPU parallelization.
 
 .. autofunction:: _traj_cpu_njit
 
    Thin wrapper for Numba-optimized trajectory computation.
-
-   **Parameters:**
-
-     - **thetastart** (*numpy.ndarray*) -- Starting joint angles
-     - **thetaend** (*numpy.ndarray*) -- Ending joint angles
-     - **Tf** (*float*) -- Final time
-     - **N** (*int*) -- Number of trajectory points
-     - **method** (*int*) -- Time scaling method
-
-   **Returns:**
-
-     - **tuple** -- (positions, velocities, accelerations) arrays
 
 --------------
 Usage Examples
@@ -446,7 +216,7 @@ Usage Examples
        processor.dynamics,
        joint_limits=[(-np.pi, np.pi)] * 6,
        use_cuda=None,  # Auto-detect
-       cuda_threshold=100,  # Use GPU for problems > 100*6 = 600 elements
+       cuda_threshold=100,  # GPU only from N * joints >= 100 (a floor; default: 10)
        memory_pool_size_mb=256,  # 256MB GPU memory pool
        enable_profiling=True
    )
@@ -512,9 +282,9 @@ Usage Examples
        test_params={"N": 5000, "Tf": 3.0, "method": 5}
    )
    
-   print(f"CPU time: {results['cpu']['time']:.4f}s")
-   if results['gpu']['available']:
-       print(f"GPU time: {results['gpu']['time']:.4f}s")
+   print(f"CPU time: {results['cpu']['mean_time']:.4f}s")
+   if "speedup" in results['gpu']:  # {"available": False} when no GPU
+       print(f"GPU time: {results['gpu']['mean_time']:.4f}s")
        print(f"Speedup: {results['gpu']['speedup']:.2f}x")
        print(f"Max position difference: {results['accuracy']['max_pos_diff']:.2e}")
 
@@ -575,7 +345,7 @@ Usage Examples
    ])
    
    for name, result in benchmark_results.items():
-       print(f"{name}: {result['total_time']:.4f}s (GPU: {result['used_gpu']})")
+       print(f"{name}: {result['mean_time']:.4f}s (GPU: {result['used_gpu']})")
 
 **Memory Management**::
 
@@ -677,11 +447,12 @@ Performance Characteristics
 
 **GPU Acceleration Thresholds:**
 
-  - **Small problems** (N × joints < 200): CPU (lower overhead)
+  - **Below the threshold** (N × joints < ``cpu_threshold``): CPU (lower overhead)
 
-  - **Medium problems** (200 ≤ N × joints < 5000): Adaptive selection
+  - **At or above it**: GPU, if CUDA is available and the CuPy backend is active
 
-  - **Large problems** (N × joints ≥ 5000): GPU preferred
+  - ``cpu_threshold`` starts at ``cuda_threshold`` (default 10), is raised on
+    GPUs with many multiprocessors, and is adapted at run time within 50-5000
 
 **Memory Usage:**
 

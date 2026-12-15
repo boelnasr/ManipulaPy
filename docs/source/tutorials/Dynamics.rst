@@ -63,9 +63,11 @@ Basic Setup from URDF
    import numpy as np
    from ManipulaPy.urdf_processor import URDFToSerialManipulator
    from ManipulaPy.dynamics import ManipulatorDynamics
+   from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
-   # Load robot from URDF (automatically extracts inertial properties)
-   urdf_processor = URDFToSerialManipulator("robot.urdf")
+   # Load robot from URDF (automatically extracts inertial properties).
+   # The bundled UR5 has 6 joints; use your own URDF path as needed.
+   urdf_processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
    robot = urdf_processor.serial_manipulator
    dynamics = urdf_processor.dynamics
 
@@ -78,43 +80,59 @@ For custom robots or when URDF is not available:
 
 .. code-block:: python
 
-   from ManipulaPy.dynamics import ManipulatorDynamics
    import numpy as np
+   from ManipulaPy.dynamics import ManipulatorDynamics
+   from ManipulaPy.utils import adjoint_transform, extract_r_list
+
+   def screw(w, p):
+       """Space-frame screw axis for a revolute joint (axis w through point p)."""
+       w, p = np.asarray(w, float), np.asarray(p, float)
+       return np.r_[w, -np.cross(w, p)]
 
    # Define robot parameters
    M_list = np.eye(4)  # Home configuration
    M_list[:3, 3] = [0.5, 0, 0.3]  # End-effector position
 
-   # Screw axes in space frame
+   # Screw axes in space frame, shape (6, 3): one column per joint
    S_list = np.array([
-       [0, 0, 1, 0, 0, 0],      # Joint 1: rotation about z-axis
-       [0, -1, 0, -0.1, 0, 0],  # Joint 2: rotation about -y-axis
-       [0, -1, 0, -0.1, 0, 0.3], # Joint 3: rotation about -y-axis
+       screw([0, 0, 1], [0, 0, 0]),         # Joint 1: rotation about z-axis
+       screw([0, 1, 0], [0, 0, 0.1]),       # Joint 2: rotation about y-axis
+       screw([0, 1, 0], [0.25, 0, 0.1]),    # Joint 3: rotation about y-axis
    ]).T
+   B_list = adjoint_transform(np.linalg.inv(M_list)) @ S_list  # body-frame axes
 
    # Inertial properties for each link (6x6 spatial inertia matrices)
    Glist = []
    for i in range(3):  # 3 links
        G = np.zeros((6, 6))
-       
+
        # Rotational inertia (upper-left 3x3)
        G[:3, :3] = np.diag([0.1, 0.1, 0.05])  # Ixx, Iyy, Izz
-       
+
        # Mass (lower-right 3x3)
        mass = 2.0 - i * 0.5  # Decreasing mass towards end-effector
        G[3:, 3:] = mass * np.eye(3)
-       
+
        Glist.append(G)
+
+   # Home pose of each link's centre-of-mass frame (one 4x4 per link).
+   # Without these, mass_matrix() falls back to a legacy approximation.
+   Mlist_per_link = []
+   for com in ([0, 0, 0.1], [0.125, 0, 0.1], [0.375, 0, 0.2]):
+       T = np.eye(4)
+       T[:3, 3] = com
+       Mlist_per_link.append(T)
 
    # Create dynamics object
    dynamics = ManipulatorDynamics(
        M_list=M_list,
-       omega_list=S_list[:3, :],  # Rotation axes
-       r_list=None,  # Will be computed from S_list
-       b_list=None,  # Body frame (optional)
+       omega_list=S_list[:3, :].T,  # Rotation axes, shape (3, 3)
+       r_list=extract_r_list(S_list),
+       b_list=extract_r_list(B_list),
        S_list=S_list,
-       B_list=None,  # Will be computed
-       Glist=Glist
+       B_list=B_list,
+       Glist=Glist,
+       Mlist_per_link=Mlist_per_link,
    )
 
 Mass Matrix Computation
@@ -640,21 +658,23 @@ Use multiprocessing for CPU parallelization:
    from multiprocessing import Pool
    import functools
 
+   # The worker must be a module-level function: Pool pickles it, and a
+   # function defined inside another function cannot be pickled.
+   def compute_single_config(dynamics, config):
+       M = dynamics.mass_matrix(config)
+       g_forces = dynamics.gravity_forces(config, [0, 0, -9.81])
+       return {
+           'config': config,
+           'mass_matrix': M,
+           'gravity_forces': g_forces,
+           'condition_number': np.linalg.cond(M)
+       }
+
    def parallel_dynamics_computation(dynamics, configurations):
        """Compute dynamics for multiple configurations in parallel."""
-       
-       def compute_single_config(config):
-           M = dynamics.mass_matrix(config)
-           g_forces = dynamics.gravity_forces(config, [0, 0, -9.81])
-           return {
-               'config': config,
-               'mass_matrix': M,
-               'gravity_forces': g_forces,
-               'condition_number': np.linalg.cond(M)
-           }
-       
-       # Create partial function with dynamics object
-       compute_func = functools.partial(compute_single_config)
+
+       # Bind the dynamics object (it is pickled to each worker process)
+       compute_func = functools.partial(compute_single_config, dynamics)
        
        # Use multiprocessing
        with Pool() as pool:
@@ -824,7 +844,7 @@ Estimate robot parameters from experimental data:
                temp_dynamics = ManipulatorDynamics(
                    dynamics.M_list, dynamics.omega_list, dynamics.r_list,
                    dynamics.b_list, dynamics.S_list, dynamics.B_list,
-                   scaled_Glist
+                   scaled_Glist, dynamics.Mlist_per_link
                )
                
                # Compute predicted torques
@@ -904,7 +924,7 @@ Visualize the manipulator's inertial characteristics:
            ax.set_xlabel('Inertia Direction 1')
            ax.set_ylabel('Inertia Direction 2')
            ax.set_zlabel('Inertia Direction 3')
-           ax.set_title(f'Manipulator Inertia Ellipsoid at θ = {np.degrees(theta):.1f}°')
+           ax.set_title(f'Manipulator Inertia Ellipsoid at θ = {np.round(np.degrees(theta), 1)}°')
            
            plt.show()
            
@@ -1477,7 +1497,7 @@ Common Issues
        print("=" * 40)
        
        for i, config in enumerate(test_configs):
-           print(f"\nConfiguration {i+1}: {np.degrees(config):.1f}°")
+           print(f"\nConfiguration {i+1}: {np.round(np.degrees(config), 1)}°")
            
            # Mass matrix computation
            start = time.time()
@@ -1939,7 +1959,8 @@ The ManipulatorDynamics class is initialized with the robot's kinematic and dyna
 
 .. code-block:: python
 
-   def __init__(self, M_list, omega_list, r_list, b_list, S_list, B_list, Glist):
+   def __init__(self, M_list, omega_list, r_list, b_list, S_list, B_list, Glist,
+                Mlist_per_link=None):
        """
        Initialize ManipulatorDynamics instance.
        
@@ -1947,7 +1968,7 @@ The ManipulatorDynamics class is initialized with the robot's kinematic and dyna
        ----------
        M_list : np.ndarray, shape (4, 4)
            Home configuration matrix of the end-effector
-       omega_list : np.ndarray, shape (3, n) 
+       omega_list : np.ndarray, shape (n, 3)
            Joint rotation axes in space frame
        r_list : np.ndarray, shape (n, 3)
            Points on joint axes in space frame
@@ -1959,6 +1980,10 @@ The ManipulatorDynamics class is initialized with the robot's kinematic and dyna
            Screw axes in body frame
        Glist : list of np.ndarray, each shape (6, 6)
            Spatial inertia matrices for each link
+       Mlist_per_link : list of np.ndarray, each shape (4, 4), optional
+           Home pose of each link's centre-of-mass frame. Required for an
+           accurate mass matrix; without it ``mass_matrix`` warns and falls
+           back to a legacy approximation.
        """
 
 Key Methods
@@ -2019,33 +2044,29 @@ The class implements an intelligent caching system for mass matrix computations:
 .. code-block:: python
 
    def mass_matrix(self, thetalist):
-       thetalist_key = tuple(thetalist)
+       # Simplified sketch: the key is the float64 joint vector (plus a
+       # backend token), and caching is skipped for traced backends.
+       thetalist_key = self._concrete_cache_key(backend, thetalist)
        if thetalist_key in self._mass_matrix_cache:
            return self._mass_matrix_cache[thetalist_key]
-       
-       # Compute mass matrix...
-       M = self._compute_mass_matrix(thetalist)
-       
+
+       # M = sum_k J_k^T G_k J_k over per-link body Jacobians
+       M = ...
+
        self._mass_matrix_cache[thetalist_key] = M
        return M
 
 **Numerical Methods**
 
-The velocity_quadratic_forces method uses numerical differentiation:
+The velocity_quadratic_forces method builds Christoffel symbols from numerical
+derivatives of the mass matrix. The derivative tensor dM[i, j, k] is computed
+by finite differences and cached; ``partial_derivative`` reads from it:
 
 .. code-block:: python
 
    def partial_derivative(self, i, j, k, thetalist):
-       epsilon = 1e-6
-       thetalist_plus = np.array(thetalist)
-       thetalist_plus[k] += epsilon
-       M_plus = self.mass_matrix(thetalist_plus)
-
-       thetalist_minus = np.array(thetalist)
-       thetalist_minus[k] -= epsilon
-       M_minus = self.mass_matrix(thetalist_minus)
-
-       return (M_plus[i, j] - M_minus[i, j]) / (2 * epsilon)
+       dM = self._mass_matrix_derivatives(thetalist)  # central differences
+       return dM[i, j, k]
 
 Mathematical Foundation
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -2059,23 +2080,25 @@ The implementation is based on the Newton-Euler formulation of robot dynamics:
    \tau = M(\theta)\ddot{\theta} + C(\theta,\dot{\theta})\dot{\theta} + G(\theta) + J^T(\theta)F_{ext}
 
 Where:
-- :math:`M(\theta)` is computed using the articulated body algorithm
+- :math:`M(\theta)` is computed from per-link body Jacobians (see below)
 - :math:`C(\theta,\dot{\theta})` uses Christoffel symbols 
 - :math:`G(\theta)` considers gravitational potential energy
 - :math:`J^T(\theta)F_{ext}` maps external forces to joint space
 
 **Mass Matrix Computation**
 
-The mass matrix is computed using the articulated body method:
+The mass matrix is accumulated link by link from body Jacobians of each link's
+centre-of-mass frame (Modern Robotics, section 8.3):
 
 .. math::
 
-   M_{ij} = \text{Tr}(Ad_{T_{0j}}^T G_j Ad_{T_{0j}} S_i S_j^T)
+   M(\theta) = \sum_k J_k^T(\theta)\, G_k\, J_k(\theta)
 
 Where:
-- :math:`Ad_{T_{0j}}` is the adjoint transformation from base to link j
-- :math:`G_j` is the spatial inertia matrix of link j  
-- :math:`S_i` is the screw axis of joint i
+
+- :math:`J_k` is the 6 x n body Jacobian of link k's centre of mass (columns
+  of joints downstream of link k are zero)
+- :math:`G_k` is the spatial inertia matrix of link k
 
 Summary
 -------

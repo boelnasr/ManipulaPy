@@ -57,7 +57,6 @@ Trajectory Kernels
      - **Tf** (*float*) -- Total trajectory time
      - **N** (*int*) -- Number of trajectory points
      - **method** (*int*) -- Time scaling method (1=linear, 3=cubic, 5=quintic)
-     - **stream** (*int*) -- CUDA stream for kernel execution
 
    .. note::
       All trajectory kernels are safe at ``N <= 1`` (returns ``tau = 0``
@@ -85,7 +84,6 @@ Trajectory Kernels
      - **Tf** (*float*) -- Total trajectory duration
      - **N** (*int*) -- Number of trajectory points
      - **method** (*int*) -- Time-scaling method (1=linear, 3=cubic, 5=quintic)
-     - **stream** (*int*) -- CUDA stream for kernel execution
 
    .. versionchanged:: 1.3.2
       Each thread now computes its own time scaling (no shared-memory
@@ -108,7 +106,6 @@ Trajectory Kernels
      - **N** (*int*) -- Number of trajectory timesteps
      - **method** (*int*) -- Time-scaling method (1=linear, 3=cubic, 5=quintic)
      - **batch_size** (*int*) -- Number of trajectory batches
-     - **stream** (*int*) -- CUDA stream for kernel execution
 
    .. versionchanged:: 1.3.2
       Per-thread time scaling replaces the previous shared-memory layout
@@ -135,7 +132,6 @@ Dynamics Kernels
      - **M** (*cuda.device_array*) -- Full mass matrix
      - **torques_trajectory** (*cuda.device_array*) -- Output joint torque trajectory
      - **torque_limits** (*cuda.device_array*) -- Joint torque limits
-     - **stream** (*int*) -- CUDA stream for kernel execution
 
 .. autofunction:: forward_dynamics_kernel
 
@@ -157,7 +153,6 @@ Dynamics Kernels
      - **dthetamat** (*cuda.device_array*) -- Output joint velocity trajectory
      - **ddthetamat** (*cuda.device_array*) -- Output joint acceleration trajectory
      - **joint_limits** (*cuda.device_array*) -- Joint position limits
-     - **stream** (*int*) -- CUDA stream for kernel execution
 
    .. versionchanged:: 1.3.2
       Each thread now integrates from the initial state up to its own
@@ -187,11 +182,11 @@ Potential Field Kernels
      - **potential** (*cuda.device_array*) -- Output array for computed potential values
      - **gradient** (*cuda.device_array*) -- Output array for computed gradient vectors
      - **influence_distance** (*float*) -- Distance threshold for obstacle influence
-     - **stream** (*int*) -- CUDA stream for kernel execution
 
 .. autofunction:: attractive_potential_kernel
 
-   Legacy CUDA kernel for attractive potential field computation.
+   Deprecated legacy entry point. It only raises ``RuntimeError``; use
+   :func:`fused_potential_gradient_kernel` instead.
 
    **Parameters:**
 
@@ -201,7 +196,8 @@ Potential Field Kernels
 
 .. autofunction:: repulsive_potential_kernel
 
-   Legacy CUDA kernel for repulsive potential field computation.
+   Deprecated legacy entry point. It only raises ``RuntimeError``; use
+   :func:`fused_potential_gradient_kernel` instead.
 
    **Parameters:**
 
@@ -212,7 +208,8 @@ Potential Field Kernels
 
 .. autofunction:: gradient_kernel
 
-   Legacy CUDA kernel for numerical gradient computation.
+   Deprecated legacy entry point. It only raises ``RuntimeError``; use
+   :func:`fused_potential_gradient_kernel` instead.
 
    **Parameters:**
 
@@ -228,19 +225,6 @@ High-Level Wrappers
 .. autofunction:: optimized_trajectory_generation
 
    Generates an optimized trajectory using CUDA acceleration with automatic memory management.
-
-   **Parameters:**
-
-     - **thetastart** (*np.ndarray*) -- Initial joint configuration
-     - **thetaend** (*np.ndarray*) -- Final joint configuration
-     - **Tf** (*float*) -- Total trajectory duration
-     - **N** (*int*) -- Number of trajectory timesteps
-     - **method** (*int*) -- Trajectory generation method (1=linear, 3=cubic, 5=quintic)
-     - **use_pinned** (*bool*) -- Use pinned memory for faster GPU transfers
-
-   **Returns:**
-
-     - **tuple** -- (trajectory positions, trajectory velocities, trajectory accelerations)
 
 .. autofunction:: optimized_potential_field
 
@@ -262,19 +246,6 @@ High-Level Wrappers
 
    Efficiently generate batch trajectories using CUDA acceleration.
 
-   **Parameters:**
-
-     - **thetastart_batch** (*np.ndarray*) -- Batch of initial joint configurations
-     - **thetaend_batch** (*np.ndarray*) -- Batch of final joint configurations
-     - **Tf** (*float*) -- Total trajectory duration
-     - **N** (*int*) -- Number of trajectory timesteps
-     - **method** (*int*) -- Trajectory generation method identifier (1=linear, 3=cubic, 5=quintic)
-     - **use_pinned** (*bool*) -- Use pinned memory for faster GPU transfers
-
-   **Returns:**
-
-     - **tuple** -- Batch of trajectory positions, velocities, and accelerations
-
 ----------------------
 CPU Fallback Functions
 ----------------------
@@ -282,18 +253,6 @@ CPU Fallback Functions
 .. autofunction:: trajectory_cpu_fallback
 
    Compute trajectory positions, velocities, and accelerations on the CPU when CUDA is unavailable.
-
-   **Parameters:**
-
-     - **thetastart** (*np.ndarray*) -- Initial joint configurations
-     - **thetaend** (*np.ndarray*) -- Target joint configurations
-     - **Tf** (*float*) -- Total trajectory duration
-     - **N** (*int*) -- Number of trajectory points to generate
-     - **method** (*int*) -- Time scaling method (1=linear, 3=cubic, 5=quintic)
-
-   **Returns:**
-
-     - **tuple** -- (positions, velocities, accelerations) arrays
 
 -------------------
 Memory Management
@@ -306,7 +265,7 @@ Memory Management
    **Parameters:**
 
      - **shape** (*tuple*) -- Array dimensions
-     - **dtype** (*np.dtype*) -- Data type
+     - **dtype** (*np.dtype*) -- Data type (default: ``np.float32``)
 
    **Returns:**
 
@@ -324,14 +283,6 @@ Memory Management
 
    Helper function for pinned memory H2D transfers.
 
-   **Parameters:**
-
-     - **arr** (*np.ndarray*) -- Array to transfer to device
-
-   **Returns:**
-
-     - **cuda.device_array** -- Device array with data transferred
-
 -------------------
 Grid Configuration
 -------------------
@@ -340,28 +291,9 @@ Grid Configuration
 
    Create a 1D grid configuration for CUDA kernel launch with optimal thread and block sizing.
 
-   **Parameters:**
-
-     - **size** (*int*) -- Total number of elements or work items to process
-     - **threads** (*int*) -- Desired number of threads per block
-
-   **Returns:**
-
-     - **tuple** -- ((blocks,), (threads,)) for kernel launch configuration
-
 .. autofunction:: make_2d_grid
 
    Compute optimal 2D grid configuration for CUDA kernel launch.
-
-   **Parameters:**
-
-     - **N** (*int*) -- First dimension of problem space
-     - **num_joints** (*int*) -- Second dimension of problem space
-     - **block_size** (*tuple*) -- Initial suggested block dimensions
-
-   **Returns:**
-
-     - **tuple** -- ((blocks_x, blocks_y), (threads_x, threads_y))
 
 -------------------
 Performance Tools
@@ -373,13 +305,14 @@ Performance Tools
 
    **Parameters:**
 
-     - **kernel_name** (*str*) -- Name of the kernel to benchmark
-     - ***args** -- Arguments to pass to the kernel function
-     - **num_runs** (*int*) -- Number of times to run the kernel
+     - **kernel_name** (*str*) -- Routine to benchmark: ``"trajectory"``, ``"potential_field"`` or ``"batch_trajectory"``
+     - ***args** -- Positional arguments forwarded to that routine
+     - **num_runs** (*int*) -- Number of timed runs (default: 10)
+     - **warmup_runs** (*int*) -- Untimed warm-up runs (default: 2)
 
    **Returns:**
 
-     - **dict or None** -- Performance metrics including average, std, min/max times
+     - **dict or None** -- Timing statistics (average, std, min/max, median in seconds); None when CUDA is unavailable
 
 .. autofunction:: profile_start
 
@@ -387,7 +320,7 @@ Performance Tools
 
 .. autofunction:: profile_stop
 
-   Stop CUDA profiling.
+   Stop CUDA profiling and return the collected kernel statistics as a ``dict`` (empty if profiling failed).
 
 .. autofunction:: _best_2d_config
 
@@ -416,18 +349,21 @@ Module Constants
 
 .. autodata:: FAST_MATH
 
-   **bool** -- Whether fast math optimizations are enabled
+   **bool** -- Whether fast math optimizations are enabled (read from ``MANIPULAPY_FASTMATH``, on by default)
 
 .. autodata:: float_t
 
-   **type** -- Float precision type (float32 or float16)
+   **type** -- Float precision type used by the kernels (always ``numpy.float32``)
 
 ----------------------
 Environment Variables
 ----------------------
 
 **MANIPULAPY_FASTMATH**
-   Set to "1" to enable fast math optimizations (~2x speedup with relaxed IEEE 754 compliance)
+   Fast math is on by default (``"1"``). Set to ``"0"`` to disable it and keep strict IEEE 754 behaviour in the JIT-compiled kernels.
 
-**MANIPULAPY_USE_FP16**
-   Set to "1" to use 16-bit floating point precision for memory-bound kernels
+**MANIPULAPY_USE_PINNED_MEMORY**
+   Set to ``"1"``, ``"true"`` or ``"yes"`` to opt in to pinned host memory for host-to-device transfers. Off by default because ``cuda.pinned_array`` crashes the process on some numba and driver combinations.
+
+**MANIPULAPY_SKIP_CUDA_PROBE**
+   Set to ``"1"`` to skip the subprocess that checks at import time whether the CUDA driver initializes cleanly.

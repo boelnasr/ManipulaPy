@@ -27,7 +27,7 @@ Most Python robotics packages cover one slice well — kinematics, simulation, o
 
 - **Unified surface** — kinematics, dynamics, control, planning, simulation, and vision share the same `SerialManipulator` / `ManipulatorDynamics` objects.
 - **Differentiable, on four backends** — the same kinematics and dynamics run on NumPy, CuPy, PyTorch, or JAX behind one dispatch API. Under PyTorch and JAX the core math is autodiff-safe, so `∂FK/∂θ` and `∂(inverse dynamics)/∂θ` come straight from `torch.autograd` or `jax.grad` — no finite differences, no second implementation to keep in sync.
-- **GPU when it pays, CPU when it doesn't** — CUDA trajectory and dynamics kernels auto-switch on problem size; the default install is lightweight (NumPy/SciPy/Matplotlib/Numba/Pillow) and heavy deps live behind optional extras.
+- **GPU when it pays, CPU when it doesn't** — CUDA trajectory and dynamics kernels auto-switch on problem size once the CuPy backend is selected; the default install is lightweight (NumPy/SciPy/Matplotlib/Numba/Pillow/defusedxml) and heavy deps live behind optional extras.
 - **Production-ready URDF** — native NumPy 2.0–compatible parser with `package://`, `file://`, and ROS package discovery built in.
 - **25 bundled robots** — Universal Robots, Fanuc, KUKA, Kinova, Franka, UFactory, Robotiq, ABB. Load any of them by name.
 
@@ -85,7 +85,7 @@ CUDA/GPU features are not available on macOS — the `[cuda]` extra is skipped a
 |---|---|---|
 | **Python** | 3.11 – 3.14 | CI matrix runs all four; 3.13 and 3.14 added, 3.9 and 3.10 dropped in v1.5.0 |
 | **OS** | Linux (primary) · macOS · Windows | CUDA extras Linux-only |
-| **CPU stack** | NumPy ≥ 2.0,< 3.0 · SciPy ≥ 1.13 · Numba ≥ 0.60 · Matplotlib ≥ 3.9 · Pillow ≥ 8.0 | Installed by default |
+| **CPU stack** | NumPy ≥ 2.0,< 3.0 · SciPy ≥ 1.13 · Numba ≥ 0.60 · Matplotlib ≥ 3.9 · Pillow ≥ 8.0 · defusedxml ≥ 0.7.1 | Installed by default |
 | **GPU stack** | CUDA 12.x via `[cuda]` · CUDA 11.x via `[gpu-cuda11]` | NVIDIA, compute capability ≥ 6.0 |
 | **Simulation** | PyBullet ≥ 3.2 | Optional, `[simulation]` extra |
 | **Vision** | OpenCV ≥ 4.8.1 · Ultralytics ≥ 8.4 · PyTorch ≥ 2.7.1 | Optional, `[vision]` extra |
@@ -130,7 +130,7 @@ traj = planner.joint_trajectory(
 print(f"trajectory: {traj['positions'].shape[0]} points")
 ```
 
-That snippet runs end-to-end on a default `pip install ManipulaPy` — no GPU required. With the `[cuda]` extra installed, the planner transparently routes large problems (≥ ~1000 waypoints) through the CUDA kernels for 40×+ speedup.
+That snippet runs end-to-end on a default `pip install ManipulaPy` — no GPU required. With the `[cuda]` extra installed and the CuPy backend selected (`from ManipulaPy.backend import set_backend; set_backend("cupy")`; NumPy stays the default), the planner routes large problems (roughly 1000 waypoints or more, depending on the GPU) through the CUDA kernels for 40×+ speedup.
 
 ---
 
@@ -445,7 +445,7 @@ The full release notes are in [CHANGELOG.md](CHANGELOG.md).
 - **Python 3.11–3.14 and NumPy 2.5** — Python 3.9 and 3.10 are dropped, and
   `numba` is bounded `>=0.60,<0.68` so NumPy 2.5 installs.
 - **Security hardening** — URDF and xacro XML is parsed through `defusedxml`
-  (XML that declares entities is refused), and every CI install is hash-locked.
+  (XML that declares entities is refused), and every CI install except the TPU contract run on the remote Colab or TPU VM is hash-locked.
 
 ## What's new in v1.4.0
 
@@ -520,7 +520,7 @@ Median is the right number for typical poses; mean is dragged up by the long tai
 
 ### GPU acceleration
 
-With the `[cuda]` extra installed (`pip install "ManipulaPy[cuda]"`), the trajectory planner, batch trajectory generator, inverse dynamics over a trajectory, and Monte-Carlo workspace sampler all route through Numba / CuPy CUDA kernels. The planner falls back to CPU below its adaptive `N * joints` threshold so small problems don't pay PCIe transfer overhead.
+With the `[cuda]` extra installed (`pip install "ManipulaPy[cuda]"`) and the CuPy backend selected (`set_backend("cupy")`), the trajectory planner, batch trajectory generator, inverse dynamics over a trajectory, and Monte-Carlo workspace sampler all route through Numba / CuPy CUDA kernels. The planner falls back to CPU below its adaptive `N * joints` threshold so small problems don't pay PCIe transfer overhead.
 
 Speedups are workload- and GPU-dependent — reproduce on your own hardware with:
 
@@ -537,7 +537,7 @@ The full benchmark suite (`Benchmark/README.MD`) covers kinematics, dynamics, tr
 
 Bug reports, feature requests, and pull requests welcome. The flow is documented in [`CONTRIBUTING.md`](CONTRIBUTING.md); the short version:
 
-1. Fork → branch → make the change → `python -m pytest tests/ -q` should be green.
+1. Fork → branch → make the change → `python -m pytest tests/ -q --ignore=tests/test_tpu_contract.py` should be green (the TPU contract needs a real TPU).
 2. New behavior needs a regression test in `tests/test_v132_regressions.py` (or a sibling file).
 3. Surgical edits over speculative refactors.
 4. Open a PR against `main`. CI runs Python 3.11 – 3.14.

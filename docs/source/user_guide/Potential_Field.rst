@@ -10,7 +10,7 @@ This comprehensive guide covers the potential field path-planning tools in Manip
 .. note::
    **New in v1.4:** the field computations dispatch through the compute backend
    and run on NumPy, CuPy, PyTorch or JAX. They carry **no gradient
-   guarantee**: obstacle handling uses SciPy's ``ConvexHull``, which is
+   guarantee**: ``CollisionChecker`` uses SciPy's ``ConvexHull``, which is
    host-only, so the backend arrays are converted at that boundary. The
    *analytic* field gradient documented below is unrelated to autodiff — it is
    computed in closed form. See the :doc:`Compute Backends guide <Backends>`.
@@ -60,12 +60,14 @@ An inverse-distance repulsive potential, active only within an influence distanc
    U_{\mathrm{rep}}(\mathbf{q})
      = \sum_{i}
        \begin{cases}
-         \frac{1}{2} k_{\mathrm{rep}} \left(\frac{1}{d_i} - \frac{1}{d_0}\right)^2
+         20\,k_{\mathrm{rep}} \left(\frac{1}{d_i} - \frac{1}{d_0}\right)^2
            & \text{if } d_i \leq d_0,\\
          0 & \text{if } d_i > d_0,
        \end{cases}
 
-where :math:`d_i = \|\mathbf{q} - \mathbf{o}_i\|` and :math:`k_{\mathrm{rep}} > 0`.
+where :math:`d_i = \|\mathbf{q} - \mathbf{o}_i\|` and :math:`k_{\mathrm{rep}} > 0`. The
+factor 20 is the implementation's fixed scaling (``compute_repulsive_potential`` returns
+``10 * sum(2 * k_rep * (1/d - 1/d_0)**2)``).
 
 Total Potential and Gradient
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -94,9 +96,12 @@ Closed-form gradients:
 .. math::
    \nabla U_{\mathrm{rep}}(\mathbf{q})
      = \sum_{i: d_i \leq d_0}
-       k_{\mathrm{rep}}
+       -40\,k_{\mathrm{rep}}
        \left(\frac{1}{d_i} - \frac{1}{d_0}\right)
        \frac{1}{d_i^3} (\mathbf{q} - \mathbf{o}_i).
+
+If :math:`\mathbf{q}` coincides with an obstacle point (:math:`d_i < 10^{-10}`), the
+repulsive term is :math:`k_{\mathrm{rep}}` along the first coordinate axis.
 
 Class Reference
 ---------------
@@ -116,7 +121,7 @@ Ensure required packages are installed:
 
 .. code-block:: bash
 
-   pip install ManipulaPy[core] scipy
+   pip install ManipulaPy
 
 Usage Examples
 --------------

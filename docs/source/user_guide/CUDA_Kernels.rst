@@ -5,11 +5,12 @@ This guide covers the **CUDA acceleration** features in ManipulaPy, which provid
 
 .. note::
    **New in v1.4:** these Numba CUDA kernels sit **outside** array-backend
-   dispatch. They take device pointers rather than backend arrays, so they run
-   unchanged whichever backend is active, and they are not part of the
-   differentiable contract. Selecting the ``cupy`` backend changes where the
-   core kinematics and dynamics math runs, not which kernel is launched. See
-   the :doc:`Compute Backends guide <Backends>`.
+   dispatch. They take device pointers rather than backend arrays, and they are
+   not part of the differentiable contract. They launch only while the
+   ``cupy`` backend is active (``set_backend("cupy")``), the one backend with
+   ``gpu_capable = True``; under NumPy, PyTorch or JAX the planners take the
+   CPU path even on a CUDA machine. See the
+   :doc:`Compute Backends guide <Backends>`.
 
 .. contents:: **Quick Navigation**
    :local:
@@ -98,11 +99,11 @@ Installation Options
 
 .. code-block:: bash
 
-   # For CUDA 11.x systems
-   pip install cupy-cuda11x numba ManipulaPy
+   # For CUDA 11.x systems (numba is already a core dependency)
+   pip install ManipulaPy[gpu-cuda11]
 
-   # For CUDA 12.x systems  
-   pip install cupy-cuda12x numba ManipulaPy
+   # For CUDA 12.x systems
+   pip install ManipulaPy[cuda]
 
 **Option 2: CPU-Only Installation**
 
@@ -197,8 +198,10 @@ Computes required joint torques for given motion trajectories.
 **Features:**
 
 - Parallel computation across trajectory points
-- Includes mass matrix, Coriolis, and gravity effects
-- Automatic torque limit enforcement
+- Simplified per-joint model (diagonal inertia from ``Glist``, a linear
+  velocity-coupling term from ``Slist``, and the z component of gravity), not
+  the full recursive Newton-Euler; ``Ftip`` and ``M`` are unused
+- Torques are clamped to ``torque_limits``
 
 **forward_dynamics_kernel**
 
@@ -214,32 +217,20 @@ Simulates robot motion given applied torques.
 Potential Field Kernels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**attractive_potential_kernel**
+**fused_potential_gradient_kernel**
 
-Computes attractive potential fields for path planning.
-
-.. code-block:: python
-
-   @cuda.jit
-   def attractive_potential_kernel(positions, goal, potential):
-
-**repulsive_potential_kernel**
-
-Computes repulsive potential fields around obstacles.
+Computes the combined attractive and repulsive potential and its gradient for
+each query position in one launch. Available only when CUDA is available.
 
 .. code-block:: python
 
    @cuda.jit
-   def repulsive_potential_kernel(positions, obstacles, potential, influence_distance):
+   def fused_potential_gradient_kernel(
+       positions, goal, obstacles, potential, gradient, influence_distance):
 
-**gradient_kernel**
-
-Computes gradients of potential fields for navigation.
-
-.. code-block:: python
-
-   @cuda.jit
-   def gradient_kernel(potential, gradient):
+The legacy ``attractive_potential_kernel``, ``repulsive_potential_kernel`` and
+``gradient_kernel`` names still exist but only raise ``RuntimeError`` pointing
+to the fused kernel.
 
 Using GPU Acceleration
 -------------------------
@@ -538,6 +529,11 @@ Automatic Fallback System
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The ManipulaPy modules automatically fall back to CPU computation when GPU acceleration is not available:
+
+CUDA is probed once at import, in a throwaway subprocess so a broken driver
+cannot crash the interpreter. Set ``NUMBA_DISABLE_CUDA=1`` to skip the probe and
+force CPU mode. The GPU path also needs the ``cupy`` backend to be active (see
+the note at the top of this page).
 
 .. code-block:: python
 
@@ -1384,7 +1380,7 @@ Getting Started Checklist
 Installation and Setup
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-1. **✅ Install CUDA support**: ``pip install cupy-cuda11x numba ManipulaPy``
+1. **✅ Install CUDA support**: ``pip install ManipulaPy[cuda]`` (CUDA 12) or ``pip install ManipulaPy[gpu-cuda11]``
 
 2. **✅ Verify installation**: Check ``cuda.is_available()``
 
@@ -1413,7 +1409,7 @@ Quick Start Guide
    robot = urdf_processor.serial_manipulator
    dynamics = urdf_processor.dynamics
    
-   # 3. Create trajectory planner (GPU acceleration automatic)
+   # 3. Create trajectory planner (GPU used when CUDA is present and the cupy backend is active)
    joint_limits = [(-np.pi, np.pi)] * len(dynamics.Glist)
    planner = TrajectoryPlanning(robot, "your_robot.urdf", dynamics, joint_limits)
    
@@ -1510,7 +1506,7 @@ The ManipulaPy CUDA Kernels module provides significant performance improvements
 
 - **Memory Efficiency**: Optimized GPU memory management
 
-The GPU acceleration is built into ManipulaPy's core modules like ``TrajectoryPlanning``, so you can benefit from it without changing your existing code - just install the CUDA dependencies and ManipulaPy will automatically use GPU acceleration when available.
+The GPU acceleration is built into ManipulaPy's core modules like ``TrajectoryPlanning``, so you can benefit from it without changing your existing code - just install the CUDA dependencies, select the ``cupy`` backend (``set_backend("cupy")``), and ManipulaPy will use GPU acceleration when available.
 
 For additional support and advanced usage patterns, refer to the `ManipulaPy documentation <https://manipulapy.readthedocs.io>`_ and `GitHub repository <https://github.com/manipulapy/ManipulaPy>`_.
 

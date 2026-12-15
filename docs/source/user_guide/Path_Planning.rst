@@ -7,7 +7,9 @@ This guide covers the highly optimized trajectory planning capabilities in Manip
    **New in v1.4:** the array math here dispatches through the compute backend
    and runs on NumPy, CuPy, PyTorch or JAX, but carries **no gradient
    guarantee** — the Numba CUDA kernels and the collision stage are host-bound.
-   See the :doc:`Compute Backends guide <Backends>`.
+   The GPU path is taken only while the ``cupy`` backend is active; with
+   ``use_cuda=True`` and any other backend the constructor raises
+   ``RuntimeError``. See the :doc:`Compute Backends guide <Backends>`.
 
 Introduction
 --------------
@@ -93,7 +95,7 @@ Basic Setup with Optimizations
        joint_limits=joint_limits,
        torque_limits=torque_limits,
        use_cuda=None,            # Auto-detect (None/True/False)
-       cuda_threshold=100,       # Min problem size for GPU
+       cuda_threshold=100,       # Floor for N*joints; on a GPU raised to an SM-based minimum
        memory_pool_size_mb=256,  # GPU memory pool size
        enable_profiling=False    # Disable profiling for production
    )
@@ -1662,7 +1664,7 @@ Step-by-step migration guide for existing code:
        print("\n7. TROUBLESHOOTING:")
        print("   • GPU not detected? Check CUDA installation")
        print("   • Memory errors? Reduce memory_pool_size_mb")
-       print("   • Performance regression? Check cuda_threshold")
+       print("   • Performance regression? Check planner.cpu_threshold")
        print("   • Need CPU-only? Set use_cuda=False")
        
        return True
@@ -1687,7 +1689,7 @@ Real-world configuration examples for different use cases:
        print("1. HIGH-THROUGHPUT BATCH PROCESSING:")
        batch_config = {
            'use_cuda': True,              # Force GPU usage
-           'cuda_threshold': 50,          # Low threshold for maximum GPU usage
+           'cuda_threshold': 50,          # Floor only: on a GPU the SM-based minimum still applies
            'memory_pool_size_mb': 2048,   # Large memory pool for batch ops
            'enable_profiling': True       # Monitor performance
        }
@@ -1860,9 +1862,9 @@ The optimized `TrajectoryPlanning` class provides significant performance improv
 
 **Configuration Guidelines:**
 
-- **High-throughput**: `cuda_threshold=50`, large `memory_pool_size_mb`
+- **High-throughput**: `use_cuda=True`, large `memory_pool_size_mb` (`cuda_threshold` is only a floor: on a GPU the planner uses `max(cuda_threshold, SM count * 500 or 1000 / joints)`, so a small value does not force the GPU path)
 
-- **Real-time**: `cuda_threshold=200`, moderate memory pool
+- **Real-time**: moderate memory pool; raise `cuda_threshold` (for example 200) to keep small problems on the CPU
 
 - **Embedded**: `use_cuda=False`, minimal memory footprint
 

@@ -60,7 +60,7 @@ The velocity relationship between joint space and Cartesian space:
    \dot{\mathbf{x}} = \mathbf{J}(\mathbf{q}) \dot{\mathbf{q}}
 
 where:
-- :math:`\dot{\mathbf{x}} \in \mathbb{R}^6` is the end-effector twist (linear + angular velocity)
+- :math:`\dot{\mathbf{x}} \in \mathbb{R}^6` is the end-effector twist (angular + linear velocity, in the order :math:`[\omega; v]`)
 - :math:`\mathbf{J}(\mathbf{q}) \in \mathbb{R}^{6 \times n}` is the Jacobian matrix
 - :math:`\dot{\mathbf{q}} \in \mathbb{R}^n` is the joint velocity vector
 
@@ -253,18 +253,17 @@ Core Analysis Methods
    Initialize singularity analysis for a given robot.
 
    :param SerialManipulator serial_manipulator: Robot model from ManipulaPy.kinematics
-   :raises TypeError: If serial_manipulator is not a valid SerialManipulator instance
 
 .. py:method:: singularity_analysis(thetalist) -> bool
    :no-index:
 
-   Detect exact singularities using Jacobian determinant.
+   Detect singularities from the smallest singular value of the space Jacobian.
 
    :param np.ndarray thetalist: Joint angles in radians (shape: n_joints,)
    :return: True if configuration is singular
    :rtype: bool
 
-   Uses threshold of 1e-4 for determinant comparison. For more nuanced analysis,
+   Returns True when the smallest singular value is below 1e-4 (any Jacobian shape). For more nuanced analysis,
    use :py:meth:`condition_number` or :py:meth:`near_singularity_detection`.
 
    .. code-block:: python
@@ -339,13 +338,14 @@ Visualization Methods
 .. py:method:: plot_workspace_monte_carlo(joint_limits, num_samples=10000)
    :no-index:
 
-   Generate workspace boundary using Monte Carlo sampling with optional GPU acceleration.
+   Generate workspace boundary using Monte Carlo sampling. The joint samples are drawn
+   by a Numba CUDA kernel, so this method needs a CUDA-capable GPU.
 
    :param list joint_limits: List of (min, max) tuples for each joint
    :param int num_samples: Number of random samples (default: 10000)
 
-   Creates 3D convex hull visualization of reachable workspace. Uses CUDA acceleration
-   when available for faster sampling of large point clouds.
+   Creates 3D convex hull visualization of reachable workspace (the forward
+   kinematics and the hull run on the host).
 
    .. code-block:: python
 

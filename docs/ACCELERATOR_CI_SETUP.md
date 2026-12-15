@@ -174,7 +174,9 @@ job additionally requires the PR head repository to equal `boelnasr/ManipulaPy`.
 
 ### 1.5 Verify
 
-Push to `release/v1.4` and confirm all four previously-skipped jobs now run:
+Open or update a pull request into `main` (`test.yml` also runs on pushes to
+`main`, `develop`, `release/v1.4` and `v*.*.*` tags) and confirm all four
+previously-skipped jobs now run:
 
 ```bash
 gh api repos/boelnasr/ManipulaPy/actions/runs/<RUN_ID>/jobs \
@@ -255,10 +257,19 @@ Getting this wrong produces an OIDC failure that does not name the cause.
 Settings → Environments → **New environment** → `tpu-release`.
 
 - add yourself as a **required reviewer**;
-- restrict deployment branches to `release/v1.4` and tag pattern `v1.4.*`.
+- restrict deployment branches to the release branch you dispatch from
+  (`release/v1.5.0` for 1.5.0) and tag pattern `v1.5.*`.
 
-The `tpu-contract` job declares `environment: tpu-release`. Without the
+`tpu-release.yml` has no branch or tag trigger. It runs on `workflow_dispatch`
+and `workflow_call` only, so the ref the environment checks is the branch
+chosen when you dispatch it (or the ref of a workflow that calls it). The
+`tpu-contract` job declares `environment: tpu-release`. Without the
 environment the job fails immediately.
+
+The TPU VM image (`v2-tpuv5-litepod`) must provide Python 3.12 or newer,
+because the `jax-tpu` extra installs nothing below that. Check it once the
+quota is granted. The driver the job runs on the VM installs `.[dev,jax-tpu]`
+with a plain `pip install`, not from a hash-locked file.
 
 ### 2.5 Verify
 
@@ -492,10 +503,11 @@ commit does not count. Confirm the tag points at the SHA that CI ran.
 project id instead of the number; the provider's attribute condition does not
 match the branch or tag being run; or the principal binding was never applied.
 
-**The attribute condition rejects a v1.5 tag.** Known limitation. The condition
-hardcodes `refs/heads/release/v1.4` and tag prefix `refs/tags/v1.4`, so it must
-be widened when the next release branch is cut. The failure presents as a
-permission error, not as a stale-condition message.
+**The attribute condition rejects a ref.** Known limitation. The condition
+hardcodes `refs/heads/release/v1.5.0` and tag prefix `refs/tags/v1.5`, so it
+must be widened when the next release branch is cut (a 1.6 branch or tag is
+rejected until then). The failure presents as a permission error, not as a
+stale-condition message.
 
 ---
 

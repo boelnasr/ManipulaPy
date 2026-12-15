@@ -171,9 +171,10 @@ slow failure detection for everyone else:
 JAX pays off when you ``jit`` a whole computation or batch with ``vmap``, where
 the dispatch overhead is compiled away. It does not pay off for one-shot calls.
 
-For raw throughput on large batches, CuPy remains the fastest option, and the
-Numba CUDA kernels are still used for trajectory generation regardless of the
-active backend.
+For raw throughput on large batches, CuPy remains the fastest option. The
+Numba CUDA trajectory kernels launch only while the ``cupy`` backend is active
+(it is the only backend with ``gpu_capable = True``); under NumPy, PyTorch or
+JAX, trajectory generation takes the CPU path even on a CUDA machine.
 
 JAX and float64
 ---------------

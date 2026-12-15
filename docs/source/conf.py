@@ -17,24 +17,24 @@ class Mock(MagicMock):
 # Mock all heavy dependencies before any other imports
 MOCK_MODULES = [
     # Deep Learning / GPU
-    "torch", "cupy", "numba", "numba.cuda", "numba.cuda.random", "numba.config",
+    "torch", "cupy",
     "pycuda", "pycuda.driver", "pycuda.autoinit", "tensorflow",
-    
+
     # Robotics / Simulation
     "pybullet", "pybullet_data",
-    
+
     # Computer Vision
     "cv2", "ultralytics", "opencv-python",
-    
-    # Scientific Computing
-    "sklearn", "sklearn.cluster", "scipy", "scipy.spatial", "scipy.linalg",
 
-    # Matplotlib can break autodoc in headless builds—mock it
-    "matplotlib", "matplotlib.pyplot",
+    # Scientific Computing
+    "sklearn", "sklearn.cluster",
 
     # Optional dependencies
-    "plotly", "seaborn", "PIL", "Pillow",
+    "plotly", "seaborn",
 ]
+# numpy, scipy, matplotlib, numba and pillow are core dependencies, so the docs
+# build installs them; mocking them anyway put "<MagicMock id=...>" into rendered
+# signatures and docstrings. MPLBACKEND=Agg below keeps matplotlib headless.
 
 for mod_name in MOCK_MODULES:
     sys.modules[mod_name] = Mock()

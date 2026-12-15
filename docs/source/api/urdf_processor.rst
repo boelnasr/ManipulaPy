@@ -9,10 +9,6 @@ This page documents **ManipulaPy.urdf_processor**, the module for URDF (Unified 
 .. tip::
    For conceptual explanations, see :doc:`../user_guide/URDF_Processor`.
 
------------------
-Quick Navigation
------------------
-
 .. contents::
    :local:
    :depth: 2
@@ -34,11 +30,6 @@ URDFToSerialManipulator Class
 
    .. automethod:: __init__
 
-      **Parameters:**
-
-        - **urdf_name** (*str*) -- Path to the URDF file
-        - **use_pybullet_limits** (*bool*) -- Override URDF joint limits with PyBullet values (default: True)
-
       **Process:**
 
         1. Load URDF using ManipulaPy's native parser
@@ -46,31 +37,9 @@ URDFToSerialManipulator Class
         3. Optionally retrieve joint limits from PyBullet
         4. Create SerialManipulator and ManipulatorDynamics objects
 
-      **Attributes Created:**
-
-        - **urdf_name** (*str*) -- Path to URDF file
-        - **robot** (*ManipulaPy.urdf.URDF*) -- Loaded URDF object
-        - **robot_data** (*dict*) -- Extracted robot parameters
-        - **serial_manipulator** (*SerialManipulator*) -- Kinematics object
-        - **dynamics** (*ManipulatorDynamics*) -- Dynamics object
-
    .. rubric:: URDF Processing
 
    .. automethod:: load_urdf
-
-      **Parameters:**
-
-        - **urdf_name** (*str*) -- Path to the URDF file
-
-      **Returns:**
-
-        - **robot_data** (*dict*) -- Dictionary containing:
-          
-          - **M** (*numpy.ndarray*) -- Home configuration matrix (4×4)
-          - **Slist** (*numpy.ndarray*) -- Space frame screw axes (6×n)
-          - **Blist** (*numpy.ndarray*) -- Body frame screw axes (6×n)
-          - **Glist** (*list*) -- Spatial inertia matrices (6×6 each)
-          - **actuated_joints_num** (*int*) -- Number of actuated joints
 
       **Process:**
 
@@ -81,19 +50,15 @@ URDFToSerialManipulator Class
 
    .. automethod:: _get_joint_limits_from_pybullet
 
-      **Returns:**
-
-        - **joint_limits** (*list*) -- List of (lower, upper) tuples for each revolute joint
-
       **Process:**
 
         1. Connect to PyBullet in DIRECT mode (no GUI)
         2. Load URDF into PyBullet simulation
-        3. Extract joint limits for all revolute joints
-        4. Handle continuous joints with (-π, π) defaults
+        3. Extract limits of revolute and prismatic joints
+        4. Use (-π, π) where PyBullet reports invalid limits (lower > upper, e.g. continuous joints)
         5. Disconnect from PyBullet
 
-      **Note:** Only processes revolute joints, ignoring fixed and other joint types.
+      **Note:** Limits are matched by joint name to the screw-axis chain joints, one per screw column. Joints on other branches are ignored, and a chain joint PyBullet does not report keeps its URDF limit. Raises ``RuntimeError`` if PyBullet is not installed.
 
    .. rubric:: Object Initialization
 
@@ -106,7 +71,7 @@ URDFToSerialManipulator Class
       **Configuration:**
 
         - Uses extracted URDF parameters (M, S_list, B_list)
-        - Applies joint limits from PyBullet or defaults
+        - Applies the URDF joint limits, or the PyBullet ones when ``use_pybullet_limits=True``
         - Computes omega_list from screw axes
 
    .. automethod:: initialize_manipulator_dynamics
@@ -131,17 +96,11 @@ URDFToSerialManipulator Class
 
    .. automethod:: visualize_trajectory
 
-      **Parameters:**
-
-        - **cfg_trajectory** (*numpy.ndarray* or *dict*, optional) -- Joint configurations over time
-        - **loop_time** (*float*) -- Animation duration in seconds (default: 3.0)
-        - **use_collision** (*bool*) -- Enable collision visualization (default: False)
-
       **Trajectory Formats:**
 
-        - **NumPy array:** Shape (n_timesteps, n_joints) with joint angles
+        - **NumPy array:** Shape (n_timesteps, n_joints) with joint angles, one column per chain joint (``ValueError`` on a column mismatch)
 
-        - **Dictionary:** {joint_name: [angles...]} mapping joint names to angle sequences
+        - **Dictionary:** {joint_name: [angles...]} with one entry for every actuated joint (``ValueError`` otherwise)
 
         - **None:** Uses default motion from 0 to π/2 for all joints
 
@@ -154,13 +113,6 @@ URDFToSerialManipulator Class
    .. rubric:: Utilities
 
    .. automethod:: print_joint_info
-
-      **Returns:**
-
-        - **joint_info** (*dict*) -- Dictionary containing:
-          
-          - **num_joints** (*int*) -- Total number of joints
-          - **joint_names** (*list*) -- Names of all joints in order
 
       **Purpose:** Inspect joint structure without console output.
 
@@ -237,15 +189,15 @@ Usage Examples
 
 **Joint Limits Configuration**::
 
-   # Use PyBullet joint limits (default)
+   # Override the URDF limits with PyBullet's (opt-in; default is False)
    processor_pb = URDFToSerialManipulator("robot.urdf", use_pybullet_limits=True)
    
-   # Use default limits (-π, π)
+   # Use the limits from the URDF (default)
    processor_default = URDFToSerialManipulator("robot.urdf", use_pybullet_limits=False)
    
    # Compare joint limits
    print("PyBullet limits:", processor_pb.serial_manipulator.joint_limits)
-   print("Default limits:", processor_default.serial_manipulator.joint_limits)
+   print("URDF limits:", processor_default.serial_manipulator.joint_limits)
 
 **Robot Visualization**::
 
@@ -271,15 +223,10 @@ Usage Examples
 
 **Trajectory Animation with Dictionary**::
 
-   # Get joint names
-   joint_info = processor.print_joint_info()
-   joint_names = joint_info["joint_names"]
-   
-   # Create trajectory dictionary
+   # One entry per actuated joint (a dict with fewer keys raises ValueError)
    trajectory_dict = {}
-   for joint_name in joint_names:
-       if "joint" in joint_name.lower():  # Filter actuated joints
-           trajectory_dict[joint_name] = [0, np.pi/4, np.pi/2, np.pi/4, 0]
+   for joint in processor.robot.actuated_joints:
+       trajectory_dict[joint.name] = [0, np.pi/4, np.pi/2, np.pi/4, 0]
    
    processor.visualize_trajectory(trajectory_dict, loop_time=4.0)
 
@@ -354,7 +301,7 @@ Key Features
 
 - **Automatic parameter extraction** from URDF files using the native parser
 
-- **PyBullet integration** for accurate joint limit retrieval
+- **Optional PyBullet integration** for joint limit retrieval (``use_pybullet_limits=True``)
 
 - **Dual object creation** (SerialManipulator + ManipulatorDynamics)
 

@@ -4,7 +4,7 @@
 Installation Guide
 ==================
 
-ManipulaPy 1.4.0 ships with a **lightweight default install** and a set
+ManipulaPy 1.5.0 ships with a **lightweight default install** and a set
 of **optional extras** that pull in heavy or platform-specific
 dependencies on demand. Most workflows only need one or two extras.
 
@@ -22,7 +22,7 @@ System Requirements
    * - OS
      - Linux, macOS, Windows
    * - GPU (optional)
-     - NVIDIA CUDA 11.x (driver >= 470) or 12.x (driver >= 535)
+     - NVIDIA CUDA 11.x (driver >= 470) or 12.x (driver >= 525)
    * - PyBullet (optional)
      - Required only for simulation; CPU-only, no GPU needed
 
@@ -33,7 +33,8 @@ Default install
 
    pip install ManipulaPy
 
-This pulls in only **NumPy 2.x, SciPy, Matplotlib, Numba, and Pillow**.
+This pulls in only **NumPy 2.x, SciPy, Matplotlib, Numba, Pillow, and
+defusedxml** (the URDF/xacro XML parser's hardening layer).
 Kinematics, dynamics, control, native URDF parsing, and CPU trajectory
 generation work out of the box.
 
@@ -68,10 +69,10 @@ Optional extras
      - PyTorch + scikit-learn (DBSCAN clustering for perception)
      - ``pip install "ManipulaPy[ml]"``
    * - ``[cuda]``
-     - CuPy 12.x for GPU-accelerated kernels (default, driver >= 525)
+     - CuPy 13.x (``cupy-cuda12x``) for GPU-accelerated kernels (default, driver >= 525)
      - ``pip install "ManipulaPy[cuda]"``
    * - ``[gpu-cuda11]``
-     - CuPy 11.x for legacy CUDA 11.x toolchains (driver 470 - 524)
+     - CuPy 13.x (``cupy-cuda11x``) for legacy CUDA 11.x toolchains (driver 470 - 524)
      - ``pip install "ManipulaPy[gpu-cuda11]"``
    * - ``[gpu-cuda12]``
      - Explicit CUDA 12.x alias for ``[cuda]``
@@ -120,10 +121,14 @@ GPU extras detail
 =================
 
 The default ``[cuda]`` extra installs ``cupy-cuda12x`` — the version
-that ships with Ubuntu 22.04's NVIDIA apt repos. Every v1.4.0 release
+that ships with Ubuntu 22.04's NVIDIA apt repos. Every release
 candidate runs the CuPy, PyTorch-CUDA and JAX-CUDA contracts on live
-CUDA hardware before it can be published. For older CUDA 11.x toolchains
-(driver 470 – 524), use the ``[gpu-cuda11]`` extra:
+CUDA hardware before it can be published. CuPy compiles its kernels at run
+time with NVRTC, so ``cupy-cuda12x`` also needs a system CUDA 12 toolkit
+(12.8 or newer for Blackwell GPUs). The CI GPU runner uses the CUDA 12.9
+toolkit; its PyTorch lock is built for CUDA 13.2, which needs driver 580 or
+newer and a GPU of compute capability 7.5 (Turing) or newer. For older
+CUDA 11.x toolchains (driver 470 – 524), use the ``[gpu-cuda11]`` extra:
 
 .. code-block:: bash
 

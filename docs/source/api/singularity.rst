@@ -11,9 +11,6 @@ This page documents **ManipulaPy.singularity**, the module for comprehensive sin
 
 ---
 
-Quick Navigation
-================
-
 .. contents::
    :local:
    :depth: 2
@@ -36,10 +33,6 @@ Singularity Class
 
    .. automethod:: __init__
 
-   **Parameters:**
-   
-   - **serial_manipulator** (*SerialManipulator*) -- Instance of SerialManipulator for kinematic computations
-
 ---
 
 Singularity Detection
@@ -50,29 +43,15 @@ Primary Detection Methods
 
 .. automethod:: Singularity.singularity_analysis
 
-   Analyzes if the manipulator is at a singularity by computing the determinant of the Jacobian matrix.
-   Uses a threshold of 1e-4 for determinant comparison.
-
-   **Parameters:**
-   
-   - **thetalist** (*numpy.ndarray*) -- Array of joint angles in radians
-
-   **Returns:**
-   
-   - **bool** -- True if at singularity (:math:`\lvert \det(J) \rvert` < 1e-4), False otherwise
+   Analyzes if the manipulator is at a singularity from the singular values of the space-frame Jacobian
+   (works for any Jacobian shape). Flags a singularity when the smallest singular value is below 1e-4.
 
 .. automethod:: Singularity.near_singularity_detection
 
    Detects proximity to singularities using condition number analysis.
    
-   **Parameters:**
-   
-   - **thetalist** (*numpy.ndarray*) -- Array of joint angles in radians
-   - **threshold** (*float, optional*) -- Condition number threshold (default: 1e3; was 1e-2 before 1.4.2)
-
-   **Returns:**
-   
-   - **bool** -- True if near singularity (condition number > threshold), False otherwise
+   A singular Jacobian has an infinite condition number and always returns True.
+   The condition number mixes linear (m/s) and angular (rad/s) rows, so it depends on the length unit.
 
 Condition Analysis
 ------------------
@@ -81,13 +60,7 @@ Condition Analysis
 
    Computes the condition number of the Jacobian matrix using singular value decomposition.
    
-   **Parameters:**
-   
-   - **thetalist** (*numpy.ndarray*) -- Array of joint angles in radians
-
-   **Returns:**
-   
-   - **float** -- Condition number of the Jacobian matrix
+   Returns ``inf`` when the ratio is NaN (for example a fully rank-deficient Jacobian).
 
 ---
 
@@ -101,11 +74,6 @@ Ellipsoid Visualization
 
    Generates and plots manipulability ellipsoids for linear and angular velocity components.
    Uses SVD to compute ellipsoid radii and orientations from Jacobian submatrices.
-
-   **Parameters:**
-   
-   - **thetalist** (*numpy.ndarray*) -- Array of joint angles in radians
-   - **ax** (*matplotlib.axes._subplots.Axes3DSubplot, optional*) -- 3D axis for plotting
 
    **Technical Details:**
    
@@ -127,11 +95,6 @@ Monte Carlo Methods
 
    Estimates robot workspace using CUDA-accelerated Monte Carlo sampling.
    Generates random joint configurations and computes reachable end-effector positions.
-
-   **Parameters:**
-   
-   - **joint_limits** (*list*) -- List of (min, max) tuples for each joint
-   - **num_samples** (*int, optional*) -- Number of Monte Carlo samples (default: 10000)
 
    **CUDA Implementation Details:**
    
@@ -164,23 +127,23 @@ All methods rely on the Jacobian matrix computation from the SerialManipulator:
 
 - **Dimensions**: 6×n matrix (6 DOF × n joints)
 
-- **Components**: Upper 3 rows (linear), lower 3 rows (angular)
+- **Components**: The source labels rows 0-2 as linear and rows 3-5 as angular; the Jacobian follows the screw-axis ordering [ω; v] (see :doc:`kinematics`), so check this when reading the ellipsoid plots
 
-Determinant Computation
+Singularity Threshold
 -----------------------
 
-Singularity detection uses numpy.linalg.det() with absolute value comparison:
+Singularity detection uses the smallest singular value of the Jacobian (backend ``svdvals``):
 
 - **Threshold**: 1e-4 (configurable in source)
 
-- **Method**: Direct determinant calculation
+- **Method**: Smallest singular value below the threshold
 
 - **Precision**: Double precision floating point
 
 Condition Number Calculation
 ----------------------------
 
-Uses numpy.linalg.cond() which implements:
+Matches numpy.linalg.cond() (2-norm condition number):
 
 - **Method**: Ratio of largest to smallest singular values
 
@@ -229,7 +192,7 @@ Computational Complexity
      - Primary Operations
    * - ``singularity_analysis``
      - O(n³)
-     - Jacobian + determinant
+     - Jacobian + SVD (singular values only)
    * - ``condition_number``
      - O(n³)
      - Jacobian + SVD
@@ -274,7 +237,7 @@ Singularity Analysis Pipeline
 
 2. **Jacobian Computation**: SerialManipulator.jacobian()
 
-3. **Analysis**: Determinant or condition number calculation
+3. **Analysis**: Smallest singular value or condition number calculation
 
 4. **Output**: Boolean or float result
 
@@ -325,7 +288,7 @@ Numerical Stability
 
 - **Singular matrices**: Handled gracefully in condition number computation
 
-- **Zero determinants**: Managed with absolute value thresholding
+- **Zero singular values**: Reported as an infinite condition number
 
 - **Ill-conditioned systems**: SVD provides robust decomposition
 

@@ -9,10 +9,6 @@ This page documents **ManipulaPy.kinematics**, the module for manipulator kinema
 .. tip::
    For conceptual explanations, see :doc:`../user_guide/Kinematics`.
 
------------------
-Quick Navigation
------------------
-
 .. contents::
    :local:
    :depth: 2
@@ -34,42 +30,17 @@ SerialManipulator Class
 
    .. automethod:: __init__
 
-      **Parameters:**
-
-        - **M_list** (*numpy.ndarray*) -- Home configuration matrix (4×4)
-        - **omega_list** (*numpy.ndarray*) -- Joint rotation axes (3×n)
-        - **r_list** (*numpy.ndarray*, optional) -- Joint position vectors (3×n)
-        - **b_list** (*numpy.ndarray*, optional) -- Body frame joint positions (3×n)
-        - **S_list** (*numpy.ndarray*, optional) -- Space frame screw axes (6×n)
-        - **B_list** (*numpy.ndarray*, optional) -- Body frame screw axes (6×n)
-        - **G_list** (*numpy.ndarray*, optional) -- Spatial inertia matrices (6×6×n)
-        - **joint_limits** (*list*, optional) -- Joint limits [(min, max), ...] for each joint
-
-      **Auto-computation:** Missing S_list or B_list computed from omega_list and r_list/b_list.
+      **Auto-computation:** Missing S_list or B_list computed from omega_list and r_list/b_list. A missing r_list is taken from S_list when S_list is given, otherwise it is empty and all joint axes pass through the origin (likewise b_list from B_list).
 
    .. rubric:: State Management
 
    .. automethod:: update_state
-
-      **Parameters:**
-
-        - **joint_positions** (*array_like*) -- Current joint positions in radians
-        - **joint_velocities** (*array_like*, optional) -- Current joint velocities in rad/s
 
       **Purpose:** Updates internal state for stateful operations.
 
    .. rubric:: Forward Kinematics
 
    .. automethod:: forward_kinematics
-
-      **Parameters:**
-
-        - **thetalist** (*array_like*) -- Joint angles in radians
-        - **frame** (*str*) -- Reference frame: "space" or "body" (default: "space")
-
-      **Returns:**
-
-        - **T** (*numpy.ndarray*) -- 4×4 transformation matrix
 
       **Formula (Space):** T(θ) = e^{S₁θ₁} e^{S₂θ₂} ... e^{Sₙθₙ} M
 
@@ -82,60 +53,23 @@ SerialManipulator Class
 
    .. automethod:: end_effector_pose
 
-      **Parameters:**
-
-        - **thetalist** (*array_like*) -- Joint angles in radians
-
-      **Returns:**
-
-        - **pose** (*numpy.ndarray*) -- 6-element vector [x, y, z, roll, pitch, yaw]
-
       **Components:** Position (meters) + Euler angles (radians)
 
    .. rubric:: Velocity Kinematics
 
    .. automethod:: jacobian
 
-      **Parameters:**
-
-        - **thetalist** (*array_like*) -- Joint angles in radians
-        - **frame** (*str*) -- Reference frame: "space" or "body" (default: "space")
-
-      **Returns:**
-
-        - **J** (*numpy.ndarray*) -- 6×n Jacobian matrix
-
-      **Structure:** J = [J_v; J_ω] where J_v is linear, J_ω is angular velocity Jacobian
+      **Structure:** J = [J_ω; J_v] where J_ω (rows 0-2) is the angular and J_v (rows 3-5) the linear velocity Jacobian, matching the screw-axis ordering [ω; v]
 
       **Formula (Space):** J_s = [Ad_{T₁} S₁, Ad_{T₂} S₂, ..., Ad_{Tᵢ} Sᵢ, ...]
 
-      **Formula (Body):** J_b = [Ad_{T⁻¹} B₁, Ad_{T⁻¹} B₂, ..., Ad_{T⁻¹} Bₙ]
+      **Formula (Body):** J_b = [Ad_{e^{-Bₙθₙ} ... e^{-Bᵢ₊₁θᵢ₊₁}} Bᵢ, ..., Bₙ]
 
    .. automethod:: end_effector_velocity
-
-      **Parameters:**
-
-        - **thetalist** (*array_like*) -- Joint angles in radians
-        - **dthetalist** (*array_like*) -- Joint velocities in rad/s
-        - **frame** (*str*) -- Reference frame: "space" or "body" (default: "space")
-
-      **Returns:**
-
-        - **V** (*numpy.ndarray*) -- 6-element twist vector [vx, vy, vz, ωx, ωy, ωz]
 
       **Formula:** V = J(θ) θ̇
 
    .. automethod:: joint_velocity
-
-      **Parameters:**
-
-        - **thetalist** (*array_like*) -- Joint angles in radians
-        - **V_ee** (*array_like*) -- Desired end-effector velocity twist
-        - **frame** (*str*) -- Reference frame: "space" or "body" (default: "space")
-
-      **Returns:**
-
-        - **dthetalist** (*numpy.ndarray*) -- Required joint velocities in rad/s
 
       **Formula:** θ̇ = J⁺(θ) V where J⁺ is Moore-Penrose pseudoinverse
 
@@ -147,10 +81,17 @@ SerialManipulator Class
 
         - **T_desired** (*numpy.ndarray*) -- Desired 4×4 transformation matrix
         - **thetalist0** (*array_like*) -- Initial guess for joint angles
-        - **eomg** (*float*) -- Rotational error tolerance (default: 1e-9)
-        - **ev** (*float*) -- Translational error tolerance (default: 1e-9)
-        - **max_iterations** (*int*) -- Maximum iterations (default: 5000)
-        - **plot_residuals** (*bool*) -- Plot convergence (default: False)
+        - **eomg** (*float*) -- Rotational error tolerance in radians (default: 1e-6)
+        - **ev** (*float*) -- Translational error tolerance in meters (default: 1e-6)
+        - **max_iterations** (*int*) -- Maximum iterations (default: 10000)
+        - **plot_residuals** (*bool*) -- Save a convergence plot to ``png_name`` (default: False)
+        - **damping** (*float*) -- Damped-least-squares damping factor (default: 0.02)
+        - **step_cap** (*float*) -- Maximum joint step norm per iteration in radians (default: 0.3)
+        - **png_name** (*str*) -- File name for the residual plot (default: "ik_residuals.png")
+        - **weight_orientation** (*float*) -- Scale on the rotational error (default: 1.0)
+        - **weight_position** (*float*) -- Scale on the translational error (default: 1.0)
+        - **adaptive_tuning** (*bool*) -- Adapt damping and step cap during the run (default: False)
+        - **backtracking** (*bool*) -- Line search over step scales (default: False)
 
       **Returns:**
 
@@ -158,9 +99,9 @@ SerialManipulator Class
         - **success** (*bool*) -- Convergence status
         - **num_iterations** (*int*) -- Iterations used
 
-      **Algorithm:** Newton-Raphson with Damped Least Squares
+      **Algorithm:** Damped least squares on the space-frame Jacobian (SVD-based), with the step norm capped at ``step_cap`` and joint-limit clipping
 
-      **Update:** θₖ₊₁ = θₖ + α J⁺(θₖ) V_error
+      **Update:** θₖ₊₁ = clip(θₖ + Δθ), with Δθ = J⁺_λ(θₖ) V_error, where J⁺_λ is the damped pseudoinverse
 
       **Convergence:** ||V_trans|| < ev AND ||V_rot|| < eomg
 
@@ -180,9 +121,10 @@ Usage Examples
                  [0, 0, 1, 0.3],
                  [0, 0, 0, 1]])
    
-   omega_list = np.array([[0, 0, 1],    # Joint 1: Z-axis rotation
-                          [0, 1, 0],    # Joint 2: Y-axis rotation
-                          [0, 1, 0]])   # Joint 3: Y-axis rotation
+   # One column per joint (3×n): joint 1 about Z, joints 2 and 3 about Y
+   omega_list = np.array([[0, 0, 0],
+                          [0, 1, 1],
+                          [1, 0, 0]])
    
    robot = SerialManipulator(M_list=M, omega_list=omega_list)
 
@@ -301,7 +243,7 @@ Mathematical Background
 
   - Newton-Raphson iteration in twist coordinates
   - Separate convergence criteria for translation and rotation
-  - Adaptive step size for stability (α = 0.058)
+  - Damped least squares with a capped step norm (``damping=0.02``, ``step_cap=0.3`` rad by default)
 
 --------
 See Also

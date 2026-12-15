@@ -80,8 +80,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`rotation_matrix_to_euler_angles` raises `ValueError` for an input that
   is not 3 × 3.** **Behaviour change:** callers that passed another shape
   now get the error.
-- **Every CI workflow installs its dependencies from hash-locked
-  requirements.**
+- **Every CI workflow except the TPU contract run installs its dependencies
+  from hash-locked requirements.** The exception is
+  `scripts/run_tpu_contract_colab.py`, which `tpu-colab.yml` (and
+  `tpu-release.yml`, on its TPU VM) runs on a remote Colab or TPU VM: it
+  installs `.[dev,jax-tpu]` there with a plain `pip install -e`, without
+  `--require-hashes`.
 - **Bandit runs in CI and uploads its SARIF report to code scanning.** It
   also runs on pull requests from forks.
 - **Package builds use the hash-locked build backend.** The build runs with

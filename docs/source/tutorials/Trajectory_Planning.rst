@@ -28,9 +28,11 @@ Setting Up Trajectory Planning
    import numpy as np
    from ManipulaPy.path_planning import TrajectoryPlanning
    from ManipulaPy.urdf_processor import URDFToSerialManipulator
+   from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
-   # Load robot model
-   processor = URDFToSerialManipulator("robot.urdf")
+   # Load robot model (bundled 6-DOF UR5; use your own URDF path as needed)
+   urdf_path = get_robot_urdf("ur5")
+   processor = URDFToSerialManipulator(urdf_path)
    robot = processor.serial_manipulator
    dynamics = processor.dynamics
    
@@ -41,7 +43,7 @@ Setting Up Trajectory Planning
    # Create trajectory planner
    planner = TrajectoryPlanning(
        serial_manipulator=robot,
-       urdf_path="robot.urdf",
+       urdf_path=urdf_path,
        dynamics=dynamics,
        joint_limits=joint_limits,
        torque_limits=torque_limits
@@ -778,6 +780,7 @@ Processing multiple trajectories efficiently:
 
 .. code-block:: python
 
+   import time
    import numpy as np
 
    def batch_trajectory_processing():

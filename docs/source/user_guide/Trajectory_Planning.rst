@@ -12,6 +12,9 @@ This guide covers the trajectory planning capabilities in ManipulaPy, including 
    for ``utils``/``kinematics``/``dynamics``/``singularity`` — see the
    :doc:`Compute Backends guide <Backends>`.
 
+   The Numba CUDA kernels launch only while the ``cupy`` backend is active;
+   under any other backend trajectories take the CPU path.
+
    Note also that this module's ``ManipulatorDynamics`` calls *are* autodiff-safe;
    it is the kernel and collision stages that break the chain.
 
@@ -91,10 +94,11 @@ with twist :math:`\Xi\in\mathfrak{se}(3)` given by the matrix logarithm.  Then
    X(t)
      = X_{0}\,\exp\!\bigl([\Xi]\;\sigma_{m}(s)\bigr).
 
-Extract :
+``cartesian_trajectory()`` builds the pose from its two parts separately rather than
+as a single screw motion:
 
-- position:  the translational part of :math:`X(t)`  
-- orientation:  the rotational part via Rodrigues’ formula on :math:`[\Xi]`  
+- position:  linear interpolation, :math:`\mathbf p(t) = \sigma_{m}(s)\,\mathbf p_{f} + (1-\sigma_{m}(s))\,\mathbf p_{0}`
+- orientation:  :math:`R(t) = R_{0}\exp\bigl(\log(R_{0}^{T}R_{f})\,\sigma_{m}(s)\bigr)` on SO(3), using Rodrigues’ formula
 
 Dynamics-Aware Torque Computation
 ---------------------------------

@@ -21,9 +21,6 @@ and analysis code runs on **NumPy, CuPy, PyTorch, or JAX**.
    host-boundary conversion and carry **no gradient guarantee**. See
    :doc:`../user_guide/Backends` for the full list.
 
-Quick Navigation
-================
-
 .. contents::
    :local:
    :depth: 2
@@ -105,6 +102,12 @@ Registered Backends
      - ``False``
      - lazy; ``ImportError`` if JAX is missing
 
+Importing the JAX backend module turns on ``jax_enable_x64``, so the float64
+API is unchanged on every JAX platform. On a TPU (``pip install
+"ManipulaPy[jax-tpu]"``; Linux, Python 3.12+, validated on TPU v5e only)
+float64 is emulated, and results carry the accuracy tiers in
+:ref:`tpu-accuracy-tiers`. ``gpu_capable`` stays ``False`` on TPU as well.
+
 ``is_concrete`` is ``False`` for the tracing backends, whose arrays may be
 autograd/``jit`` tracers rather than materialised values; value-keyed caches
 such as the mass-matrix cache are bypassed when it is ``False``.
@@ -140,7 +143,9 @@ Errors
        registered names).
    * - ``ImportError``
      - ``"cupy"``, ``"torch"`` or ``"jax"`` is requested but the library is
-       not installed. The message names the extra to install.
+       not installed, or is installed but fails to import (for example a
+       build that does not match NumPy 2). The message says how to install or
+       reinstall it.
 
 See Also
 ========

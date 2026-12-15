@@ -25,14 +25,45 @@ URDF File → URDFToSerialManipulator (factory, composition)
 
 `__init__.py` uses `__getattr__` to load modules on-demand. `import ManipulaPy` is ~50ms; heavy modules (vision, sim, cuda_kernels) only load when accessed. The `_module_cache` dict prevents re-imports. Feature availability is detected lazily via `importlib.util.find_spec()` without actually importing dependencies.
 
+## Compute Backends
+
+All core math dispatches through one process-wide array backend
+(`ManipulaPy/backend/`): `get_backend()`, `set_backend(name)` and the scoped
+`use_backend(name)`. NumPy is the default and the only backend imported
+eagerly; `cupy`, `torch` and `jax` register lazily on first request and raise
+`ImportError` if the library is missing. The Torch and JAX backends make
+`utils`, `kinematics`, `dynamics` and `singularity` differentiable; they run on
+CPU, CUDA or (JAX only) TPU, but only CuPy sets `gpu_capable = True`. JAX on TPU
+emulates float64, so TPU results carry the accuracy tiers in the Backends guide
+(`docs/source/user_guide/Backends.rst`).
+
 ## GPU/CPU Fallback Strategy
 
-Three tiers, transparent to calling code:
-1. **GPU (CuPy/CUDA)**: Used for batch operations (N>1000) in `path_planning.py` and `cuda_kernels.py`
-2. **CPU Optimized (Numba JIT)**: Used for medium workloads
-3. **Pure NumPy**: Always-available fallback
+`ManipulaPy/cuda_kernels/` is a package (`_runtime`, `memory`,
+`trajectory_kernels`, `field_kernels`, `registry`). `_runtime.py` probes CUDA
+once at import (`CUDA_AVAILABLE`), in a throwaway subprocess so a broken driver
+cannot crash the interpreter. `NUMBA_DISABLE_CUDA=1` skips the probe and forces
+CPU mode.
 
-The **control module is CPU-only by design** — `_to_numpy()` (defined in `control.py`) converts all CuPy arrays to NumPy before computation because GPU↔CPU PCIe transfer latency exceeds the compute savings for single-sample real-time control loops.
+The names that exist depend on the result:
+- **CUDA available:** `_GlobalCudaMemoryPool`, `_auto_tune_kernel_config`,
+  `jit_kwargs` and `matrix_vector_multiply_6x6` exist, and the `@cuda.jit`
+  kernels are compiled.
+- **CUDA unavailable:** `MockCuda` and `_MockMemoryPool` exist instead, and a
+  `MockCuda` kernel raises `RuntimeError` if it is launched.
+
+Trajectory planning (`ManipulaPy/planning/`; `ManipulaPy.path_planning` is a
+compatibility shim) picks one of two paths per call, transparent to the caller:
+1. **GPU (Numba CUDA kernels):** only when CUDA is available **and** the active
+   backend is `gpu_capable` (the CuPy backend), and the problem is larger than
+   a size threshold derived from the GPU's multiprocessor count.
+2. **CPU (vectorized NumPy):** `trajectory_cpu_fallback` in
+   `cuda_kernels/trajectory_kernels.py`; always available.
+
+The **control module is CPU-only by design** — `_to_host_array()` (defined in
+`control/__init__.py`) converts backend arrays, including CuPy, to NumPy before
+computation because GPU↔CPU PCIe transfer latency exceeds the compute savings
+for single-sample real-time control loops.
 
 ## URDF Parser Backends
 
@@ -97,11 +128,10 @@ for v1.3.2; FCL-backed exact collision is planned for a future release.
 
 `tests/conftest.py` implements a smart mocking system:
 - **Unconditionally mocked**: `pycuda`, `pycuda.driver`, `pycuda.autoinit`, `torchvision` (plus `torchvision.ops`/`transforms`/`io`)
-- **Mocked when `FORCE_CPU_ONLY` is active** (no GPU detected via `/dev/nvidiactl` + `nvidia-smi`, or `MANIPULAPY_FORCE_CPU=1` set): `cupy`, `numba.cuda`, `numba.cuda.random`
-- **Mocked in CI or when unavailable locally**: `pybullet` (triggered when the `CI` env var is truthy, or when `pybullet` isn't importable on the host)
-- **Tested when available**: `torch`, `cv2`, `sklearn`, `ultralytics`, `numba`
+- **Mocked when `FORCE_CPU_ONLY` is active** (no GPU detected via `/dev/nvidiactl` + `nvidia-smi`, or `MANIPULAPY_FORCE_CPU=1` / `NUMBA_DISABLE_CUDA=1` set): `cupy`, `numba.cuda`, `numba.cuda.random`
+- **Tested when available, mocked only when not importable**: `torch`, `cv2`, `sklearn`, `ultralytics`, `numba`, `pybullet`, `pybullet_data` (`MOCK_IN_CI` is empty, so a real PyBullet is used in CI too)
 
-`FORCE_CPU_ONLY` is determined at conftest load time: if `/dev/nvidiactl` or `/dev/nvidia[0-9]*` devices are absent and `nvidia-smi` is not on `$PATH`, the flag is set and `MANIPULAPY_FORCE_CPU=1` is written to the environment. Users can also set `MANIPULAPY_FORCE_CPU=1` explicitly to force CPU mode regardless of hardware. On NVIDIA hosts the real CuPy / Numba CUDA paths are allowed to load and decide availability for themselves. Never import cupy/pycuda directly in tests — conftest handles it.
+`FORCE_CPU_ONLY` is determined at conftest load time: if `/dev/nvidiactl` or `/dev/nvidia[0-9]*` devices are absent and `nvidia-smi` is not on `$PATH`, the flag is set and `MANIPULAPY_FORCE_CPU=1` and `NUMBA_DISABLE_CUDA=1` are written to the environment. Users can also set `MANIPULAPY_FORCE_CPU=1` explicitly to force CPU mode regardless of hardware. On NVIDIA hosts the real CuPy / Numba CUDA paths are allowed to load and decide availability for themselves. Never import cupy/pycuda directly in tests — conftest handles it.
 
 ### Module-to-Test Mapping
 

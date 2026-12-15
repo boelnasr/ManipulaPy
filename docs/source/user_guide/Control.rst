@@ -2,7 +2,7 @@
 Control Module User Guide
 ==========================
 
-The ManipulaPy Control Module provides comprehensive control algorithms for robotic manipulators with GPU acceleration using CuPy. This guide covers all available control methods, their parameters, and usage examples.
+The ManipulaPy Control Module provides comprehensive control algorithms for robotic manipulators. The control laws run on the active compute backend (NumPy by default; CuPy, PyTorch or JAX when selected). This guide covers all available control methods, their parameters, and usage examples.
 
 .. note::
    **New in v1.4:** the control laws and metrics dispatch through the compute
@@ -33,7 +33,7 @@ The control module implements various control strategies:
 
 - **Kalman Filter**: State estimation and control
 
-All algorithms are GPU-accelerated and designed for real-time performance.
+The algorithms use whichever array backend is active, so they run on the GPU only when you select a GPU backend (see the :doc:`Compute Backends guide <Backends>`).
 
 Mathematical Foundation
 =======================
@@ -75,7 +75,7 @@ Combine a PD feedback term with pure feedforward dynamics:
 
 .. math::
 
-   \tau = K_p\,e + K_d\,\dot{e} + \underbrace{M(q)\,\ddot{q}_d + C(q,\dot{q})\,\dot{q}_d + G(q)}_{\text{feedforward torque}}
+   \tau = K_p\,e + K_d\,\dot{e} + \underbrace{M(q_d)\,\ddot{q}_d + C(q_d,\dot{q}_d)\,\dot{q}_d + G(q_d) + J(q_d)^T\,F_{ext}}_{\text{feedforward torque}}
 
 Adaptive Control
 ----------------
@@ -85,9 +85,9 @@ Adjusts internal dynamic parameters online to compensate for modelling errors:
 .. math::
 
    \hat{\theta}_{k+1} &= \hat{\theta}_k + \gamma \,e \\
-   \tau &= M(q)\,\ddot{q}_d + C(q,\dot{q})\,\dot{q}_d + G(q) + Y(q,\dot{q},\ddot{q})\,\hat{\theta}
+   \tau &= M(q)\,\ddot{q}_d + C(q,\dot{q})\,\dot{q} + G(q) + J(q)^T\,F_{ext} + \hat{\theta}
 
-Where :math:`\hat{\theta}` is the estimated parameter vector and :math:`\gamma` the adaptation gain.
+Where :math:`e` is the ``measurement_error`` argument, :math:`\hat{\theta}` is the estimated parameter vector (one entry per joint, added to the torque as is) and :math:`\gamma` the adaptation gain.
 
 Robust Control
 --------------
@@ -130,8 +130,9 @@ Prerequisites
 
 .. code-block:: bash
 
-   pip install cupy-cuda11x  # or cupy-cuda12x for CUDA 12
    pip install numpy matplotlib
+   # Optional, only for the CuPy backend:
+   pip install cupy-cuda11x  # or cupy-cuda12x for CUDA 12
 
 Basic Import
 ------------
@@ -139,7 +140,6 @@ Basic Import
 .. code-block:: python
 
    import numpy as np
-   import cupy as cp
    from ManipulaPy.control import ManipulatorController
    from ManipulaPy.dynamics import ManipulatorDynamics
 
@@ -432,7 +432,7 @@ Joint and Torque Limit Enforcement
        [-10, 10]   # Joint 6
    ])
 
-   # Apply limits
+   # Apply limits (angles and torques are clipped; velocities pass through unchanged)
    safe_angles, safe_velocities, safe_torques = controller.enforce_limits(
        thetalist=current_angles,
        dthetalist=current_velocities,
@@ -659,7 +659,6 @@ Complete Control Loop Example
 .. code-block:: python
 
    import numpy as np
-   import cupy as cp
    from ManipulaPy.control import ManipulatorController
 
    def control_loop_example(controller, dynamics):
@@ -698,7 +697,7 @@ Complete Control Loop Example
            # Simulate dynamics (simplified)
            accelerations = dynamics.forward_dynamics(
                current_angles, current_velocities, 
-               cp.asnumpy(tau), np.array([0, 0, -9.81]), 
+               np.asarray(tau), np.array([0, 0, -9.81]), 
                np.zeros(6)
            )
            
@@ -709,7 +708,7 @@ Complete Control Loop Example
            # Store data
            time_history.append(step * dt)
            angle_history.append(current_angles.copy())
-           torque_history.append(cp.asnumpy(tau))
+           torque_history.append(np.asarray(tau))
        
        return np.array(time_history), np.array(angle_history), np.array(torque_history)
 
@@ -770,7 +769,7 @@ Common Issues and Solutions
 
    - **Solution**: Use Ziegler-Nichols tuning or reduce gains systematically
 
-2. **CuPy Memory Errors**
+2. **CuPy Memory Errors** (only with the CuPy backend selected)
    
    - **Cause**: GPU memory exhaustion
 
@@ -784,7 +783,7 @@ Common Issues and Solutions
 
 4. **Slow Performance**
    
-   - **Cause**: Frequent CPU-GPU transfers
+   - **Cause**: Frequent CPU-GPU transfers (with a GPU backend selected)
 
    - **Solution**: Keep computations on GPU as much as possible
 
@@ -799,7 +798,7 @@ Best Practices
 
 2. **GPU Usage**:
    
-   - Convert to CuPy arrays early in the pipeline
+   - With a GPU backend selected, convert inputs to its arrays early in the pipeline
    - Minimize data transfers between CPU and GPU
    - Use batch operations when possible
 
@@ -824,11 +823,11 @@ Error Handling
        tau = controller.computed_torque_control(...)
        
        # Check for NaN or infinite values
-       if not np.all(np.isfinite(cp.asnumpy(tau))):
+       if not np.all(np.isfinite(np.asarray(tau))):
            raise ValueError("Control signal contains invalid values")
            
        # Enforce safety limits
-       safe_tau = cp.clip(tau, torque_limits[:, 0], torque_limits[:, 1])
+       safe_tau = np.clip(tau, torque_limits[:, 0], torque_limits[:, 1])
        
    except Exception as e:
        print(f"Control error: {e}")
