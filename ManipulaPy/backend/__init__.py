@@ -40,10 +40,11 @@ You should have received a copy of the GNU Affero General Public License
 along with ManipulaPy. If not, see <https://www.gnu.org/licenses/>.
 """
 
+import contextvars
 import importlib.util
 import threading
 from contextlib import contextmanager
-from typing import Dict, Iterator
+from typing import Dict, Iterator, Optional
 
 from .base import ArrayBackend
 from .numpy_backend import NumpyBackend
@@ -60,6 +61,13 @@ __all__ = [
 _LOCK = threading.RLock()
 _REGISTRY: Dict[str, ArrayBackend] = {}
 _active: ArrayBackend
+# Context-local override used by library internals to run a host path on a
+# specific backend without touching the process-wide selection. ContextVars are
+# per-thread (a new thread starts with the default), so it never leaks to other
+# threads. Not part of the public API.
+_local: "contextvars.ContextVar[Optional[ArrayBackend]]" = contextvars.ContextVar(
+    "manipulapy_local_backend", default=None
+)
 
 
 def register(name: str, backend: ArrayBackend) -> None:
@@ -216,8 +224,25 @@ def set_backend(name: str) -> None:
 
 def get_backend() -> ArrayBackend:
     """Return the currently active :class:`ArrayBackend`."""
+    local = _local.get()
+    if local is not None:
+        return local
     with _LOCK:
         return _active
+
+
+@contextmanager
+def _local_backend(name: str) -> Iterator[ArrayBackend]:
+    """Private: make ``name`` the backend for this context only.
+
+    Unlike :func:`use_backend` this does not change the process-wide selection,
+    so other threads are unaffected. Restored on exit, including on error.
+    """
+    token = _local.set(get_registered(name))
+    try:
+        yield get_backend()
+    finally:
+        _local.reset(token)
 
 
 @contextmanager

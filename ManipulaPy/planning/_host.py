@@ -9,10 +9,11 @@ convert once, at its boundary, back to the array type the caller's backend
 returns.
 """
 
+import copy
 import functools
 from contextlib import contextmanager
 
-from ..backend import get_backend, use_backend
+from ..backend import _local_backend, get_backend
 from ..backend.numpy_backend import NumpyBackend
 
 
@@ -23,37 +24,38 @@ def host_compute():
     A no-op when the active backend already computes on the host with NumPy
     (including NumPy subclasses), so the default path pays nothing.
 
-    The backend selection is process-wide, so concurrent threads see NumPy for
-    the duration of the body.
+    The override is context-local, so other threads keep their own backend.
     """
     if isinstance(get_backend(), NumpyBackend):
         yield
     else:
-        with use_backend("numpy"):
+        with _local_backend("numpy"):
             yield
 
 
-@contextmanager
-def _models_on_host(backend, *models):
-    """Show the robot models' device arrays as NumPy arrays for the body.
+_MISSING = object()
+
+
+def _host_copy(model, backend):
+    """A shallow copy of ``model`` with device arrays as NumPy, or ``model``.
 
     A robot built while a GPU backend was active keeps device arrays (for
-    example ``S_list``), which NumPy cannot read implicitly. They are swapped
-    for host copies for the body and restored afterwards, even on error.
+    example ``S_list``), which NumPy cannot read implicitly. The caller's
+    object is never modified; it is returned as is when it holds none.
     """
-    swapped = []
-    try:
-        for model in models:
-            if model is None:
-                continue
-            for name, value in vars(model).items():
-                if backend.is_backend_array(value):
-                    swapped.append((model, name, value))
-                    setattr(model, name, backend.to_numpy(value))
-        yield
-    finally:
-        for model, name, value in swapped:
-            setattr(model, name, value)
+    if model is None:
+        return None
+    device = {
+        name: value
+        for name, value in vars(model).items()
+        if backend.is_backend_array(value)
+    }
+    if not device:
+        return model
+    clone = copy.copy(model)
+    for name, value in device.items():
+        setattr(clone, name, backend.to_numpy(value))
+    return clone
 
 
 def _to_host(value, backend):
@@ -84,12 +86,29 @@ def on_host(method):
             return method(self, *args, **kwargs)
         args = tuple(_to_host(arg, backend) for arg in args)
         kwargs = {key: _to_host(arg, backend) for key, arg in kwargs.items()}
-        models = (
-            getattr(self, "dynamics", None),
-            getattr(self, "serial_manipulator", None),
-        )
-        with _models_on_host(backend, *models), host_compute():
-            result = method(self, *args, **kwargs)
+        dynamics = _host_copy(getattr(self, "dynamics", None), backend)
+        robot = _host_copy(getattr(self, "serial_manipulator", None), backend)
+        target = self
+        if dynamics is not getattr(self, "dynamics", None) or robot is not getattr(
+            self, "serial_manipulator", None
+        ):
+            # The path reads self.dynamics, so run it on a shallow copy of the
+            # planner that sees the host robot; the shared planner is untouched.
+            target = copy.copy(self)
+            target.dynamics = dynamics
+            target.serial_manipulator = robot
+        try:
+            with host_compute():
+                result = method(target, *args, **kwargs)
+        finally:
+            if target is not self:
+                # Keep what the path assigned on ``self`` (e.g. timing fields);
+                # the shared dicts such as performance_stats are already shared.
+                for name, value in vars(target).items():
+                    if name not in ("dynamics", "serial_manipulator") and (
+                        vars(self).get(name, _MISSING) is not value
+                    ):
+                        setattr(self, name, value)
         return _to_backend(result, backend)
 
     return wrapper

@@ -87,8 +87,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Measured on an RTX 5070 Ti, 2-joint planar arm: `cartesian_trajectory`
   with N = 2,000 took 7.5 s and now takes 0.17 s (NumPy: 0.17 s), and
   `_inverse_dynamics_cpu` with N = 200 took 3.3 s and now takes 0.06 s
-  (NumPy: 0.06 s). The backend is switched to NumPy process-wide for the
-  duration of each such call.
+  (NumPy: 0.06 s). The NumPy scope is local to the calling thread and
+  context, so other threads keep their backend, and the caller's robot
+  objects are never modified.
 - **`Singularity.condition_number` no longer raises for a Jacobian holding
   `inf` on NumPy 2.5.4+.** From 2.5.4, NumPy's SVD raises for any non-finite
   input; earlier releases returned NaN singular values when the input held

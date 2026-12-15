@@ -4409,3 +4409,98 @@ def test_cupy_backend_cartesian_trajectory_is_not_launch_bound():
         planner.cartesian_trajectory(np.eye(4), xend, 1.0, 500, 5)
         elapsed = time.perf_counter() - start
     assert elapsed < 0.5, f"{elapsed:.3f}s for N=500"
+
+
+def test_local_backend_override_is_context_local_and_restored(monkeypatch):
+    """The private override is seen in this context only, even after an error."""
+    import threading
+
+    other = NumpyBackend()
+    monkeypatch.setitem(be._REGISTRY, "local-probe", other)
+    default = be.get_backend()
+    seen_elsewhere = []
+
+    with be._local_backend("local-probe") as active:
+        assert active is other
+        assert be.get_backend() is other
+        worker = threading.Thread(
+            target=lambda: seen_elsewhere.append(be.get_backend())
+        )
+        worker.start()
+        worker.join()
+    assert be.get_backend() is default
+    assert seen_elsewhere == [default]
+
+    with pytest.raises(RuntimeError, match="boom"):
+        with be._local_backend("local-probe"):
+            raise RuntimeError("boom")
+    assert be.get_backend() is default
+
+
+def test_cupy_backend_planner_cpu_path_does_not_switch_other_threads():
+    """A CPU path under CuPy never shows NumPy as the backend to another thread."""
+    import threading
+
+    _native_cupy()
+    planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+    theta = np.linspace(0.0, 1.0, 400).reshape(200, 2)
+    stop = threading.Event()
+    observed = []
+
+    def watcher():
+        while not stop.is_set():
+            observed.append(type(be.get_backend()).__name__)
+
+    with be.use_backend("cupy"):
+        thread = threading.Thread(target=watcher)
+        thread.start()
+        try:
+            for _ in range(3):
+                planner.inverse_dynamics_trajectory(theta, theta * 0.5, theta * 0.1)
+                assert type(be.get_backend()).__name__ == "CupyBackend"
+        finally:
+            stop.set()
+            thread.join()
+    assert observed
+    assert set(observed) == {"CupyBackend"}
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_cupy_backend_planner_cpu_path_leaves_robot_objects_untouched(
+    fail, monkeypatch
+):
+    """The caller's dynamics keep the very same CuPy arrays, even on error."""
+    cp = _native_cupy()
+    with be.use_backend("cupy"):
+        planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+        dynamics = planner.dynamics
+        before = dict(vars(dynamics))
+        assert any(isinstance(v, cp.ndarray) for v in before.values())
+        theta = np.linspace(0.0, 1.0, 24).reshape(12, 2)
+
+        if fail:
+
+            def boom(*_args, **_kwargs):
+                raise RuntimeError("boom")
+
+            monkeypatch.setattr(dynamics, "inverse_dynamics", boom)
+            # The path tolerates a failing point (zero torques) ...
+            planner.inverse_dynamics_trajectory(theta, theta, theta)
+            # ... and a failure outside the dynamics call propagates.
+            monkeypatch.setattr(traj_impl._runtime, "_traj_cpu_njit", boom)
+            with pytest.raises(RuntimeError, match="boom"):
+                planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 4, 5)
+        else:
+            calls_before = planner.performance_stats["cpu_calls"]
+            planner.inverse_dynamics_trajectory(theta, theta, theta)
+            planner._last_cpu_time = -1.0
+            planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 4, 5)
+            # Shared bookkeeping still reaches the caller's planner.
+            assert planner.performance_stats["cpu_calls"] == calls_before + 2
+            assert planner._last_cpu_time >= 0.0
+
+        assert planner.dynamics is dynamics
+        for name, value in before.items():
+            if name == "inverse_dynamics":
+                continue
+            assert vars(dynamics)[name] is value, name
