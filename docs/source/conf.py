@@ -58,7 +58,7 @@ try:
     import ManipulaPy
     version = release = ManipulaPy.__version__
 except Exception:
-    version = release = "1.4.2"
+    version = release = "1.5.0"
 
 # ── Core Extensions (always available) ──────────────────
 extensions = [

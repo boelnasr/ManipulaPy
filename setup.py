@@ -19,7 +19,7 @@ setup(
     # Version is canonical in pyproject.toml; this duplicate is kept synced
     # for any legacy tooling that still parses setup.py directly. pip and
     # `python -m build` use pyproject.toml's [project] table, not this.
-    version="1.4.2",
+    version="1.5.0",
     author="Mohamed Aboelnasr",
     author_email="aboelnasr1997@gmail.com",
     description='Differentiable, GPU-accelerated robotic manipulator analysis and control — kinematics, dynamics, planning and control on NumPy, CuPy, PyTorch, or JAX',
