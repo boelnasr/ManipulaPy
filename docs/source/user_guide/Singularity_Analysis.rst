@@ -14,8 +14,9 @@ and workspace optimization.
    **New in v1.4:** the singularity analysis math dispatches through the
    compute backend and is autodiff-safe under PyTorch and JAX, so measures such
    as the condition number can be differentiated with respect to the joint
-   configuration. Monte-Carlo workspace sampling is the exception: it uses
-   Numba CUDA kernels and SciPy's ``ConvexHull`` on the host, outside backend
+   configuration. Monte-Carlo workspace sampling is the exception: it draws
+   its samples with a Numba CUDA kernel when CUDA is available (with NumPy
+   otherwise) and runs SciPy's ``ConvexHull`` on the host, outside backend
    dispatch. See the :doc:`Compute Backends guide <Backends>`.
 
 .. contents:: Table of Contents
@@ -339,7 +340,8 @@ Visualization Methods
    :no-index:
 
    Generate workspace boundary using Monte Carlo sampling. The joint samples are drawn
-   by a Numba CUDA kernel, so this method needs a CUDA-capable GPU.
+   by a Numba CUDA kernel when CUDA is available, and with NumPy otherwise, so the
+   method also runs on CPU-only machines.
 
    :param list joint_limits: List of (min, max) tuples for each joint
    :param int num_samples: Number of random samples (default: 10000)

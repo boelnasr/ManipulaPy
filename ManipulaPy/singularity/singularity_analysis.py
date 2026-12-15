@@ -177,53 +177,72 @@ class Singularity:
         """
         Estimate the robot workspace using Monte Carlo sampling.
 
+        Joint samples are drawn on the GPU when CUDA is available (as reported
+        by ``ManipulaPy.cuda_kernels.CUDA_AVAILABLE``) and with NumPy
+        otherwise. Both draws are uniform within the joint limits and seeded
+        with 1234, but they produce different samples.
+
         Parameters:
             joint_limits (list): A list of tuples representing the joint limits.
             num_samples (int, optional): Number of samples for Monte Carlo simulation. Defaults to 10000.
         """
-        # Initialize device arrays
-        joint_samples = cuda.device_array(
-            (num_samples, len(joint_limits)), dtype=np.float32
-        )
+        from ..cuda_kernels import CUDA_AVAILABLE
 
-        # Define the CUDA kernel for generating joint angles
-        @cuda.jit
-        def generate_joint_samples(rng_states, joint_limits, joint_samples) -> None:
-            """CUDA kernel filling joint_samples with uniform random angles.
+        if CUDA_AVAILABLE:
+            # Initialize device arrays
+            joint_samples = cuda.device_array(
+                (num_samples, len(joint_limits)), dtype=np.float32
+            )
 
-            Each thread maps to one sample row and draws a uniform random angle
-            per joint within its lower/upper limit.
+            # Define the CUDA kernel for generating joint angles
+            @cuda.jit
+            def generate_joint_samples(rng_states, joint_limits, joint_samples) -> None:
+                """CUDA kernel filling joint_samples with uniform random angles.
 
-            Args:
-                rng_states: xoroshiro128+ RNG state array (one state per thread),
-                    as produced by ``create_xoroshiro128p_states``.
-                joint_limits: (num_joints, 2) device array of (low, high) limits
-                    per joint, in radians.
-                joint_samples: (num_samples, num_joints) device array; in-place
-                    OUTPUT buffer written with the sampled joint angles in radians.
-            """
-            pos = cuda.grid(1)
-            if pos < joint_samples.shape[0]:
-                for i in range(joint_samples.shape[1]):
-                    low, high = joint_limits[i]
-                    joint_samples[pos, i] = (
-                        xoroshiro128p_uniform_float32(rng_states, pos) * (high - low)
-                        + low
-                    )
+                Each thread maps to one sample row and draws a uniform random angle
+                per joint within its lower/upper limit.
 
-        # Setup random states
-        rng_states = create_xoroshiro128p_states(num_samples, seed=1234)
-        device_joint_limits = cuda.to_device(np.array(joint_limits, dtype=np.float32))
+                Args:
+                    rng_states: xoroshiro128+ RNG state array (one state per thread),
+                        as produced by ``create_xoroshiro128p_states``.
+                    joint_limits: (num_joints, 2) device array of (low, high) limits
+                        per joint, in radians.
+                    joint_samples: (num_samples, num_joints) device array; in-place
+                        OUTPUT buffer written with the sampled joint angles in radians.
+                """
+                pos = cuda.grid(1)
+                if pos < joint_samples.shape[0]:
+                    for i in range(joint_samples.shape[1]):
+                        low, high = joint_limits[i]
+                        joint_samples[pos, i] = (
+                            xoroshiro128p_uniform_float32(rng_states, pos)
+                            * (high - low)
+                            + low
+                        )
 
-        # Launch kernel
-        threadsperblock = 256
-        blockspergrid = (num_samples + threadsperblock - 1) // threadsperblock
-        generate_joint_samples[blockspergrid, threadsperblock](
-            rng_states, device_joint_limits, joint_samples
-        )
+            # Setup random states
+            rng_states = create_xoroshiro128p_states(num_samples, seed=1234)
+            device_joint_limits = cuda.to_device(
+                np.array(joint_limits, dtype=np.float32)
+            )
 
-        # Copy joint samples to host and calculate workspace points
-        host_joint_samples = joint_samples.copy_to_host()
+            # Launch kernel
+            threadsperblock = 256
+            blockspergrid = (num_samples + threadsperblock - 1) // threadsperblock
+            generate_joint_samples[blockspergrid, threadsperblock](
+                rng_states, device_joint_limits, joint_samples
+            )
+
+            # Copy joint samples to host and calculate workspace points
+            host_joint_samples = joint_samples.copy_to_host()
+        else:
+            # No usable CUDA device, or NUMBA_DISABLE_CUDA=1.
+            limits = np.asarray(joint_limits, dtype=np.float64)
+            rng = np.random.default_rng(1234)
+            host_joint_samples = rng.uniform(
+                limits[:, 0], limits[:, 1], size=(num_samples, len(joint_limits))
+            )
+
         workspace_points = np.array(
             [
                 self.serial_manipulator.forward_kinematics(thetas)[:3, 3]

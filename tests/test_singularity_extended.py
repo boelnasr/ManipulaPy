@@ -351,51 +351,46 @@ class TestWorkspaceGeneration(unittest.TestCase):
         self.robot = MockSerialManipulator()
         self.singularity = Singularity(self.robot)
 
-    def test_workspace_generation_requires_cuda(self) -> None:
-        """Test that workspace generation requires CUDA and valid robot."""
-        joint_limits = [(-1, 1), (-1, 1), (-1, 1)]
+    def test_workspace_generation_samples_on_the_cpu_without_cuda(self) -> None:
+        """Without CUDA, NumPy draws seeded samples inside the joint limits."""
+        import matplotlib.pyplot as plt
 
-        # This function requires CUDA and a robot with 3D workspace
-        # The mock robot we use has degenerate forward kinematics
-        # So we just test that the function exists and has correct signature
+        from ManipulaPy import cuda_kernels
+
+        joint_limits = [
+            (-1.0, 1.0),
+            (-0.5, 0.5),
+            (0.0, 2.0),
+            (-1.0, 0.0),
+            (-0.2, 0.2),
+            (0.1, 0.3),
+        ]
+        samples = []
+        forward_kinematics = self.robot.forward_kinematics
+
+        def _recording_fk(thetas) -> np.ndarray:
+            samples.append(np.array(thetas))
+            return forward_kinematics(thetas)
+
+        self.robot.forward_kinematics = _recording_fk
         try:
-            # Import CUDA availability check
-            from ManipulaPy.cuda_kernels import CUDA_AVAILABLE
+            with (
+                patch.object(cuda_kernels, "CUDA_AVAILABLE", False),
+                patch("matplotlib.pyplot.show"),
+            ):
+                self.singularity.plot_workspace_monte_carlo(joint_limits, 200)
+                first = np.array(samples)
+                samples.clear()
+                self.singularity.plot_workspace_monte_carlo(joint_limits, 200)
+                hull_surfaces = plt.gcf().axes[0].collections
+        finally:
+            plt.close("all")
 
-            if not CUDA_AVAILABLE:
-                # Should raise an error or skip
-                with self.assertRaises(
-                    (RuntimeError, ImportError, AttributeError, IndexError)
-                ):
-                    self.singularity.plot_workspace_monte_carlo(
-                        joint_limits, num_samples=10
-                    )
-            else:
-                # If CUDA available, the function may fail due to degenerate workspace
-                # from mock robot (all points on same plane)
-                # This is expected behavior
-                with patch("matplotlib.pyplot.show"):
-                    try:
-                        self.singularity.plot_workspace_monte_carlo(
-                            joint_limits, num_samples=10
-                        )
-                    except (IndexError, Exception) as e:
-                        # Expected errors with mock robot:
-                        # - QhullError (degenerate workspace)
-                        # - IndexError (from degenerate ConvexHull)
-                        # - Any other workspace-related error
-                        error_msg = str(e)
-                        self.assertTrue(
-                            "Qhull" in error_msg
-                            or "workspace" in error_msg.lower()
-                            or "convex" in error_msg.lower()
-                            or "index" in error_msg.lower()
-                            or isinstance(e, IndexError),
-                            f"Unexpected error: {error_msg}",
-                        )
-        except ImportError:
-            # If ManipulaPy.cuda_kernels can't be imported, that's fine
-            pass
+        self.assertEqual(first.shape, (200, 6))
+        low, high = np.array(joint_limits).T
+        self.assertTrue(np.all((first >= low) & (first <= high)))
+        np.testing.assert_array_equal(np.array(samples), first)
+        self.assertEqual(len(hull_surfaces), 1)
 
     def test_workspace_generation_parameters(self) -> None:
         """Test workspace generation accepts different parameters."""
@@ -408,16 +403,16 @@ class TestWorkspaceGeneration(unittest.TestCase):
 
         for joint_limits in test_configs:
             # Just verify the function signature is correct
-            # Actual execution requires CUDA
+            # The mock robot gives a degenerate workspace for 2 and 3 joints
             try:
                 with patch("matplotlib.pyplot.show"):
-                    # This will likely fail without CUDA or with degenerate workspace
+                    # A degenerate workspace makes ConvexHull raise QhullError
                     try:
                         self.singularity.plot_workspace_monte_carlo(
                             joint_limits, num_samples=10
                         )
                     except (RuntimeError, ImportError, AttributeError, IndexError):
-                        # Expected if CUDA not available or workspace is degenerate
+                        # QhullError is a RuntimeError (degenerate workspace)
                         pass
             except Exception as e:
                 # Any other error is a problem with the test setup

@@ -95,6 +95,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `create_optimized_planner`, which passes its own SM-based threshold:
   `get_performance_stats()` no longer re-tunes it. Without a GPU nothing
   changes.
+- **`Singularity.plot_workspace_monte_carlo` runs without a CUDA GPU
+  (#118).** It always allocated CUDA device arrays, so it failed on CPU-only
+  machines, including the default install, and in some environments crashed
+  the interpreter. When `ManipulaPy.cuda_kernels.CUDA_AVAILABLE` is false,
+  which includes `NUMBA_DISABLE_CUDA=1`, NumPy now draws the joint samples
+  uniformly within the limits from `numpy.random.default_rng(1234)`. The CUDA
+  path is unchanged. The two paths give different samples.
+
 ### Security
 - **URDF and xacro XML is parsed through `defusedxml`, and subprocess calls
   are hardened.** **Behaviour change:** XML that declares entities is refused

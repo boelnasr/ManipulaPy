@@ -95,10 +95,14 @@ Monte Carlo Methods
 
 .. automethod:: Singularity.plot_workspace_monte_carlo
 
-   Estimates robot workspace using CUDA-accelerated Monte Carlo sampling.
+   Estimates robot workspace using Monte Carlo sampling.
    Generates random joint configurations and computes reachable end-effector positions.
+   The samples are drawn on the GPU when CUDA is available
+   (``ManipulaPy.cuda_kernels.CUDA_AVAILABLE``) and with
+   ``numpy.random.default_rng(1234)`` otherwise, so the method also runs on
+   CPU-only machines.
 
-   **CUDA Implementation Details:**
+   **CUDA Path Details:**
    
    - Uses numba.cuda for GPU acceleration
    - Random number generation via xoroshiro128p_uniform_float32
@@ -108,12 +112,12 @@ Monte Carlo Methods
 
    **Processing Pipeline:**
    
-   1. Initialize CUDA device arrays for joint samples
-   2. Generate random states with create_xoroshiro128p_states
-   3. Launch CUDA kernel for parallel sampling
-   4. Copy samples to host and compute forward kinematics
-   5. Generate convex hull from workspace points
-   6. Visualize using matplotlib plot_trisurf
+   1. Draw uniform joint samples within the limits: a CUDA kernel with
+      xoroshiro128+ states, or NumPy without CUDA
+   2. Copy the samples to the host (CUDA path only)
+   3. Compute forward kinematics for every sample on the host
+   4. Generate convex hull from workspace points
+   5. Visualize using matplotlib plot_trisurf
 
 ---
 
@@ -208,7 +212,7 @@ Computational Complexity
 Memory Requirements
 -------------------
 
-CUDA kernel memory allocation:
+CUDA kernel memory allocation (CUDA path only):
 
 - **joint_samples**: num_samples × num_joints × float32
 
@@ -219,7 +223,7 @@ CUDA kernel memory allocation:
 Thread Configuration
 --------------------
 
-CUDA kernel execution parameters:
+CUDA kernel execution parameters (CUDA path only):
 
 - **threads_per_block**: 256 (fixed)
 
@@ -259,11 +263,11 @@ Manipulability Ellipsoid Pipeline
 Workspace Analysis Pipeline
 ---------------------------
 
-1. **CUDA Setup**: Initialize device memory and random states
+1. **Sampling setup**: Device memory and random states on the GPU, or a seeded NumPy generator without CUDA
 
-2. **Parallel Sampling**: Generate random joint configurations
+2. **Sampling**: Generate random joint configurations
 
-3. **Host Transfer**: Copy samples from GPU to CPU
+3. **Host Transfer**: Copy samples from GPU to CPU (CUDA path only)
 
 4. **Forward Kinematics**: Batch computation of end-effector positions
 
@@ -301,7 +305,7 @@ CUDA Error Management
 
 - **Thread synchronization**: Implicit synchronization after kernel launch
 
-- **Device compatibility**: Runtime detection of CUDA availability
+- **Device compatibility**: Runtime detection of CUDA availability; without it the samples come from NumPy
 
 ---
 
