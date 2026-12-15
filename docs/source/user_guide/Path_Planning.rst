@@ -1817,11 +1817,13 @@ The optimized `TrajectoryPlanning` class provides significant performance improv
 
 - **Adaptive execution**: Automatically chooses optimal CPU/GPU strategy
 
-- **Batch processing**: Up to 10x speedup for multiple trajectories  
+- **Batch processing**: several trajectories in one GPU call (about 2 ms for
+  3 × 500 points on an RTX 5070 Ti)
 
-- **Memory pooling**: Reduces allocation overhead by 50-80%
+- **Memory pooling**: reuses GPU allocations between calls
 
-- **CUDA acceleration**: 2-20x speedup for large problems
+- **CUDA acceleration**: optional; on an RTX 5070 Ti the CPU path is currently
+  faster for every planner workload (`GPU benchmark <https://github.com/boelnasr/ManipulaPy/blob/main/docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md>`__)
 
 - **Intelligent fallback**: Graceful degradation when GPU unavailable
 

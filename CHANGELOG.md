@@ -120,6 +120,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   call, with Numba compilation), results are copied to the host inside the
   timed region, and the inputs are seeded.
 
+### Documentation
+- **Speed claims corrected from measurements.** The README,
+  `Benchmark/README.MD` and the CUDA-kernel and path-planning guides claimed
+  GPU speedups (40×+, 10–100×, 3,624× for inverse dynamics) that a 2026-12-15
+  run on an RTX 5070 Ti does not reproduce: the CPU path is faster for every
+  planner workload, in 1.1.3 and in 1.5.0. They now show the measured
+  timings. The GPU inverse-dynamics kernel is a simplified placeholder that
+  does not compile with Numba 0.67, so the planner falls back to the CPU; the
+  3,624× figure timed that placeholder. Against 1.1.3 on the same machine,
+  1.5.0 is faster for inverse dynamics with 6 joints (1.45×) and for batch
+  trajectories, and slower for Cartesian trajectories (3.5× on the CPU, about
+  190× under the CuPy backend). Method and raw data:
+  `docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md`.
+
 ### Security
 - **URDF and xacro XML is parsed through `defusedxml`, and subprocess calls
   are hardened.** **Behaviour change:** XML that declares entities is refused

@@ -130,7 +130,7 @@ traj = planner.joint_trajectory(
 print(f"trajectory: {traj['positions'].shape[0]} points")
 ```
 
-That snippet runs end-to-end on a default `pip install ManipulaPy` — no GPU required. With the `[cuda]` extra installed and the CuPy backend selected (`from ManipulaPy.backend import set_backend; set_backend("cupy")`; NumPy stays the default), the planner routes large problems (roughly 1000 waypoints or more, depending on the GPU) through the CUDA kernels for 40×+ speedup.
+That snippet runs end-to-end on a default `pip install ManipulaPy` — no GPU required. With the `[cuda]` extra installed and the CuPy backend selected (`from ManipulaPy.backend import set_backend; set_backend("cupy")`; NumPy stays the default), the planner routes large problems (roughly 1000 waypoints or more, depending on the GPU) through the CUDA kernels. Measured on an RTX 5070 Ti, the CPU path is still faster for every planner workload; see [GPU acceleration](#gpu-acceleration).
 
 ---
 
@@ -349,7 +349,7 @@ All visuals are rendered from the live API — joint and trajectory plots throug
 - **`[urdf]`** — trimesh-backed mesh loading for visualization
 - **`[vision]`** — OpenCV + Ultralytics YOLO + stereo + 3D point clouds
 - **`[ml]`** — DBSCAN-based obstacle clustering on top of vision
-- **`[cuda]`** — CuPy/Numba CUDA kernels: trajectory generation (40×+), batch trajectories (20×+), inverse dynamics (100×+), Monte-Carlo workspace (10×+)
+- **`[cuda]`** — CuPy/Numba CUDA kernels for trajectory generation, batch trajectories and Monte-Carlo workspace sampling; measured speeds under [GPU acceleration](#gpu-acceleration)
 - **`[pytorch]` / `[jax-cpu]` / `[jax-cuda]`** — differentiable backends for the core math; `∂FK/∂θ` and `∂(inverse dynamics)/∂θ` straight from `torch.autograd` or `jax.grad`
 
 ### Bundled robots
@@ -520,9 +520,21 @@ Median is the right number for typical poses; mean is dragged up by the long tai
 
 ### GPU acceleration
 
-With the `[cuda]` extra installed (`pip install "ManipulaPy[cuda]"`) and the CuPy backend selected (`set_backend("cupy")`), the trajectory planner, batch trajectory generator, inverse dynamics over a trajectory, and Monte-Carlo workspace sampler all route through Numba / CuPy CUDA kernels. The planner falls back to CPU below its adaptive `N * joints` threshold so small problems don't pay PCIe transfer overhead.
+With the `[cuda]` extra installed (`pip install "ManipulaPy[cuda]"`) and the CuPy backend selected (`set_backend("cupy")`), the trajectory planner, batch trajectory generator and Monte-Carlo workspace sampler route through Numba / CuPy CUDA kernels. The planner stays on the CPU below its adaptive `N * joints` threshold.
 
-Speedups are workload- and GPU-dependent — reproduce on your own hardware with:
+Measured with ManipulaPy 1.5.0 on an RTX 5070 Ti and a Ryzen 7 7800X3D (median of 3 calls after a warm-up; [method, 1.1.3 comparison and raw data](docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md)), the CPU path is faster for every planner workload:
+
+| Workload (6 joints) | CPU | GPU (CuPy backend) |
+|---|---:|---:|
+| Joint trajectory, 10,000 points | 0.54 ms | 2.0 ms |
+| Joint trajectory, 100,000 points | 2.2 ms | 20.5 ms |
+| Cartesian trajectory, 10,000 points | 0.65 s | 31.8 s |
+| Cartesian trajectory, 100,000 points | 6.5 s | 335 s |
+| Inverse dynamics over 100,000 points | 85.6 s | runs on the CPU |
+
+The GPU inverse-dynamics kernel is a simplified placeholder that does not compile with Numba 0.67, so that workload always falls back to the CPU, with correct results. Under the CuPy backend that fallback, and the CPU-side steps of Cartesian trajectories, run on small CuPy arrays and are much slower than under NumPy. For planning, keep the default NumPy backend.
+
+Reproduce on your own hardware with:
 
 ```bash
 python -m Benchmark.performance_benchmark   # full CPU vs GPU sweep

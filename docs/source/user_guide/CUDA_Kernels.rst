@@ -32,7 +32,8 @@ What is GPU Acceleration?
 
 Key benefits include:
 
-- **10-100x Performance Improvement**: Significant speedup for large-scale computations
+- **Measured speed**: on an RTX 5070 Ti the planner's CPU path is currently
+  faster than these kernels for every workload (see `Performance Guidelines`_)
 
 - **Real-time Capable**: Suitable for real-time control applications
 
@@ -1349,30 +1350,35 @@ When to Use GPU Acceleration
 Performance Guidelines
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. list-table:: Problem Size Recommendations
+.. list-table:: Measured planner timings (ManipulaPy 1.5.0, RTX 5070 Ti, 6 joints)
    :header-rows: 1
-   :widths: 20 30 25 25
+   :widths: 46 27 27
 
-   * - Problem Size
-     - Trajectory Points
-     - Recommended Hardware
-     - Expected Speedup
-   * - Small
-     - < 100
-     - CPU sufficient
-     - No benefit
-   * - Medium  
-     - 100-1000
-     - GPU optional
-     - 2-5x speedup
-   * - Large
-     - 1000-10000
-     - GPU recommended
-     - 10-50x speedup
-   * - Very Large
-     - > 10000
-     - GPU required
-     - 50-100x speedup
+   * - Workload
+     - CPU
+     - GPU (CuPy backend)
+   * - Joint trajectory, 10,000 points
+     - 0.54 ms
+     - 2.0 ms
+   * - Joint trajectory, 100,000 points
+     - 2.2 ms
+     - 20.5 ms
+   * - Cartesian trajectory, 10,000 points
+     - 0.65 s
+     - 31.8 s
+   * - Cartesian trajectory, 100,000 points
+     - 6.5 s
+     - 335 s
+   * - Inverse dynamics over 100,000 points
+     - 85.6 s
+     - runs on the CPU
+
+Medians of 3 calls after an untimed warm-up call, with an AMD Ryzen 7 7800X3D
+as the CPU. The CPU path is faster for every workload, so keep the default
+NumPy backend for planning. The GPU inverse-dynamics kernel is a simplified
+placeholder that does not compile with Numba 0.67; the planner falls back to
+the CPU, with correct results. Method, the comparison with 1.1.3 and the raw
+data: `GPU benchmark <https://github.com/boelnasr/ManipulaPy/blob/main/docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md>`_.
 
 Getting Started Checklist
 ----------------------------
@@ -1498,7 +1504,9 @@ Conclusion
 
 The ManipulaPy CUDA Kernels module provides significant performance improvements for robotics applications through:
 
-- **High-Performance Computing**: 10-100x speedup for suitable workloads
+- **GPU kernels** for trajectory generation, batch trajectories and workspace
+  sampling; for planning the CPU path is currently faster (see
+  `Performance Guidelines`_)
 
 - **Seamless Integration**: Works directly with TrajectoryPlanning and other ManipulaPy modules
 

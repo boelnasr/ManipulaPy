@@ -1,0 +1,95 @@
+{
+  "meta": {
+    "backend": "cupy",
+    "device": {
+      "platform": "gpu",
+      "device_kind": "NVIDIA GeForce RTX 5070 Ti",
+      "cupy": "13.6.0"
+    },
+    "robot": "panda",
+    "dof": 8,
+    "dtype": "float64",
+    "manipulapy": "1.5.0",
+    "numpy": "2.5.5",
+    "python": "3.12.15",
+    "host_cpu_count": 16,
+    "pip": null,
+    "min_reps": 3,
+    "min_time_s": 0.5,
+    "date_utc": "2026-12-15T20:54:10Z"
+  },
+  "results": [
+    {
+      "op": "forward_kinematics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 1.1819705460002297,
+      "median_s": 0.009914235004544025,
+      "reps": 42,
+      "per_item_s": 0.009914235004544025
+    },
+    {
+      "op": "jacobian",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.04620262300159084,
+      "median_s": 0.015174794003542047,
+      "reps": 25,
+      "per_item_s": 0.015174794003542047
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.26813745200342964,
+      "median_s": 0.13527299249835778,
+      "reps": 4,
+      "per_item_s": 0.13527299249835778
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 2.6975196420025895,
+      "median_s": 2.5176247310009785,
+      "reps": 3,
+      "per_item_s": 2.5176247310009785
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "eager_loop",
+      "n": 10,
+      "first_s": 0.1343074370015529,
+      "median_s": 0.12293884649989195,
+      "reps": 4,
+      "per_item_s": 0.012293884649989196
+    },
+    {
+      "op": "jacobian",
+      "mode": "eager_loop",
+      "n": 10,
+      "first_s": 0.15190724300191505,
+      "median_s": 0.1542677144971094,
+      "reps": 4,
+      "per_item_s": 0.015426771449710941
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "eager_loop",
+      "n": 10,
+      "first_s": 1.3473620689983363,
+      "median_s": 1.3209487649946823,
+      "reps": 3,
+      "per_item_s": 0.13209487649946822
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "eager_loop",
+      "n": 10,
+      "first_s": 25.346865767001873,
+      "median_s": 26.30444038299902,
+      "reps": 3,
+      "per_item_s": 2.6304440382999017
+    }
+  ]
+}

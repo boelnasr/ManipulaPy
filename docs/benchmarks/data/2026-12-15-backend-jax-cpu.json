@@ -1,0 +1,250 @@
+{
+  "meta": {
+    "backend": "jax",
+    "device": {
+      "platform": "cpu",
+      "device_kind": "cpu",
+      "device_count": 1,
+      "jax": "0.12.1",
+      "jaxlib": "0.12.1"
+    },
+    "robot": "panda",
+    "dof": 8,
+    "dtype": "float64",
+    "manipulapy": "1.5.0",
+    "numpy": "2.5.5",
+    "python": "3.12.15",
+    "host_cpu_count": 16,
+    "pip": null,
+    "min_reps": 5,
+    "min_time_s": 0.5,
+    "date_utc": "2026-12-15T20:47:36Z"
+  },
+  "results": [
+    {
+      "op": "forward_kinematics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.36936871299985796,
+      "median_s": 0.01405018600053154,
+      "reps": 35,
+      "per_item_s": 0.01405018600053154
+    },
+    {
+      "op": "jacobian",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.12537679899833165,
+      "median_s": 0.02547343349942821,
+      "reps": 20,
+      "per_item_s": 0.02547343349942821
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.9725239489998785,
+      "median_s": 0.175741316001222,
+      "reps": 5,
+      "per_item_s": 0.175741316001222
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 3.3700304759986466,
+      "median_s": 3.0977877320037805,
+      "reps": 5,
+      "per_item_s": 3.0977877320037805
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 0.12867658900358947,
+      "median_s": 7.28209997760132e-05,
+      "reps": 6421,
+      "per_item_s": 7.28209997760132e-05
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 0.15815060800377978,
+      "median_s": 7.501099753426388e-05,
+      "reps": 6019,
+      "per_item_s": 7.501099753426388e-05
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 0.6726574860003893,
+      "median_s": 0.00012317700020503253,
+      "reps": 3652,
+      "per_item_s": 0.00012317700020503253
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 13.776907790997939,
+      "median_s": 0.001079931502317777,
+      "reps": 454,
+      "per_item_s": 0.001079931502317777
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_jacrev",
+      "n": 1,
+      "first_s": 0.29172644700156525,
+      "median_s": 0.0001972030004253611,
+      "reps": 2417,
+      "per_item_s": 0.0001972030004253611
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 0.16643675299565075,
+      "median_s": 0.0003282250036136247,
+      "reps": 1443,
+      "per_item_s": 3.2822500361362473e-06
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 0.21229681499971775,
+      "median_s": 0.0003336744994157925,
+      "reps": 1422,
+      "per_item_s": 3.336744994157925e-06
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 0.9962720650000847,
+      "median_s": 0.001165028996183537,
+      "reps": 423,
+      "per_item_s": 1.1650289961835369e-05
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 18.429658537999785,
+      "median_s": 0.017775416999938898,
+      "reps": 29,
+      "per_item_s": 0.000177754169999389
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 0.1831792230004794,
+      "median_s": 0.002275705002830364,
+      "reps": 213,
+      "per_item_s": 2.275705002830364e-06
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 0.24615861300117103,
+      "median_s": 0.0023067110014380887,
+      "reps": 207,
+      "per_item_s": 2.3067110014380887e-06
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 1.11334270399675,
+      "median_s": 0.0075702030007960275,
+      "reps": 66,
+      "per_item_s": 7.570203000796028e-06
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 17.81118627100659,
+      "median_s": 0.21271368599991547,
+      "reps": 5,
+      "per_item_s": 0.00021271368599991546
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 0.18070576299942331,
+      "median_s": 0.012360589993477333,
+      "reps": 41,
+      "per_item_s": 1.2360589993477334e-06
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 0.23325787099747686,
+      "median_s": 0.011633269001322333,
+      "reps": 43,
+      "per_item_s": 1.1633269001322332e-06
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 1.0430984850027016,
+      "median_s": 0.07118161400285317,
+      "reps": 8,
+      "per_item_s": 7.118161400285317e-06
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 19.77442850800435,
+      "median_s": 2.3250603889973718,
+      "reps": 5,
+      "per_item_s": 0.0002325060388997372
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "first_s": 0.28551923600025475,
+      "median_s": 0.12264226499974029,
+      "reps": 5,
+      "per_item_s": 1.2264226499974028e-06
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "first_s": 0.3545641200034879,
+      "median_s": 0.13679023300210247,
+      "reps": 5,
+      "per_item_s": 1.3679023300210247e-06
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "first_s": 1.6986068490004982,
+      "median_s": 0.7566397139962646,
+      "reps": 5,
+      "per_item_s": 7.566397139962646e-06
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "first_s": 49.723932863998925,
+      "median_s": 24.768588351995277,
+      "reps": 5,
+      "per_item_s": 0.00024768588351995277
+    }
+  ]
+}
