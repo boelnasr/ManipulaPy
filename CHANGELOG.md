@@ -93,7 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fail to compile with Numba 0.67, so every GPU attempt fell back to the CPU
   after the failed compile. `benchmark_performance` compares a case with the
   CPU only when the case ran on the GPU, so it no longer reports CPU-vs-CPU
-  speedups. Measured on an RTX 5070 Ti under `use_backend("cupy")`, 6
+  speedups, and `benchmark_all_kernels` returns `{}` with a warning unless
+  `cuda_threshold` is an integer, since every kernel row would time the CPU
+  path. Measured on an RTX 5070 Ti under `use_backend("cupy")`, 6
   joints, results left on the device, medians of interleaved calls after a
   warm-up (GPU path vs CPU path): `joint_trajectory` 3.2 vs 1.7 ms at
   N = 10,000, 19 vs 4.1 ms at 100,000 and 121 vs 30 ms at 1,000,000;

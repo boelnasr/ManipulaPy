@@ -3134,6 +3134,31 @@ def test_benchmark_performance_compares_a_gpu_run_with_the_cpu(monkeypatch):
     assert planner.cpu_threshold == 0  # restored after the comparison
 
 
+def test_benchmark_all_kernels_needs_an_integer_cuda_threshold(monkeypatch, caplog):
+    """A None planner times no "kernels": every row would be the CPU path."""
+    planner = _planner_on_stub_gpu(monkeypatch)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    results = planner.benchmark_all_kernels(N=8, num_joints=6, num_runs=1)
+
+    assert results == {}
+    assert launched == []
+    assert planner.performance_stats["cpu_calls"] == 0
+    logged = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert any("cuda_threshold" in message for message in logged)
+
+
+def test_benchmark_all_kernels_times_each_kernel_on_the_gpu(monkeypatch):
+    """With an integer threshold every timed run takes the GPU path."""
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=0)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    results = planner.benchmark_all_kernels(N=8, num_joints=6, num_runs=2)
+
+    assert len(results) == 5
+    assert launched == ["joint_trajectory"] * 10  # 5 kernels x 2 runs
+
+
 class _TrajectorySpyBackend(NumpyBackend):
     """NumPy delegate that records primitives used by migrated generation paths.
 

@@ -568,6 +568,14 @@ class OptimizedTrajectoryPlanning(
         ):
             _runtime.logger.warning("CUDA not available for benchmarking")
             return {}
+        # cuda_threshold=None keeps joint_trajectory on the CPU, so every
+        # "kernel" row would time the CPU path.
+        if getattr(self, "_adaptive_threshold", False):
+            _runtime.logger.warning(
+                "Kernel benchmarks need an integer cuda_threshold; with None, "
+                "joint_trajectory runs on the CPU"
+            )
+            return {}
 
         _runtime.logger.info(
             f"🔬 Benchmarking all kernels: N={N}, joints={num_joints}, runs={num_runs}"
