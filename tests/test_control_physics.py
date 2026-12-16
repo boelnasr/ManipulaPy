@@ -116,13 +116,124 @@ def test_tuner_requires_sustained_cycles_and_preserves_state(controller):
     np.testing.assert_array_equal(controller.eint, [0.75])
 
 
-def test_tuner_measures_full_signed_cycles(controller):
-    # Unit mass with no damping. Semi-implicit Euler has cos(w*dt) = 1 - Kp*dt²/2.
-    dt = 0.1
+def test_undamped_rigid_joint_has_no_unique_ultimate_gain(controller):
+    with pytest.raises(RuntimeError, match="ultimate gain"):
+        controller.find_ultimate_gain_and_period([0.0], [1.0], 0.1, 250)
+
+
+def test_tuner_requires_decay_then_sustained_then_growth_on_same_joint(controller):
+    t = np.arange(600) * 0.01
+    wave = np.cos(2 * np.pi * t)
+    trials = {k: (1 - wave * np.exp((k - 2) * 0.2 * t))[:, None] for k in (1, 2, 3)}
+    args = ([0.0], [1.0], 0.01)
     ku, tu, gains, errors = controller.find_ultimate_gain_and_period(
-        [0.0], [1.0], dt, 250
+        *args, gain_trials=trials
     )
-    assert ku == gains[-1]
-    assert len(gains) == len(errors)
-    period = 2 * np.pi * dt / np.arccos(1 - ku * dt**2 / 2)
-    assert tu == pytest.approx(period, abs=dt)
+    assert (ku, tu) == pytest.approx((2.0, 1.0))
+    assert gains == [1, 2, 3]
+    np.testing.assert_allclose(errors[1], abs(wave), atol=1e-14)
+    for bad in ({k: trials[2] for k in trials}, {1: trials[1], 2: trials[2]}):
+        with pytest.raises(RuntimeError):
+            controller.find_ultimate_gain_and_period(*args, gain_trials=bad)
+
+
+def test_zero_target_settling_uses_step_size_and_last_excursion(controller):
+    t = np.arange(5)
+    assert controller.calculate_settling_time(t, [2, 0.03, -0.05, 0.039, 0.01], 0) == 3
+    assert controller.calculate_settling_time(t, [0, 0.1, 0.003, 0.001, -0.001], 0) == 3
+    assert controller.calculate_settling_time(t, np.zeros(5), 0) == 0
+    assert np.isinf(controller.calculate_settling_time(t, [1, 0, 0.3, 0, 0.1], 0))
+
+
+def test_computed_torque_applies_space_tip_wrench():
+    class LoadedPlant(Plant):
+        def inverse_dynamics(self, q, v, a, g, f):
+            return a + np.array([f[1] + 2 * f[3], f[5]])
+
+    c = ManipulatorController(LoadedPlant())
+    z = np.zeros(2)
+    args = (z, z, [1.0, 2.0], z, z, np.zeros(3), 0.01, 0.0, 0.0, 0.0)
+    np.testing.assert_array_equal(c.computed_torque_control(*args), [1.0, 2.0])
+    torque = c.computed_torque_control(*args, Ftip=[0.0, 0.5, 0.0, 3.0, 0.0, -2.0])
+    np.testing.assert_array_equal(torque, [7.5, 0.0])
+    with pytest.raises(ValueError, match="Ftip"):
+        c.computed_torque_control(*args, Ftip=[1.0, 2.0])
+
+
+def test_controller_stops_only_outward_motion(controller):
+    v = np.array([-1.0, 1.0, 1.0, -1.0, 3.0, -2.0, 2.0])
+    bounds = [(-1.0, 1.0)] * len(v)
+    q, dq, tau = controller.enforce_limits(
+        [-1.0, 1.0, -2.0, 2.0, 0.0, -2.0, 2.0], v, v, bounds, bounds
+    )
+    np.testing.assert_array_equal(q, [-1.0, 1.0, -1.0, 1.0, 0.0, -1.0, 1.0])
+    np.testing.assert_array_equal(dq, [0.0, 0.0, 1.0, -1.0, 3.0, 0.0, 0.0])
+    np.testing.assert_array_equal(tau, [-1.0, 1.0, 1.0, -1.0, 1.0, -1.0, 1.0])
+    np.testing.assert_array_equal(v, [-1.0, 1.0, 1.0, -1.0, 3.0, -2.0, 2.0])
+
+
+def test_robust_feedback_saturates_outside_the_boundary_layer(controller):
+    z = np.zeros(2)
+    args = (z, z, z, np.zeros(3), np.zeros(6), z, 1.0)
+    with pytest.raises(ValueError, match="velocity_error"):
+        controller.robust_control(*args, position_error=z)
+    result = controller.robust_control(
+        *args,
+        position_error=[0.025, -0.5],
+        velocity_error=z,
+        tracking_rate=2.0,
+        disturbance_bound=0.4,
+        boundary_layer=0.1,
+    )
+    # s = [0.05, -1]. Nominal feedback [0.1, -2] plus [0.2, -0.4].
+    np.testing.assert_allclose(result, [0.3, -2.4])
+
+
+def test_tracking_rejects_bad_gains_and_resets_legacy_state(controller):
+    z = np.zeros(2)
+    args = (z, z, z, np.zeros(3), np.zeros(6), [1.0, -1.0])
+    controller.adaptive_control(*args, 1.0)
+    with pytest.raises(ValueError, match="dt"):
+        controller.adaptive_control(*args, 1.0, velocity_error=z)
+    for gain in (-1.0, [1.0, 0.0], [[1.0, 1.0], [1.0, 1.0]], [np.inf, 1.0]):
+        with pytest.raises(ValueError, match="positive definite"):
+            controller.adaptive_control(*args, gain, dt=0.01, velocity_error=z)
+    np.testing.assert_array_equal(controller.parameter_estimate, [1.0, -1.0])
+    controller.adaptive_control(*args, np.eye(2), dt=0.01, velocity_error=z)
+    np.testing.assert_allclose(controller.parameter_estimate, [0.01, -0.01])
+
+
+@pytest.mark.parametrize("law", ["robust", "adaptive"])
+def test_tracking_rejects_an_unknown_load_on_coupled_joints(law):
+    class Coupled(Plant):
+        def mass_matrix(self, q):
+            return np.array([[2.0, 0.5], [0.5, 1.0]])
+
+    c = ManipulatorController(Coupled())
+    mass = c.dynamics.mass_matrix(None)
+    load = np.array([0.6, -0.35])
+    q, v = np.array([0.7, -0.4]), np.zeros(2)
+    dt = 0.005
+    for _ in range(1600):
+        common = (q, v, np.zeros(2), np.zeros(3), np.zeros(6))
+        if law == "adaptive":
+            u = c.adaptive_control(
+                *common, -q, 32.0, dt=dt, velocity_error=-v, tracking_rate=4.0
+            )
+        else:
+            u = c.robust_control(
+                *common,
+                np.zeros(2),
+                1.0,
+                position_error=-q,
+                velocity_error=-v,
+                tracking_rate=4.0,
+                disturbance_bound=1.0,
+                boundary_layer=0.02,
+            )
+        a = np.linalg.solve(mass, u - load)
+        q, v = q + dt * v + 0.5 * dt**2 * a, v + dt * a
+    assert np.linalg.norm(q) < 0.005
+    assert np.linalg.norm(v) < 0.001
+    if law == "adaptive":
+        np.testing.assert_allclose(c.parameter_estimate, load, atol=0.001)

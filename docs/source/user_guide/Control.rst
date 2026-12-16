@@ -51,7 +51,7 @@ Compute the required joint-torques to achieve a desired trajectory while compens
 .. math::
 
    e &= q_d - q, \quad \dot{e} = \dot{q}_d - \dot{q}, \quad \int e\,dt = \sum e\,dt \\
-   \tau_{ff} &= M(q)\,\bigl(\ddot{q}_d + K_d\,\dot{e} + K_p\,e + K_i\,\!\!\int e\,dt\bigr) + C(q,\dot{q})\,\dot{q} + G(q)
+   \tau &= M(q)\,\bigl(\ddot{q}_d + K_d\,\dot{e} + K_p\,e + K_i\,\!\!\int e\,dt\bigr) + C(q,\dot{q})\,\dot{q} + G(q) + J(q)^T F_{\rm tip}
 
 Where:
 
@@ -80,33 +80,62 @@ Combine a PD feedback term with pure feedforward dynamics:
 
    \tau = K_p\,e + K_d\,\dot{e} + \underbrace{M(q_d)\,\ddot{q}_d + C(q_d,\dot{q}_d)\,\dot{q}_d + G(q_d) + J(q_d)^T\,F_{ext}}_{\text{feedforward torque}}
 
-Adaptive Control
-----------------
+Adaptive and robust tracking
+----------------------------
 
-The controller integrates the supplied error into a joint torque correction.
-
-.. math::
-
-   \hat{\theta}_{k+1} &= \hat{\theta}_k + \Delta t\,\gamma \,e \\
-   \tau &= M(q)\,\ddot{q}_d + C(q,\dot{q})\,\dot{q} + G(q) + J(q)^T\,F_{ext} + \hat{\theta}_{k+1}
-
-Pass the sample period in seconds as ``dt`` for a continuous-time gain.
-The default of 1.0 preserves per-call gains. The state ``parameter_estimate``
-holds the correction in joint torque units. This law does not identify masses
-or inertias.
-
-Robust Control
---------------
-
-Adds a disturbance-rejection term to a computed-torque core:
+Use desired minus measured position and velocity for both tracking modes.
+Write :math:`e=q_d-q` and let :math:`\lambda>0` be ``tracking_rate`` in
+inverse seconds. Both laws use a filtered error and a reference acceleration.
 
 .. math::
 
-   \tau = M(q)\,\ddot{q} + C(q,\dot{q})\,\dot{q} + G(q) + J(q)^T\,F_{ext} + \alpha\,\hat{d}
+   s = \dot e + \lambda e,\qquad
+   a_r = \ddot q_d + \lambda\dot e + \lambda s
 
-Supply the torque required to counter the disturbance as ``disturbance_estimate``.
-If an external disturbance adds torque to the robot, negate that torque
-before passing it in. The quality of compensation depends on the estimate.
+Let :math:`h` include the modeled velocity, gravity and tip-wrench terms.
+An unknown opposing joint load :math:`d` enters the plant as
+:math:`M\ddot q+h+d=\tau`.
+
+**Adaptive tracking** estimates a constant load. Supply ``velocity_error``
+and ``dt`` and choose a constant positive definite gain :math:`\Gamma`.
+The implementation updates the estimate once per sample.
+
+.. math::
+
+   \hat d_{k+1} = \hat d_k + \Delta t\,\Gamma M^{-T}s,\qquad
+   \tau = M a_r + h + \hat d_{k+1}
+
+For the continuous-time law with exact nominal dynamics, the cross terms
+cancel in the derivative of the following energy function.
+
+.. math::
+
+   V = \tfrac12 s^Ts + \tfrac12(d-\hat d)^T\Gamma^{-1}(d-\hat d),
+   \qquad \dot V = -\lambda s^Ts
+
+Omitting ``velocity_error`` retains the original integral correction.
+Switching between modes resets the stored estimate. The estimate has
+joint torque units and does not identify the robot's inertial parameters.
+Tracking checks the adaptation gain on the host.
+
+**Robust tracking** adds a bounded correction. Supply both errors, a
+positive acceleration bound :math:`\rho` and a positive filtered velocity
+width :math:`\phi`. The estimated compensation torque :math:`u_d` is the
+disturbance estimate multiplied by its gain.
+
+.. math::
+
+   \tau = M\left[a_r + \rho\,\operatorname{clip}(s/\phi,-1,1)\right]+h+u_d
+
+If every component of :math:`M^{-1}(d-u_d)` is bounded by :math:`\rho`
+in magnitude, the continuous-time dynamics drive each component of
+:math:`s` toward the boundary layer. A persistent load can leave a
+residual tracking error inside it. Omitting the tracking inputs retains
+feedforward compensation only.
+
+Both arguments assume continuous feedback and unconstrained actuators.
+Check the sampled response at the intended period, gains and torque limits.
+A large sample period or actuator saturation can invalidate these results.
 
 Kalman-Filter State Estimation
 -------------------------------
@@ -260,7 +289,7 @@ Computed Torque Control
 
 .. code-block:: python
 
-   # Higher gains can be used due to linearization
+   # Supply the space wrench as moment about the world origin, then force.
    Kp = np.array([50.0, 40.0, 30.0, 20.0, 15.0, 10.0])
    Ki = np.array([1.0, 0.8, 0.6, 0.4, 0.3, 0.2])
    Kd = np.array([8.0, 6.0, 4.0, 3.0, 2.0, 1.0])
@@ -275,7 +304,8 @@ Computed Torque Control
        dthetalist=current_velocities,
        g=gravity,
        dt=0.01,
-       Kp=Kp, Ki=Ki, Kd=Kd
+       Kp=Kp, Ki=Ki, Kd=Kd,
+       Ftip=np.zeros(6),
    )
 
 The following experiment applies one Panda joint target under identical plant,
@@ -368,7 +398,7 @@ PD + Feedforward Control
 Robust Control
 --------------
 
-**Description**: Control with disturbance rejection capabilities.
+Use a bound on residual joint acceleration after load compensation.
 
 .. automethod:: ManipulaPy.control.ManipulatorController.robust_control
    :no-index:
@@ -387,13 +417,18 @@ Robust Control
        g=gravity,
        Ftip=external_forces,
        disturbance_estimate=disturbance_estimate,
-       adaptation_gain=adaptation_gain
+       adaptation_gain=adaptation_gain,
+       position_error=desired_angles - current_angles,
+       velocity_error=desired_velocities - current_velocities,
+       tracking_rate=4.0,
+       disturbance_bound=1.0,
+       boundary_layer=0.02,
    )
 
 Adaptive Control
 ----------------
 
-This method integrates a correction for each joint.
+Estimate a constant opposing torque from the filtered tracking error.
 
 .. automethod:: ManipulaPy.control.ManipulatorController.adaptive_control
    :no-index:
@@ -412,6 +447,8 @@ This method integrates a correction for each joint.
        g=gravity,
        Ftip=external_forces,
        measurement_error=measurement_error,
+       velocity_error=desired_velocities - current_velocities,
+       tracking_rate=4.0,
        adaptation_gain=adaptation_gain,
        dt=0.01
    )
@@ -448,7 +485,7 @@ Joint and Torque Limit Enforcement
        [-10, 10]   # Joint 6
    ])
 
-   # Apply limits (angles and torques are clipped; velocities pass through unchanged)
+   # At a stop, keep only velocities directed back into the allowed range.
    safe_angles, safe_velocities, safe_torques = controller.enforce_limits(
        thetalist=current_angles,
        dthetalist=current_velocities,
@@ -558,40 +595,11 @@ Ziegler-Nichols Tuning
 
 The parallel PI gains are :math:`K_p=0.45K_u` and
 :math:`K_i=K_p/(T_u/1.2)=0.54K_u/T_u`.
-The gain sweep estimates a period using three full cycles of signed
-error on one joint. If the sweep finds no sustained oscillation, it
-raises ``RuntimeError``. A finite simulation gives an estimate and
-cannot establish a unique stability boundary for every plant.
+Use independently established gains and periods when available. PI and
+PID require a positive finite period. The P-only branch ignores it.
 
-.. note::
-
-   Since v1.3.2, passing ``Tu=0`` to the PI or PID branches raises ``ValueError``
-   with a descriptive message instead of silently producing ``inf`` gains. The
-   P-only branch ignores ``Tu``, so ``Tu=0`` remains valid there.
-
-**Example**:
-
-.. code-block:: python
-
-   # Find ultimate gain and period first
-   ultimate_gain, ultimate_period, gain_history, error_history = controller.find_ultimate_gain_and_period(
-       thetalist=initial_angles,
-       desired_joint_angles=target_angles,
-       dt=0.01,
-       max_steps=1000
-   )
-
-   # Tune controller gains
-   Kp, Ki, Kd = controller.ziegler_nichols_tuning(
-       Ku=ultimate_gain,
-       Tu=ultimate_period,
-       kind="PID"
-   )
-
-   print(f"Tuned gains - Kp: {Kp}, Ki: {Ki}, Kd: {Kd}")
-
-Automatic Ultimate Gain Finding
--------------------------------
+Estimating the ultimate gain from trials
+----------------------------------------
 
 .. automethod:: ManipulaPy.control.ManipulatorController.find_ultimate_gain_and_period
    :no-index:
@@ -599,22 +607,32 @@ Automatic Ultimate Gain Finding
 .. automethod:: ManipulaPy.control.ManipulatorController.tune_controller
    :no-index:
 
-**Example**:
+An undamped rigid joint under proportional feedback can oscillate for
+every positive gain. Its period alone cannot identify a unique limiting
+gain. Supply recorded proportional-only position traces from the same
+plant under the same step. Use one array per gain with shape
+``(samples, joints)``. The estimator checks the last three cycles of
+signed error on each excited joint. It requires decaying, approximately
+constant and growing swings at three successive gains on the same joint.
+It raises ``RuntimeError`` if the data are absent or inconclusive.
+
+This example uses synthetic traces to illustrate the input format.
 
 .. code-block:: python
 
-   # Automatically find critical parameters
-   results = controller.find_ultimate_gain_and_period(
-       thetalist=np.zeros(6),
-       desired_joint_angles=np.array([0.1, 0.1, 0.1, 0.1, 0.1, 0.1]),
-       dt=0.01,
-       max_steps=500
+   import numpy as np
+   from ManipulaPy.control import ManipulatorController
+
+   controller = ManipulatorController(None)
+   t = np.arange(600) * 0.01
+   trials = {
+       gain: (1 - np.exp(rate * t) * np.cos(2 * np.pi * t))[:, None]
+       for gain, rate in [(1.0, -0.2), (2.0, 0.0), (3.0, 0.2)]
+   }
+   Ku, Tu, gains, errors = controller.find_ultimate_gain_and_period(
+       [0.0], [1.0], dt=0.01, gain_trials=trials
    )
-
-   ultimate_gain, ultimate_period, gain_history, error_history = results
-
-   # Use results for tuning
-   Kp, Ki, Kd = controller.tune_controller(ultimate_gain, ultimate_period, kind="PID")
+   Kp, Ki, Kd = controller.tune_controller(Ku, Tu, kind="PI")
 
 Plotting and Analysis
 =====================

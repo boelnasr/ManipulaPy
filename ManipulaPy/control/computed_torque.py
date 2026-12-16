@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Optional, Tuple
 
+from .._joint_limits import _stop_velocity
 from . import manipulator_controller as _runtime
 from .pid import _gain, _integral_candidate
 
@@ -28,6 +29,8 @@ class _ComputedTorqueConcern:
         Ki: BackendArray,
         Kd: BackendArray,
         i_clamp: Optional[float] = None,
+        *,
+        Ftip: Optional[BackendArray] = None,
     ) -> BackendArray:
         """
         Computed Torque Control.
@@ -45,6 +48,8 @@ class _ComputedTorqueConcern:
             Kp: Proportional gain.
             Ki: Integral gain.
             Kd: Derivative gain.
+            Ftip: Optional space wrench, moment about the space origin
+                followed by force, as in inverse_dynamics. Defaults to zero.
 
         Returns:
             NDArray: Torque command (NumPy array under the default backend).
@@ -58,6 +63,13 @@ class _ComputedTorqueConcern:
         Kp = _runtime._as_backend_array(Kp)
         Ki = _runtime._as_backend_array(Ki)
         Kd = _runtime._as_backend_array(Kd)
+        backend = _runtime.get_backend()
+        if Ftip is None:
+            Ftip = backend.zeros((6,), dtype=backend.float64)
+        else:
+            Ftip = _runtime._as_backend_array(Ftip)
+            if Ftip.shape != (6,):
+                raise ValueError("Ftip must have shape (6,)")
 
         e = thetalistd - thetalist
         integral = _integral_candidate(self, "computed_torque", e, dt, i_clamp)
@@ -65,14 +77,14 @@ class _ComputedTorqueConcern:
         feedback = (
             _gain(Kp, e) + _gain(Ki, integral) + _gain(Kd, dthetalistd - dthetalist)
         )
-        tau = _runtime.get_backend().matmul(M, feedback)
+        tau = backend.matmul(M, feedback)
         tau = tau + _runtime._as_backend_array(
             self.dynamics.inverse_dynamics(
                 thetalist,
                 dthetalist,
                 ddthetalistd,
                 g,
-                [0, 0, 0, 0, 0, 0],
+                Ftip,
             )
         )
 
@@ -187,7 +199,8 @@ class _ComputedTorqueConcern:
             torque_limits: Torque limits.
 
         Returns:
-            tuple: Clipped joint angles, velocities, and torques (NumPy by default).
+            tuple: Clipped angles, velocities with outward motion removed at
+                joint stops, and clipped torques (NumPy by default).
         """
         thetalist = _runtime._as_backend_array(thetalist)
         dthetalist = _runtime._as_backend_array(dthetalist)
@@ -197,6 +210,9 @@ class _ComputedTorqueConcern:
 
         backend = _runtime.get_backend()
         thetalist = backend.clip(thetalist, joint_limits[:, 0], joint_limits[:, 1])
+        dthetalist = _stop_velocity(
+            backend, thetalist, dthetalist, joint_limits[:, 0], joint_limits[:, 1]
+        )
         tau = backend.clip(tau, torque_limits[:, 0], torque_limits[:, 1])
         return thetalist, dthetalist, tau
 

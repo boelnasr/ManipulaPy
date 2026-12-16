@@ -37,6 +37,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ManipulaPy at a given commit first, for Colab runs.
 
 ### Changed
+- **Joint gain shapes are stricter.** For an `n`-joint error vector, use a
+  scalar, a length-one array, a vector of length `n` or an `(n, n)` gain
+  matrix. Other shapes such as `(n, 1)` now raise `ValueError` instead of
+  silently broadcasting the result to multiple dimensions.
+- **Planner joint limits use float64.** `OptimizedTrajectoryPlanning` and
+  `TrajectoryPlanning` store `joint_limits` in float64 so validation can
+  catch violations before the float32 trajectory kernel conversion.
+  Trajectory outputs retain their existing precision.
+- **Ultimate-gain estimation requires recorded step responses.**
+  `find_ultimate_gain_and_period` accepts a `gain_trials` mapping from
+  proportional gain to sampled joint positions. It raises `RuntimeError`
+  without a measured transition from decaying to sustained to growing
+  oscillations. An ideal rigid joint alone cannot establish that transition.
+- **Optional tracking feedback for robust and adaptive control.** The
+  robust law accepts position and velocity errors, a disturbance bound
+  and a boundary layer. The adaptive law uses velocity error and an
+  explicit sample period to estimate a constant joint load. Calls without
+  tracking feedback keep the original compensation behavior.
 - **Python 3.11–3.14 are supported; 3.9 and 3.10 are dropped.**
   `requires-python` is now `>=3.11`, and the classifiers and the CI
   regression matrix cover 3.11, 3.12, 3.13 and 3.14. Python 3.9 reached end
@@ -118,6 +136,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keep working, and will be removed in a later release.
 
 ### Fixed
+- **Control under load and at joint stops.** `computed_torque_control`
+  accepts a keyword-only `Ftip` wrench that defaults to zero. `enforce_limits`
+  removes outward velocity at either joint limit and preserves inward motion.
+  Settling time uses the step magnitude, or peak excursion for a response
+  that starts at its target, so a zero target can have a nonzero band.
 - **Joint trajectory endpoints and joint stops.** Single and batch requests
   now raise `ValueError` for nonfinite or out-of-range start or end angles.
   Previously a clipped position could disagree with the reported velocity
@@ -128,8 +151,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and invalid clamps leave it unchanged. Adaptive torque correction accepts
   a sample period. Kalman prediction linearizes the dynamics, and the update
   uses the Joseph covariance form. Step metrics handle decreasing targets.
-  PI tuning uses `Ki = 0.54 Ku / Tu`. The gain sweep now raises `RuntimeError`
-  when it cannot identify sustained oscillations.
+  PI tuning uses `Ki = 0.54 Ku / Tu`.
 - **`torch.compile` can trace the torch backend's array conversion.**
   Compiling `mass_matrix` or `inverse_dynamics` on the CPU torch backend
   with a NumPy argument failed with `AttributeError: 'torch.dtype' object

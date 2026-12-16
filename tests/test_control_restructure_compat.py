@@ -13,21 +13,16 @@ import ManipulaPy.control as control
 import ManipulaPy.control.manipulator_controller as implementation
 from tests._class_namespace import class_namespace
 
-
-PACKAGE_NAMES = frozenset(
-    """
+PACKAGE_NAMES = frozenset("""
     Any Dict List ManipulatorController MPCController MPCResult mpc NDArray Optional Tuple Union
     _as_backend_array _to_host_array _validate_i_clamp annotations get_backend
     logger logging manipulator_controller np plt
-    """.split()
-)
-IMPLEMENTATION_NAMES = frozenset(
-    """
+    """.split())
+IMPLEMENTATION_NAMES = frozenset("""
     Any BackendArray Dict List ManipulatorController NDArray Optional _StateOwner
     Tuple Union _as_backend_array _to_host_array _validate_i_clamp annotations
     dataclass get_backend logger logging np plt use_backend
-    """.split()
-)
+    """.split())
 METHOD_OWNERS = {
     "computed_torque_control": "computed_torque",
     "feedforward_control": "computed_torque",
@@ -66,27 +61,27 @@ CLASS_NAMES = frozenset(
 # Refresh only the laws changed for gain handling, integral state,
 # adaptation, Kalman propagation, signed step metrics and tuning.
 AST_HASHES = {
-    "computed_torque_control": "db55cc6c8591ee63c9b04ef46cc913a1e7715f5017ee180643b196930bdc7e94",  # noqa: E501
+    "computed_torque_control": "5f0f39ffeb0ec349815275c81ab7742bf9628b459eeeb01e6fcffa85a9f2f987",  # noqa: E501
     "pd_control": "1bf20610b2d7ede3eb1518b69537e65ea17fe92ecc57daac4119d59c9081c5e9",
     "pid_control": "053a70396e55c36ca000ce6c1c05ce3f89de91dc109253e6e94dfa9824473a5b",
-    "robust_control": "d57072496784e5ad3c52a21ba461e704bb983afef4b3afe1dde40a1fae015993",  # noqa: E501
-    "adaptive_control": "3fc37135391f2b2ef3a1a6ec44143ace598e3fc2e6b724ad10422fd9835d7c89",  # noqa: E501
+    "robust_control": "a989af90fd8fa66f0b2f26c6bd64d4145c4fdaeaecff150d44d060e9b4cd643f",  # noqa: E501
+    "adaptive_control": "f3460c67276f5fe7bad8ac4b844f1512ac57d6ce9cdb02d22f73202a421b9d65",  # noqa: E501
     "kalman_filter_predict": "6c88b2987078525b3040475f97179ca6e9af9bd00e09cf0eba8a623cb2c6d444",  # noqa: E501
     "kalman_filter_update": "7da262e622a77978cfc72145e129bd644517dbda26eba78b9df1057021184ffd",  # noqa: E501
     "kalman_filter_control": "90d5e71315c2e9084a62a4b5f219411f5ea2825bac896a12fc5cf3889e3dac96",  # noqa: E501
     "feedforward_control": "dedafb51e923949518f103009961f8b459d0b475cdef9863b83af285d221338f",  # noqa: E501
     "pd_feedforward_control": "d0a1d119b6f4a87c363da33e289062d8f00216f639b20eb8174e73fff2269813",  # noqa: E501
-    "enforce_limits": "8abe9e424ae89252be7fa428507545208043586dd3b1fb68146fb8ffe88881a8",  # noqa: E501
+    "enforce_limits": "58b2fdddba93a29409a59eafb2075b55a5414a2a8928ee3f1e2dd2a212d24b0d",  # noqa: E501
     "plot_steady_state_response": "4ac8350e0f582eb79b924e7a571badc501fc82e1a8c8235fd1f4168164e823da",  # noqa: E501
     "calculate_rise_time": "04ef67b84f190d15b4f5419d04db40b1baf477e494ee9f6f9b8d82659dc7c8dd",  # noqa: E501
     "calculate_percent_overshoot": "b4d63d9354fc0181366bb5c392e6a8140d248e8cc8095c1884884ef47760c6b5",  # noqa: E501
-    "calculate_settling_time": "9c3911311f99842d0fce16306434ecdf7e6337b3974aa932c3616955fc325868",  # noqa: E501
+    "calculate_settling_time": "e20e958ef7dd6a1fe003092c3561e8b1112d955662003e25410aba19984c5164",  # noqa: E501
     "calculate_steady_state_error": "aa5f1c304c35f850f2d595eb1ea6eb4d5a143ab6d50a0296ff1e0bbfc7c2e3cf",  # noqa: E501
     "joint_space_control": "9bbff900040345d232386b85204b0b460f96df45d2985e4e5131ea0602b52d1f",  # noqa: E501
     "cartesian_space_control": "8b3fdd7ec2e637e8810a1968fecd8a621e4c0c005b896a2b07ee75ace7585c7e",  # noqa: E501
-    "ziegler_nichols_tuning": "c286a84b5b85baeac733843de35edc6500124c500dc676baeb6b921e678ab2f2",  # noqa: E501
+    "ziegler_nichols_tuning": "c2130a3136fda927be64bc2822d4bb7c42263b703a5751873a9babdca6ad132a",  # noqa: E501
     "tune_controller": "517a36c4bb55bc37a4ba8cfbe174c7665673797c9483b95d1d9a2bb893f065e3",  # noqa: E501
-    "find_ultimate_gain_and_period": "2f8857ec8a86546966135d88289cb67f09b10c6b58ae8f8b53cbe8791e24abbd",  # noqa: E501
+    "find_ultimate_gain_and_period": "29cb62518afeabe985137958ddee6f0e9ab6b96ce3ceb44548da359be3bce811",  # noqa: E501
 }
 
 

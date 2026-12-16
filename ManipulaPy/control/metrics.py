@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from typing import Any, List, Tuple, Union
+from typing import Any, List, Mapping, Optional, Tuple, Union
 
 from numpy.typing import NDArray
 
@@ -13,37 +13,35 @@ from . import manipulator_controller as _runtime
 BackendArray = Any
 
 
-def _sustained_period(errors, dt):
-    """Estimate a period from three complete, steady cycles of one joint."""
+def _cycle_trend(signal, dt):
+    """Classify three complete cycles of signed error by peak-to-peak swing."""
     np = _runtime.np
-    for signal in errors.T:
-        # Keep the error signed. A norm would fold each cycle in half.
-        slope = np.diff(signal)
-        turning = (
-            np.flatnonzero(
-                ((slope[:-1] > 0) & (slope[1:] <= 0))
-                | ((slope[:-1] < 0) & (slope[1:] >= 0))
-            )
-            + 1
+    slope = np.diff(signal)
+    turning = (
+        np.flatnonzero(
+            ((slope[:-1] > 0) & (slope[1:] <= 0))
+            | ((slope[:-1] < 0) & (slope[1:] >= 0))
         )
-        if turning.size < 7:
-            continue
-        idx = turning[-7:]
-        values = signal[idx]
-        swings = np.abs(np.diff(values))
-        if swings.min() <= 1e-6 * max(np.max(np.abs(signal)), 1e-12):
-            continue
-        # Reject decaying or growing oscillations, and traces that have
-        # already settled or diverged since the final extremum.
-        if swings.min() < 0.95 * swings.max():
-            continue
-        periods = idx[2:] - idx[:-2]
-        samples = periods.mean()
-        if samples < 6 or np.ptp(periods) > max(1, 0.05 * samples):
-            continue
-        if len(signal) - 1 - idx[-1] > samples * 0.65:
-            continue
-        return float(samples * dt)
+        + 1
+    )
+    if turning.size < 7:
+        return None
+    idx = turning[-7:]
+    swings = np.abs(np.diff(signal[idx]))
+    if swings.min() <= 1e-6 * max(np.max(np.abs(signal)), 1e-12):
+        return None
+    periods = idx[2:] - idx[:-2]
+    samples = periods.mean()
+    if samples < 6 or np.ptp(periods) > max(1, 0.05 * samples):
+        return None
+    if len(signal) - 1 - idx[-1] > samples * 0.65:
+        return None
+    if swings.min() >= 0.95 * swings.max():
+        return "sustained", float(samples * dt)
+    if np.all(swings[2:] < swings[:-2]):
+        return "decaying", float(samples * dt)
+    if np.all(swings[2:] > swings[:-2]):
+        return "growing", float(samples * dt)
     return None
 
 
@@ -195,7 +193,8 @@ class _MetricsConcern:
             time (_runtime.np.ndarray): Array of time steps.
             response (_runtime.np.ndarray): Array of response values.
             set_point (float): Desired set point value.
-            tolerance (float): Fractional tolerance band (default 0.02 = 2 %).
+            tolerance (float): Fraction of the initial step magnitude (default
+                2%). If the response starts at the target, use its peak excursion.
 
         Returns:
             float: Settling time, or inf if the response never settles.
@@ -204,20 +203,15 @@ class _MetricsConcern:
         time = backend.asarray(time)
         response = backend.asarray(response)
 
-        settling_threshold = abs(set_point) * tolerance
-        in_band = backend.abs(response - set_point) <= settling_threshold
-        if not bool(_runtime._to_host_array(backend.any(in_band))):
+        if len(response) == 0:
             return float("inf")
-        in_band_host = _runtime._to_host_array(in_band)
-        n = len(in_band_host)
-        last_excursion = -1
-        for i in range(n - 1, -1, -1):
-            if not in_band_host[i]:
-                last_excursion = i
-                break
-        if last_excursion == n - 1:
-            return float("inf")  # never settles
-        first_settled_idx = last_excursion + 1
+        error = backend.abs(response - set_point)
+        scale = backend.where(error[0] == 0, backend.amax(error), error[0])
+        in_band = error <= scale * tolerance
+        excursions = _runtime.np.flatnonzero(~_runtime._to_host_array(in_band))
+        first_settled_idx = int(excursions[-1]) + 1 if excursions.size else 0
+        if first_settled_idx == len(response):
+            return float("inf")
         return float(_runtime._to_host_array(time[first_settled_idx]))
 
     def calculate_steady_state_error(
@@ -271,10 +265,7 @@ class _MetricsConcern:
                 Tu <= 0
             ):
                 raise ValueError(
-                    f"Tu (ultimate period) must be positive and finite, got Tu={Tu!r}. "
-                    "Tu == 0 typically indicates find_ultimate_gain_and_period "
-                    "found no "
-                    "sustained oscillation; check your gain sweep."
+                    f"Tu (ultimate period) must be positive and finite, got Tu={Tu!r}."
                 )
 
             if kind == "PI":
@@ -318,27 +309,29 @@ class _MetricsConcern:
         desired_joint_angles: Union[NDArray[_runtime.np.float64], List[float]],
         dt: float,
         max_steps: int = 1000,
+        *,
+        gain_trials: Optional[Mapping[float, BackendArray]] = None,
     ) -> Tuple[float, float, List[float], List[NDArray[_runtime.np.float64]]]:
-        """
-        Find the ultimate gain and period using the Ziegler–Nichols method.
+        """Estimate a bracketed ultimate gain from recorded P-only step tests.
 
-        This optimizer is an explicit NumPy host boundary.
+        An ideal rigid joint can oscillate at every positive gain. Its
+        oscillation period alone cannot identify a stability boundary.
 
         Parameters:
-            thetalist: Initial joint angles.
-            desired_joint_angles: Step target angles.
-            dt: Simulation time step.
-            max_steps: Number of integration steps to try.
+            thetalist: Initial joint angles shared by the trials.
+            desired_joint_angles: Common step target.
+            dt: Sample period in seconds.
+            max_steps: Maximum number of samples to use from each trial.
+            gain_trials: Mapping from positive proportional gain to sampled
+                positions shaped (samples, joints). Use the same plant and
+                starting conditions for every trial.
 
         Returns:
-            tuple:
-              - ultimate_gain (float)
-              - ultimate_period (float)
-              - gain_history (list of float)
-              - error_history (list of _runtime.np.ndarray)
+            Gain, period, sorted tested gains and per-trial error norms.
 
         Raises:
-            RuntimeError: No tested gain produced three sustained cycles.
+            RuntimeError: No measured transition from decaying to sustained
+                to growing oscillation on the same joint.
         """
         np = _runtime.np
         initial = np.asarray(_runtime._to_host_array(thetalist), dtype=float)
@@ -347,35 +340,37 @@ class _MetricsConcern:
             raise ValueError("Expected matching, nonempty joint vectors")
         if not np.isfinite(dt) or dt <= 0 or max_steps < 1:
             raise ValueError("dt and max_steps must be positive")
+        if not gain_trials:
+            raise RuntimeError(
+                "A rigid joint has no unique ultimate gain from sustained "
+                "oscillation alone. Supply measured gain_trials."
+            )
+        gains, errors, trends = [], [], []
+        for gain, positions in sorted(gain_trials.items()):
+            q = np.asarray(_runtime._to_host_array(positions), dtype=float)
+            if not np.isfinite(gain) or gain <= 0:
+                raise ValueError("Trial gains must be positive and finite")
+            if (
+                q.ndim != 2
+                or q.shape[1:] != goal.shape
+                or not len(q)
+                or not np.isfinite(q).all()
+            ):
+                raise ValueError(
+                    "Expected finite trial positions shaped (samples, joints)"
+                )
+            error = goal - q[:max_steps]
+            gains.append(float(gain))
+            errors.append(np.linalg.norm(error, axis=1))
+            trends.append([_cycle_trend(signal, dt) for signal in error.T])
 
-        with _runtime.use_backend("numpy"):
-            Kp = 0.01
-            gain_history, error_history = [], []
-            gravity = np.array([0.0, 0.0, -9.81])
-            while Kp < 1000:
-                theta = initial.copy()
-                omega = np.zeros_like(theta)
-                errors = []
-                bounded = True
-                for _ in range(max_steps):
-                    tau = Kp * (goal - theta)
-                    M = self.dynamics.mass_matrix(theta)
-                    C = self.dynamics.velocity_quadratic_forces(theta, omega)
-                    Gf = self.dynamics.gravity_forces(theta, gravity)
-                    alpha = np.linalg.solve(M, tau - C - Gf)
-                    omega += alpha * dt
-                    theta += omega * dt
-                    error = goal - theta
-                    errors.append(error)
-                    if not np.isfinite(error).all() or np.max(np.abs(error)) > 1e10:
-                        bounded = False
-                        break
-                gain_history.append(Kp)
-                error_history.append(np.linalg.norm(errors, axis=1))
-                if bounded:
-                    period = _sustained_period(np.asarray(errors), dt)
-                    if period is not None:
-                        return Kp, period, gain_history, error_history
-                Kp *= 1.1
-
-        raise RuntimeError("No sustained oscillation found in the gain sweep")
+        for i in range(1, len(gains) - 1):
+            for joint in np.flatnonzero(initial != goal):
+                bracket = [trial[joint] for trial in trends[i - 1 : i + 2]]
+                if all(bracket) and [item[0] for item in bracket] == [
+                    "decaying",
+                    "sustained",
+                    "growing",
+                ]:
+                    return gains[i], bracket[1][1], gains, errors
+        raise RuntimeError("No sustained oscillation bracketed by decay and growth")

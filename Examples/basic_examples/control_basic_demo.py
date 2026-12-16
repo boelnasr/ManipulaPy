@@ -746,29 +746,21 @@ class BasicControlDemo:
             logger.info(f"    Ki: {Ki}")
             logger.info(f"    Kd: {Kd}")
             
-        # Demonstrate the tuning method with actual ultimate gain finding
-        logger.info("\n🔍 Finding ultimate gain and period for Joint 1...")
-        
-        # Use the controller's method to find ultimate parameters
-        initial_angles = np.zeros(num_joints)
-        target_angles = np.array([np.pi/6] * num_joints)
-        
-        try:
-            ultimate_gain, ultimate_period, gain_history, error_history = \
-                self.controller.find_ultimate_gain_and_period(
-                    initial_angles, target_angles, dt=0.01, max_steps=100
-                )
-            
-            logger.info(f"  Found ultimate gain: {ultimate_gain:.2f}")
-            logger.info(f"  Found ultimate period: {ultimate_period:.3f}s")
-            
-            # Plot the gain search process
-            self.plot_tuning_results(gain_history, error_history)
-            
-        except Exception as e:
-            logger.warning(f"Ultimate gain finding failed: {e}")
-            logger.info("Using predefined values for demonstration")
-            
+        # Synthetic traces illustrate the required stability transition.
+        # An ideal rigid joint alone cannot identify an ultimate gain.
+        t = np.arange(600) * 0.01
+        trials = {
+            gain: (1 - np.exp(rate * t) * np.cos(2 * np.pi * t))[:, None]
+            for gain, rate in [(1.0, -0.2), (2.0, 0.0), (3.0, 0.2)]
+        }
+        ku, tu, gain_history, error_history = (
+            self.controller.find_ultimate_gain_and_period(
+                [0.0], [1.0], dt=0.01, gain_trials=trials
+            )
+        )
+        logger.info("Synthetic trial result Ku=%.2f, Tu=%.2f s", ku, tu)
+        self.plot_tuning_results(gain_history, error_history)
+
         logger.info("✅ Controller tuning demonstration complete")
         
     def plot_tuning_results(self, gain_history, error_history) -> None:

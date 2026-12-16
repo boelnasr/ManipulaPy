@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Inverse/forward dynamics trajectory mixin - ManipulaPy"""
 
+from .._joint_limits import _stop_velocity
 from . import _kernels as _runtime
 from ._host import host_model, on_host
 from ._kernels import Dict, Tuple, np
@@ -26,12 +27,6 @@ def _can_cast_same_kind(backend, source_dtype, target_dtype) -> bool:
         _as_numpy_dtype(backend, target_dtype),
         casting="same_kind",
     )
-
-
-def _stop_velocity(backend, q, v, lower, upper):
-    """Remove only motion into a joint stop, leaving inward motion free."""
-    outward = ((q <= lower) & (v < 0)) | ((q >= upper) & (v > 0))
-    return backend.where(outward, backend.asarray(0, dtype=v.dtype), v)
 
 
 class _DynamicsMixin:

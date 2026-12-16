@@ -159,7 +159,7 @@ def test_pid_and_computed_torque_use_backend_state_and_functional_clip():
     )
 
     assert np.issubdtype(controller.eint.dtype, np.floating)
-    assert spy.calls["zeros"] == 2  # Each control law starts its own integral.
+    assert spy.calls["zeros"] == 3  # Two integrals and the default tip wrench.
     assert spy.calls["clip"] == 2
 
 
@@ -388,7 +388,7 @@ def test_limits_and_metrics_dispatch_hot_array_operations_and_return_scalars():
         [-2, 2], [0.1, 0.2], [-5, 5], [[-1, 1], [-1, 1]], [[-3, 3], [-3, 3]]
     )
     np.testing.assert_array_equal(q, [-1, 1])
-    np.testing.assert_array_equal(dq, [0.1, 0.2])
+    np.testing.assert_array_equal(dq, [0.1, 0.0])
     np.testing.assert_array_equal(tau, [-3, 3])
     assert spy.calls["clip"] == 2
 
@@ -412,33 +412,31 @@ def test_metric_edge_contracts_are_preserved():
     assert controller.calculate_settling_time([0, 1, 2], [0, -1, -1], -1.0) == 1.0
 
 
-def test_ultimate_gain_optimizer_is_scoped_to_host_backend_and_restores_caller():
+def test_ultimate_gain_trials_use_host_arrays_and_preserve_backend():
     spy = _LawSpyBackend()
     be._active = spy
     controller = ManipulatorController(_Dynamics())
+    t = np.arange(600) * 0.01
+    wave = np.cos(2 * np.pi * t)
+    trials = {k: (1 - wave * np.exp((k - 2) * 0.2 * t))[:, None] for k in (1, 2, 3)}
+    ku, tu, *_ = controller.find_ultimate_gain_and_period(
+        [0.0], [1.0], 0.01, gain_trials=trials
+    )
 
-    with pytest.raises(RuntimeError, match="sustained"):
-        controller.find_ultimate_gain_and_period(
-            [0.0, 0.0], [0.1, 0.1], 0.01, max_steps=1
-        )
-
+    assert (ku, tu) == pytest.approx((2.0, 1.0))
     assert be.get_backend() is spy
     assert spy.calls["asarray"] == 0
     assert controller.eint is None
 
 
-def test_ultimate_gain_optimizer_restores_exact_backend_on_exception():
-    class _FailingDynamics(_Dynamics):
-        def mass_matrix(self, q):
-            raise RuntimeError("optimizer failed")
-
+def test_ultimate_gain_preserves_exact_backend_on_exception():
     spy = _LawSpyBackend()
     be._active = spy
-    controller = ManipulatorController(_FailingDynamics())
+    controller = ManipulatorController(_Dynamics())
 
-    with pytest.raises(RuntimeError, match="optimizer failed"):
+    with pytest.raises(ValueError, match="trial positions"):
         controller.find_ultimate_gain_and_period(
-            [0.0, 0.0], [0.1, 0.1], 0.01, max_steps=1
+            [0.0, 0.0], [0.1, 0.1], 0.01, gain_trials={1.0: np.ones((10, 1))}
         )
 
     assert be.get_backend() is spy

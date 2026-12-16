@@ -118,7 +118,9 @@ Performance Analysis Tools
    :type response: np.ndarray
    :param set_point: Desired set point value (may be negative).
    :type set_point: float
-   :param tolerance: Fractional tolerance band (default ``0.02`` = 2 %).
+   :param tolerance: Fraction of the initial distance to the target
+       (default ``0.02`` = 2 %). A response starting at the target uses its
+       peak excursion as the reference distance.
    :type tolerance: float
    :returns: First time at which the response enters the tolerance band
        and never leaves it again, or ``float('inf')`` if it never settles.

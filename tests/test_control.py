@@ -695,35 +695,11 @@ class TestManipulatorController(unittest.TestCase):
         self.assertEqual(Kd_pi, 0.0)  # PI controller should have zero derivative gain
 
     def test_find_ultimate_gain_and_period(self) -> None:
-        """Test ultimate gain and period finding for Ziegler-Nichols tuning."""
-        num_joints = len(self.thetalist)
-        thetalist = np.array([0.1, 0.05] if num_joints == 2 else [0.1] * num_joints)
-        desired_joint_angles = np.array(
-            [0.5, 0.3] if num_joints == 2 else [0.5] * num_joints
-        )
-        dt = 0.01
-        max_steps = 200  # Reduced for faster testing
-
-        try:
-            ultimate_gain, ultimate_period, gain_history, error_history = (
-                self.controller.find_ultimate_gain_and_period(
-                    thetalist, desired_joint_angles, dt, max_steps
-                )
+        """The rigid arm alone does not establish a finite ultimate gain."""
+        with self.assertRaisesRegex(RuntimeError, "ultimate gain"):
+            self.controller.find_ultimate_gain_and_period(
+                self.thetalist, self.thetalist + 0.1, dt=0.01, max_steps=200
             )
-
-            # Check that we got reasonable values
-            self.assertIsInstance(ultimate_gain, float)
-            self.assertIsInstance(ultimate_period, float)
-            self.assertGreater(ultimate_gain, 0)
-            self.assertGreater(ultimate_period, 0)
-            self.assertIsInstance(gain_history, list)
-            self.assertIsInstance(error_history, list)
-            self.assertTrue(len(gain_history) > 0)
-            self.assertTrue(len(error_history) > 0)
-
-        except Exception as e:
-            # In case the method fails due to numerical issues, just verify it doesn't crash
-            self.assertIsInstance(e, Exception)
 
     def test_plot_steady_state_response(self) -> None:
         """Test plotting of steady‑state response (skip on TypeError)."""

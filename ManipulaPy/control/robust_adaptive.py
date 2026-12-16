@@ -4,12 +4,43 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from . import manipulator_controller as _runtime
 from .pid import _gain
 
 BackendArray = Any
+
+
+def _tracking_errors(q, position_error, velocity_error, rate):
+    """Desired-minus-actual errors and the filtered error s = edot + rate * e."""
+    if not _runtime.np.isfinite(rate) or rate <= 0:
+        raise ValueError("tracking_rate must be positive and finite")
+    if position_error is None or velocity_error is None:
+        raise ValueError("Tracking requires both position_error and velocity_error")
+    e = _runtime._as_backend_array(position_error)
+    edot = _runtime._as_backend_array(velocity_error)
+    if q.ndim != 1 or e.shape != q.shape or edot.shape != q.shape:
+        raise ValueError("Tracking errors must be joint vectors")
+    return edot, edot + rate * e
+
+
+def _check_adaptive_gain(gain, n):
+    """The load estimator requires a positive definite adaptation gain."""
+    np = _runtime.np
+    value = _runtime._to_host_array(gain)
+    if not np.isfinite(value).all():
+        raise ValueError(
+            "Tracking adaptation_gain must be finite and positive definite"
+        )
+    if value.shape in ((), (1,), (n,)):
+        positive = np.all(value > 0)
+    elif value.shape == (n, n):
+        positive = np.allclose(value, value.T) and np.linalg.eigvalsh(value)[0] > 0
+    else:
+        positive = False
+    if not positive:
+        raise ValueError("Tracking adaptation_gain must be positive definite")
 
 
 class _RobustAdaptiveConcern:
@@ -24,9 +55,18 @@ class _RobustAdaptiveConcern:
         Ftip: BackendArray,
         disturbance_estimate: BackendArray,
         adaptation_gain: BackendArray,
+        *,
+        position_error: Optional[BackendArray] = None,
+        velocity_error: Optional[BackendArray] = None,
+        tracking_rate: float = 1.0,
+        disturbance_bound: Optional[float] = None,
+        boundary_layer: Optional[float] = None,
     ) -> BackendArray:
         """
-        Robust Control.
+        Compensate a known load, optionally adding robust tracking feedback.
+
+        Supply both errors, a bound and a boundary layer for feedback.
+        Omitting them retains feedforward compensation only.
 
         Inputs and guarded dynamics results follow the active backend.
 
@@ -37,7 +77,12 @@ class _RobustAdaptiveConcern:
             g: Gravity vector.
             Ftip: External forces applied at the end effector.
             disturbance_estimate: Additional joint torque required to counter the load.
-            adaptation_gain: Gain for the adaptation term.
+            adaptation_gain: Gain applied to the estimated load torque.
+            position_error: Desired minus measured joint position.
+            velocity_error: Desired minus measured joint velocity.
+            tracking_rate: Positive error decay rate in inverse seconds.
+            disturbance_bound: Upper bound on each residual joint acceleration.
+            boundary_layer: Positive width in filtered joint velocity units.
 
         Returns:
             NDArray: Robust torque (NumPy array under the default backend).
@@ -50,6 +95,31 @@ class _RobustAdaptiveConcern:
         disturbance_estimate = _runtime._as_backend_array(disturbance_estimate)
         adaptation_gain = _runtime._as_backend_array(adaptation_gain)
 
+        backend = _runtime.get_backend()
+        if any(
+            value is not None
+            for value in (
+                position_error,
+                velocity_error,
+                disturbance_bound,
+                boundary_layer,
+            )
+        ):
+            edot, sliding = _tracking_errors(
+                thetalist, position_error, velocity_error, tracking_rate
+            )
+            if any(
+                value is None or not _runtime.np.isfinite(value) or value <= 0
+                for value in (disturbance_bound, boundary_layer)
+            ):
+                raise ValueError(
+                    "disturbance_bound and boundary_layer must be positive and finite"
+                )
+            correction = disturbance_bound * backend.clip(
+                sliding / boundary_layer, -1.0, 1.0
+            )
+            ddthetalist = ddthetalist + tracking_rate * (edot + sliding) + correction
+
         M = _runtime._as_backend_array(self.dynamics.mass_matrix(thetalist))
         c = _runtime._as_backend_array(
             self.dynamics.velocity_quadratic_forces(thetalist, dthetalist)
@@ -59,10 +129,10 @@ class _RobustAdaptiveConcern:
         )
         J_transpose = _runtime._as_backend_array(self.dynamics.jacobian(thetalist)).T
         tau = (
-            M @ ddthetalist
+            backend.matmul(M, ddthetalist)
             + c
             + g_forces
-            + J_transpose @ Ftip
+            + backend.matmul(J_transpose, Ftip)
             + _gain(adaptation_gain, disturbance_estimate)
         )
         return tau
@@ -77,10 +147,15 @@ class _RobustAdaptiveConcern:
         measurement_error: BackendArray,
         adaptation_gain: BackendArray,
         *,
-        dt: float = 1.0,
+        dt: Optional[float] = None,
+        velocity_error: Optional[BackendArray] = None,
+        tracking_rate: float = 1.0,
     ) -> BackendArray:
         """
-        Integrate a joint-space torque correction from measurement error.
+        Estimate a constant unknown joint load with tracking feedback.
+
+        Pass velocity_error and dt for tracking. Without velocity_error the
+        original integral correction is retained for existing control loops.
 
         Inputs follow the active backend selected by the caller.
 
@@ -90,9 +165,12 @@ class _RobustAdaptiveConcern:
             ddthetalist: Desired joint accelerations.
             g: Gravity vector.
             Ftip: External forces applied at the end effector.
-            measurement_error: Error in measurement.
+            measurement_error: Desired minus measured joint position.
             adaptation_gain: Scalar, per-joint or matrix adaptation gain.
-            dt: Sample period in seconds. The default keeps per-call gains.
+            dt: Sample period in seconds. Required for tracking. Omit for
+                per-call gains in the original integral correction.
+            velocity_error: Desired minus measured joint velocity.
+            tracking_rate: Positive error decay rate in inverse seconds.
 
         Returns:
             NDArray: Adaptive torque (NumPy array under the default backend).
@@ -106,6 +184,11 @@ class _RobustAdaptiveConcern:
         adaptation_gain = _runtime._as_backend_array(adaptation_gain)
 
         backend = _runtime.get_backend()
+        tracking = velocity_error is not None
+        if dt is None:
+            if tracking:
+                raise ValueError("Tracking requires an explicit dt")
+            dt = 1.0
         if not _runtime.np.isfinite(dt) or dt <= 0:
             raise ValueError("dt must be positive and finite")
         self._normalize_state("parameter_estimate")
@@ -116,11 +199,25 @@ class _RobustAdaptiveConcern:
         if err.shape != (n,):
             raise ValueError("Expected one measurement error per joint")
         previous = self.parameter_estimate
-        if previous is None or previous.shape != (n,):
+        if (
+            previous is None
+            or previous.shape != (n,)
+            or getattr(self, "_adaptive_tracking", False) != tracking
+        ):
             previous = backend.zeros((n,), dtype=backend.float64)
-        estimate = previous + dt * _gain(adaptation_gain, err)
 
         M = _runtime._as_backend_array(self.dynamics.mass_matrix(thetalist))
+        if tracking:
+            edot, sliding = _tracking_errors(
+                thetalist, err, velocity_error, tracking_rate
+            )
+            _check_adaptive_gain(adaptation_gain, n)
+            ddthetalist = ddthetalist + tracking_rate * (edot + sliding)
+            # Map the filtered velocity error into the dual coordinates
+            # of the unknown joint torque, including off-diagonal inertia.
+            err = backend.solve(M.T, sliding)
+        estimate = previous + dt * _gain(adaptation_gain, err)
+
         c = _runtime._as_backend_array(
             self.dynamics.velocity_quadratic_forces(thetalist, dthetalist)
         )
@@ -129,6 +226,13 @@ class _RobustAdaptiveConcern:
         )
         J_transpose = _runtime._as_backend_array(self.dynamics.jacobian(thetalist)).T
 
-        tau = M @ ddthetalist + c + g_forces + J_transpose @ Ftip + estimate
+        tau = (
+            backend.matmul(M, ddthetalist)
+            + c
+            + g_forces
+            + backend.matmul(J_transpose, Ftip)
+            + estimate
+        )
         self._set_state("parameter_estimate", estimate)
+        self._adaptive_tracking = tracking
         return tau
