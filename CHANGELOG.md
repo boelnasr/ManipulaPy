@@ -47,14 +47,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Trajectory outputs retain their existing precision.
 - **Ultimate-gain estimation requires recorded step responses.**
   `find_ultimate_gain_and_period` accepts a `gain_trials` mapping from
-  proportional gain to sampled joint positions. It raises `RuntimeError`
-  without a measured transition from decaying to sustained to growing
-  oscillations. An ideal rigid joint alone cannot establish that transition.
+  proportional gain to sampled joint positions. The default `max_steps`
+  changed from 1,000 to `None` to use each full recording. An explicit
+  positive integer limits analysis and returned errors to that many initial
+  samples per trial. Dense grids can contain several sustained trials between
+  decay and growth. The estimator selects the tested gain with the least
+  fractional amplitude drift per second. It raises `RuntimeError` when no
+  joint has a unique, bracketed estimate.
 - **Optional tracking feedback for robust and adaptive control.** The
   robust law accepts position and velocity errors, a disturbance bound
-  and a boundary layer. The adaptive law uses velocity error and an
-  explicit sample period to estimate a constant joint load. Calls without
-  tracking feedback keep the original compensation behavior.
+  and a boundary layer. Both `disturbance_bound` and `boundary_layer`
+  accept positive finite scalars or per-joint vectors of shape `(n,)`.
+  The adaptive law uses velocity error and an explicit sample period to
+  estimate a constant joint load. Switching between adaptive tracking
+  and legacy compensation resets the load estimate. Omitting `velocity_error`
+  retains the legacy integral correction, which is unstable on its own
+  for an undamped rigid joint and requires a separate stabilizing loop.
 - **Python 3.11–3.14 are supported; 3.9 and 3.10 are dropped.**
   `requires-python` is now `>=3.11`, and the classifiers and the CI
   regression matrix cover 3.11, 3.12, 3.13 and 3.14. Python 3.9 reached end

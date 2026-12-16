@@ -37,12 +37,42 @@ def _cycle_trend(signal, dt):
     if len(signal) - 1 - idx[-1] > samples * 0.65:
         return None
     if swings.min() >= 0.95 * swings.max():
-        return "sustained", float(samples * dt)
+        # Compare swings of the same phase two periods apart. A log ratio
+        # measures fractional drift independently of the step amplitude.
+        period = float(samples * dt)
+        drift = np.mean(np.abs(np.log(swings[-2:] / swings[:2]))) / (2 * period)
+        return "sustained", period, drift
     if np.all(swings[2:] < swings[:-2]):
-        return "decaying", float(samples * dt)
+        return "decaying", float(samples * dt), None
     if np.all(swings[2:] > swings[:-2]):
-        return "growing", float(samples * dt)
+        return "growing", float(samples * dt), None
     return None
+
+
+def _bracketed_trial(trends):
+    """Find a single sustained region between decay and growth on one joint."""
+    kinds = [trend[0] if trend else None for trend in trends]
+    candidates = [i for i, kind in enumerate(kinds) if kind == "sustained"]
+    if not candidates:
+        return None
+    first, last = candidates[0], candidates[-1]
+    if (
+        first == 0
+        or last + 1 == len(kinds)
+        or kinds[first - 1] != "decaying"
+        or kinds[last + 1] != "growing"
+        or last - first + 1 != len(candidates)
+        or "growing" in kinds[:first]
+        or "decaying" in kinds[last + 1 :]
+    ):
+        return None
+    ranked = sorted(candidates, key=lambda i: trends[i][2])
+    if len(ranked) > 1 and _runtime.np.isclose(
+        trends[ranked[0]][2], trends[ranked[1]][2], atol=1e-12
+    ):
+        return None
+    best = ranked[0]
+    return best, trends[best][1]
 
 
 class _MetricsConcern:
@@ -308,7 +338,7 @@ class _MetricsConcern:
         thetalist: Union[NDArray[_runtime.np.float64], List[float]],
         desired_joint_angles: Union[NDArray[_runtime.np.float64], List[float]],
         dt: float,
-        max_steps: int = 1000,
+        max_steps: Optional[int] = None,
         *,
         gain_trials: Optional[Mapping[float, BackendArray]] = None,
     ) -> Tuple[float, float, List[float], List[NDArray[_runtime.np.float64]]]:
@@ -321,25 +351,34 @@ class _MetricsConcern:
             thetalist: Initial joint angles shared by the trials.
             desired_joint_angles: Common step target.
             dt: Sample period in seconds.
-            max_steps: Maximum number of samples to use from each trial.
+            max_steps: Use all samples by default. A positive integer limits
+                analysis and returned errors to the first max_steps samples.
             gain_trials: Mapping from positive proportional gain to sampled
                 positions shaped (samples, joints). Use the same plant and
                 starting conditions for every trial.
 
         Returns:
             Gain, period, sorted tested gains and per-trial error norms.
+            Among consecutive sustained trials, the measured gain with
+            the least fractional amplitude drift per second wins.
 
         Raises:
-            RuntimeError: No measured transition from decaying to sustained
-                to growing oscillation on the same joint.
+            RuntimeError: No unambiguous transition from decaying to sustained
+                to growing oscillation on the same excited joint.
         """
         np = _runtime.np
         initial = np.asarray(_runtime._to_host_array(thetalist), dtype=float)
         goal = np.asarray(_runtime._to_host_array(desired_joint_angles), dtype=float)
         if initial.ndim != 1 or initial.shape != goal.shape or not initial.size:
             raise ValueError("Expected matching, nonempty joint vectors")
-        if not np.isfinite(dt) or dt <= 0 or max_steps < 1:
-            raise ValueError("dt and max_steps must be positive")
+        if not np.isfinite(dt) or dt <= 0:
+            raise ValueError("dt must be positive and finite")
+        if max_steps is not None and (
+            isinstance(max_steps, bool)
+            or not isinstance(max_steps, (int, np.integer))
+            or max_steps < 1
+        ):
+            raise ValueError("max_steps must be a positive integer or None")
         if not gain_trials:
             raise RuntimeError(
                 "A rigid joint has no unique ultimate gain from sustained "
@@ -364,13 +403,15 @@ class _MetricsConcern:
             errors.append(np.linalg.norm(error, axis=1))
             trends.append([_cycle_trend(signal, dt) for signal in error.T])
 
-        for i in range(1, len(gains) - 1):
-            for joint in np.flatnonzero(initial != goal):
-                bracket = [trial[joint] for trial in trends[i - 1 : i + 2]]
-                if all(bracket) and [item[0] for item in bracket] == [
-                    "decaying",
-                    "sustained",
-                    "growing",
-                ]:
-                    return gains[i], bracket[1][1], gains, errors
-        raise RuntimeError("No sustained oscillation bracketed by decay and growth")
+        # Preserve the lowest measured stability boundary across excited joints.
+        best = None
+        for joint in np.flatnonzero(initial != goal):
+            trial = _bracketed_trial([row[joint] for row in trends])
+            if trial is not None and (best is None or trial[0] < best[0]):
+                best = trial
+        if best is None:
+            raise RuntimeError(
+                "No unambiguous sustained oscillation bracketed by decay and growth"
+            )
+        index, period = best
+        return gains[index], period, gains, errors

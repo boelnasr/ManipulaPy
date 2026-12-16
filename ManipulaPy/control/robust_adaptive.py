@@ -25,6 +25,23 @@ def _tracking_errors(q, position_error, velocity_error, rate):
     return edot, edot + rate * e
 
 
+def _positive_joint_parameter(value, name, n):
+    """Validate a shared scalar or one positive value per joint."""
+    np = _runtime.np
+    data = _runtime._to_host_array(value)
+    if (
+        data.shape not in ((), (n,))
+        or data.dtype.kind not in "iuf"
+        or not np.isfinite(data).all()
+        or np.any(data <= 0)
+    ):
+        raise ValueError(
+            f"{name} must be a positive finite scalar or a vector of "
+            f"{n} positive finite values"
+        )
+    return _runtime._as_backend_array(value)
+
+
 def _check_adaptive_gain(gain, n):
     """The load estimator requires a positive definite adaptation gain."""
     np = _runtime.np
@@ -59,8 +76,8 @@ class _RobustAdaptiveConcern:
         position_error: Optional[BackendArray] = None,
         velocity_error: Optional[BackendArray] = None,
         tracking_rate: float = 1.0,
-        disturbance_bound: Optional[float] = None,
-        boundary_layer: Optional[float] = None,
+        disturbance_bound: Optional[BackendArray] = None,
+        boundary_layer: Optional[BackendArray] = None,
     ) -> BackendArray:
         """
         Compensate a known load, optionally adding robust tracking feedback.
@@ -81,8 +98,10 @@ class _RobustAdaptiveConcern:
             position_error: Desired minus measured joint position.
             velocity_error: Desired minus measured joint velocity.
             tracking_rate: Positive error decay rate in inverse seconds.
-            disturbance_bound: Upper bound on each residual joint acceleration.
-            boundary_layer: Positive width in filtered joint velocity units.
+            disturbance_bound: Positive finite residual acceleration bound,
+                either a scalar or a vector of shape (n,).
+            boundary_layer: Positive finite width in filtered joint velocity
+                units, either a scalar or a vector of shape (n,).
 
         Returns:
             NDArray: Robust torque (NumPy array under the default backend).
@@ -108,13 +127,12 @@ class _RobustAdaptiveConcern:
             edot, sliding = _tracking_errors(
                 thetalist, position_error, velocity_error, tracking_rate
             )
-            if any(
-                value is None or not _runtime.np.isfinite(value) or value <= 0
-                for value in (disturbance_bound, boundary_layer)
-            ):
-                raise ValueError(
-                    "disturbance_bound and boundary_layer must be positive and finite"
-                )
+            disturbance_bound = _positive_joint_parameter(
+                disturbance_bound, "disturbance_bound", len(thetalist)
+            )
+            boundary_layer = _positive_joint_parameter(
+                boundary_layer, "boundary_layer", len(thetalist)
+            )
             correction = disturbance_bound * backend.clip(
                 sliding / boundary_layer, -1.0, 1.0
             )
@@ -154,8 +172,14 @@ class _RobustAdaptiveConcern:
         """
         Estimate a constant unknown joint load with tracking feedback.
 
-        Pass velocity_error and dt for tracking. Without velocity_error the
-        original integral correction is retained for existing control loops.
+        Pass velocity_error and dt for tracking. Switching between tracking
+        and legacy modes resets the stored load estimate.
+
+        .. warning::
+            Omitting velocity_error selects the legacy integral correction.
+            Used alone, it is unstable on an undamped rigid joint. Use it only
+            inside an independently stabilized loop. Passing dt alone still
+            selects legacy mode.
 
         Inputs follow the active backend selected by the caller.
 

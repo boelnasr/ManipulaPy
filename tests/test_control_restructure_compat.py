@@ -64,7 +64,7 @@ AST_HASHES = {
     "computed_torque_control": "5f0f39ffeb0ec349815275c81ab7742bf9628b459eeeb01e6fcffa85a9f2f987",  # noqa: E501
     "pd_control": "1bf20610b2d7ede3eb1518b69537e65ea17fe92ecc57daac4119d59c9081c5e9",
     "pid_control": "053a70396e55c36ca000ce6c1c05ce3f89de91dc109253e6e94dfa9824473a5b",
-    "robust_control": "a989af90fd8fa66f0b2f26c6bd64d4145c4fdaeaecff150d44d060e9b4cd643f",  # noqa: E501
+    "robust_control": "61633ce9981f5ab3f18d8771dfdac79b3f2f7fff3505f14b40b9c83279b2e171",  # noqa: E501
     "adaptive_control": "f3460c67276f5fe7bad8ac4b844f1512ac57d6ce9cdb02d22f73202a421b9d65",  # noqa: E501
     "kalman_filter_predict": "6c88b2987078525b3040475f97179ca6e9af9bd00e09cf0eba8a623cb2c6d444",  # noqa: E501
     "kalman_filter_update": "7da262e622a77978cfc72145e129bd644517dbda26eba78b9df1057021184ffd",  # noqa: E501
@@ -81,7 +81,7 @@ AST_HASHES = {
     "cartesian_space_control": "8b3fdd7ec2e637e8810a1968fecd8a621e4c0c005b896a2b07ee75ace7585c7e",  # noqa: E501
     "ziegler_nichols_tuning": "c2130a3136fda927be64bc2822d4bb7c42263b703a5751873a9babdca6ad132a",  # noqa: E501
     "tune_controller": "517a36c4bb55bc37a4ba8cfbe174c7665673797c9483b95d1d9a2bb893f065e3",  # noqa: E501
-    "find_ultimate_gain_and_period": "29cb62518afeabe985137958ddee6f0e9ab6b96ce3ceb44548da359be3bce811",  # noqa: E501
+    "find_ultimate_gain_and_period": "fe51dc3e2edae3597fbf2f3bb27c376358f497b57b25ac2cea9277a3822d2b87",  # noqa: E501
 }
 
 

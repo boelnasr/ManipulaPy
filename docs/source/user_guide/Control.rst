@@ -398,7 +398,13 @@ PD + Feedforward Control
 Robust Control
 --------------
 
-Use a bound on residual joint acceleration after load compensation.
+Use ``disturbance_bound`` to bound the residual joint acceleration after
+load compensation. The ``boundary_layer`` sets the width of the linear
+region in filtered velocity units. Each accepts a positive finite scalar
+for all joints or a vector of shape ``(n,)`` with one positive finite
+value per joint. For example, on a two-joint arm you can combine
+``disturbance_bound=[0.6, 0.8]`` with a shared ``boundary_layer=0.02``.
+Column vectors of shape ``(n, 1)`` raise ``ValueError``.
 
 .. automethod:: ManipulaPy.control.ManipulatorController.robust_control
    :no-index:
@@ -429,6 +435,19 @@ Adaptive Control
 ----------------
 
 Estimate a constant opposing torque from the filtered tracking error.
+Supply both ``velocity_error`` and ``dt`` to enable tracking. Use a positive
+adaptation gain for each joint or a symmetric positive definite gain matrix.
+Switching between tracking and legacy modes clears the stored load estimate.
+
+.. warning::
+
+   Omitting ``velocity_error`` selects legacy integral compensation, even
+   when you pass ``dt``. It adds no position or velocity feedback beyond
+   the integral term. Used alone on an undamped unit-inertia joint with
+   positive integral gain :math:`\gamma`, the continuous-time error obeys
+   :math:`e^{(3)} + \gamma e = 0`. Two roots have positive real parts,
+   so the joint is unstable. Use this mode only with an independently
+   stabilizing feedback loop and check stability with the added integral term.
 
 .. automethod:: ManipulaPy.control.ManipulatorController.adaptive_control
    :no-index:
@@ -611,10 +630,20 @@ An undamped rigid joint under proportional feedback can oscillate for
 every positive gain. Its period alone cannot identify a unique limiting
 gain. Supply recorded proportional-only position traces from the same
 plant under the same step. Use one array per gain with shape
-``(samples, joints)``. The estimator checks the last three cycles of
-signed error on each excited joint. It requires decaying, approximately
-constant and growing swings at three successive gains on the same joint.
-It raises ``RuntimeError`` if the data are absent or inconclusive.
+``(samples, joints)``. By default, ``max_steps=None`` uses the full recording.
+An explicit positive integer limits both the analysis and returned error
+norms to the first ``max_steps`` samples of each trial. A short window
+can miss slow cycles or hide later decay or growth.
+
+The estimator checks the last three cycles of signed error on each
+excited joint. It looks for a continuous group of approximately sustained
+trials with decay immediately below the group and growth immediately above
+it on the same joint. A trial qualifies as sustained when its smallest
+half-cycle swing is at least 95% of its largest. On a dense gain grid,
+the estimator selects the measured gain with the least fractional amplitude
+drift per second and returns that trial's period. If several joints qualify,
+it returns the lowest qualifying gain. If no joint has an unambiguous
+bracket, including when the best candidates tie, it raises ``RuntimeError``.
 
 This example uses synthetic traces to illustrate the input format.
 
@@ -627,11 +656,12 @@ This example uses synthetic traces to illustrate the input format.
    t = np.arange(600) * 0.01
    trials = {
        gain: (1 - np.exp(rate * t) * np.cos(2 * np.pi * t))[:, None]
-       for gain, rate in [(1.0, -0.2), (2.0, 0.0), (3.0, 0.2)]
+       for gain, rate in [(1, -0.2), (1.95, -0.01), (2, 0), (2.05, 0.01), (3, 0.2)]
    }
    Ku, Tu, gains, errors = controller.find_ultimate_gain_and_period(
        [0.0], [1.0], dt=0.01, gain_trials=trials
    )
+   # The measured gain 2.0 has zero amplitude drift and a period of 1 second.
    Kp, Ki, Kd = controller.tune_controller(Ku, Tu, kind="PI")
 
 Plotting and Analysis

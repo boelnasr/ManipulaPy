@@ -1278,7 +1278,9 @@ Control System Integration
                    g=[0, 0, -9.81],
                    Ftip=[0, 0, 0, 0, 0, 0],
                    measurement_error=measurement_error,
-                   adaptation_gain=0.1
+                   velocity_error=theta_dot_desired - theta_dot_current,
+                   adaptation_gain=0.1,
+                   dt=dt,
                )
        
        else:

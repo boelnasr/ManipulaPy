@@ -137,6 +137,61 @@ def test_tuner_requires_decay_then_sustained_then_growth_on_same_joint(controlle
             controller.find_ultimate_gain_and_period(*args, gain_trials=bad)
 
 
+def _gain_trials(gains, samples=600, dt=0.01):
+    """A one-second oscillation with zero envelope growth only at gain 2."""
+    t = np.arange(samples) * dt
+    wave = np.cos(2 * np.pi * t)
+    return {k: (1 - wave * np.exp((k - 2) * 0.2 * t))[:, None] for k in gains}
+
+
+def test_dense_gain_grid_selects_least_drift_within_sustained_region(controller):
+    # Uneven grid so neither taking the first candidate nor averaging works.
+    trials = _gain_trials([3, 2.08, 2.05, 2.03, 2, 1.94, 1])
+    ku, tu, gains, _ = controller.find_ultimate_gain_and_period(
+        [0], [1], 0.01, gain_trials=trials
+    )
+    assert (ku, tu) == pytest.approx((2, 1))
+    assert gains == sorted(trials)
+
+
+def test_tuner_rejects_indistinguishable_or_conflicting_boundaries(controller):
+    trials = _gain_trials([1, 2, 3])
+    for extra in ({2.1: trials[2]}, {4: trials[1], 5: trials[2], 6: trials[3]}):
+        with pytest.raises(RuntimeError):
+            controller.find_ultimate_gain_and_period(
+                [0], [1], 0.01, gain_trials={**trials, **extra}
+            )
+
+
+def test_tuner_uses_all_samples_for_slow_cycles(controller):
+    trials = _gain_trials([1, 2, 3], samples=6000, dt=0.001)
+    ku, tu, _, errors = controller.find_ultimate_gain_and_period(
+        [0], [1], 0.001, gain_trials=trials
+    )
+    assert (ku, tu) == pytest.approx((2, 1))
+    assert [len(error) for error in errors] == [6000] * 3
+
+
+def test_tuner_rejects_oscillation_that_stops_after_first_thousand_samples(controller):
+    trials = _gain_trials([1, 2, 3], samples=2000)
+    trials[2][1000:] = 1.0
+    with pytest.raises(RuntimeError):
+        controller.find_ultimate_gain_and_period([0], [1], 0.01, gain_trials=trials)
+    ku, tu, _, errors = controller.find_ultimate_gain_and_period(
+        [0], [1], 0.01, max_steps=1000, gain_trials=trials
+    )
+    assert (ku, tu) == pytest.approx((2, 1))
+    assert [len(error) for error in errors] == [1000] * 3
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1.5, True])
+def test_tuner_sample_limit_requires_a_positive_integer(controller, limit):
+    with pytest.raises(ValueError, match="max_steps"):
+        controller.find_ultimate_gain_and_period(
+            [0], [1], 0.01, max_steps=limit, gain_trials=_gain_trials([1, 2, 3])
+        )
+
+
 def test_zero_target_settling_uses_step_size_and_last_excursion(controller):
     t = np.arange(5)
     assert controller.calculate_settling_time(t, [2, 0.03, -0.05, 0.039, 0.01], 0) == 3
@@ -187,6 +242,64 @@ def test_robust_feedback_saturates_outside_the_boundary_layer(controller):
     )
     # s = [0.05, -1]. Nominal feedback [0.1, -2] plus [0.2, -0.4].
     np.testing.assert_allclose(result, [0.3, -2.4])
+
+
+@pytest.mark.parametrize("name", ["numpy", "torch", "jax"])
+def test_robust_feedback_uses_per_joint_bounds_and_layers(controller, name):
+    if name != "numpy":
+        import types
+
+        if not isinstance(pytest.importorskip(name), types.ModuleType):
+            pytest.skip(f"{name} unavailable")
+    with backend.use_backend(name) as b:
+        z = np.zeros(2)
+        torque = controller.robust_control(
+            z,
+            z,
+            z,
+            np.zeros(3),
+            np.zeros(6),
+            z,
+            1.0,
+            position_error=[0.25, -0.5],
+            velocity_error=z,
+            disturbance_bound=b.asarray([0.6, 0.8]),
+            boundary_layer=[0.5, 0.25],
+        )
+        # Unit inertia, s = e. The first joint is linear, the second saturated.
+        assert b.is_backend_array(torque)
+        np.testing.assert_allclose(b.to_numpy(torque), [0.55, -1.3], atol=1e-7)
+
+
+@pytest.mark.parametrize("field", ["disturbance_bound", "boundary_layer"])
+@pytest.mark.parametrize("bad", [[1], [[1], [1]], [1, 0], [1, -1], [1, np.inf], np.nan])
+def test_robust_tracking_rejects_invalid_bounds_and_layers(controller, field, bad):
+    z = np.zeros(2)
+    params = dict(disturbance_bound=1.0, boundary_layer=0.5)
+    params[field] = bad
+    with pytest.raises(ValueError, match=field):
+        controller.robust_control(
+            z,
+            z,
+            z,
+            np.zeros(3),
+            np.zeros(6),
+            z,
+            1.0,
+            position_error=z,
+            velocity_error=z,
+            **params,
+        )
+
+
+def test_legacy_adaptation_only_integrates_error_after_leaving_tracking(controller):
+    z = np.zeros(1)
+    args = (z, z, z, np.zeros(3), np.zeros(6), [1.0], 2.0)
+    controller.adaptive_control(*args, dt=0.1, velocity_error=z)
+    # A mode switch discards the tracking estimate. No proportional or
+    # damping term is supplied by the legacy integral correction.
+    np.testing.assert_allclose(controller.adaptive_control(*args, dt=0.1), [0.2])
+    np.testing.assert_allclose(controller.adaptive_control(*args, dt=0.1), [0.4])
 
 
 def test_tracking_rejects_bad_gains_and_resets_legacy_state(controller):
