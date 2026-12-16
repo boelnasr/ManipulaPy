@@ -552,8 +552,13 @@ class URDF:
 
     @staticmethod
     def _joint_limit(joint: Joint) -> Tuple[float, float]:
-        if joint.limit:
-            return (joint.limit.lower, joint.limit.upper)
+        limit = joint.limit
+        # A continuous joint's <limit> often gives only effort and velocity;
+        # the parser's 0 defaults for the missing bounds would lock it at 0.
+        if limit and (
+            joint.joint_type != JointType.CONTINUOUS or limit.lower < limit.upper
+        ):
+            return (limit.lower, limit.upper)
         # Default for continuous joints
         return (-np.pi, np.pi)
 

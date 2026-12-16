@@ -115,6 +115,28 @@ class TestJointTypes:
         cfg = np.array([10 * np.pi, -10 * np.pi])
         fk = robot.link_fk(cfg)  # Should not raise
 
+    def test_continuous_joint_limit_without_bounds_is_unbounded(self) -> None:
+        """A continuous <limit> with only effort and velocity, as in the
+        bundled Kinova Gen3, must not lock the joint at 0; explicit bounds,
+        as in the bundled Jaco, are kept."""
+        from ManipulaPy.urdf import URDF
+
+        robot = URDF.from_xml_string("""<?xml version="1.0"?>
+<robot name="continuous_limits">
+  <link name="base_link"/><link name="link1"/><link name="link2"/>
+  <joint name="j1" type="continuous">
+    <parent link="base_link"/><child link="link1"/><axis xyz="0 0 1"/>
+    <limit effort="39" velocity="0.8727"/>
+  </joint>
+  <joint name="j2" type="continuous">
+    <parent link="link1"/><child link="link2"/><axis xyz="0 0 1"/>
+    <limit effort="2000" lower="-6.28" upper="6.28" velocity="1"/>
+  </joint>
+</robot>
+""")
+
+        assert robot.joint_limits == [(-np.pi, np.pi), (-6.28, 6.28)]
+
     def test_prismatic_joint(self) -> None:
         """Test prismatic joint motion."""
         from ManipulaPy.urdf import URDF, JointType

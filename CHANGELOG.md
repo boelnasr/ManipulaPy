@@ -205,6 +205,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Forward-kinematics positions are converted to host arrays before
   `ConvexHull`. The NumPy sampler (for example with `NUMBA_DISABLE_CUDA=1`)
   combined with CuPy forward kinematics raised `TypeError` before plotting.
+- **Continuous URDF joints with only effort and velocity limits get
+  `(-pi, pi)` instead of `(0, 0)`.** The parser's 0 defaults for the missing
+  bounds locked such joints at 0, so IK clipped them to 0; the bundled Kinova
+  Gen3 was affected. Explicit continuous bounds, such as the Jaco's +-2 pi,
+  are kept.
 - **Control under load and at joint stops.** `computed_torque_control`
   accepts a keyword-only `Ftip` wrench that defaults to zero. `enforce_limits`
   removes outward velocity at either joint limit and preserves inward motion.

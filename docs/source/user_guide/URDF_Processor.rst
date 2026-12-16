@@ -181,7 +181,9 @@ Joint Limit Handling
 PyBullet Integration
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-When ``use_pybullet_limits=True``, the processor extracts joint limits from PyBullet:
+When ``use_pybullet_limits=True``, the processor extracts joint limits from PyBullet.
+By default it uses the URDF limits. A continuous joint without ``lower`` and
+``upper`` bounds gets ``(-π, π)``:
 
 .. code-block:: python
 
