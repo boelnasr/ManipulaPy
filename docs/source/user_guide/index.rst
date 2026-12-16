@@ -4,22 +4,14 @@
 User Guide
 ==========
 
-.. raw:: html
-
-   <p class="mp-lede">Task-oriented guides to every subsystem in ManipulaPy — from screw-theory
-   kinematics and rigid-body dynamics through GPU-accelerated planning, perception, and the
-   differentiable compute backends introduced in v1.4.</p>
-
-.. contents:: On this page
-   :local:
-   :depth: 1
-   :backlinks: none
+Learn how to build a robot model, plan motion, and run a simulation.
+Follow a :ref:`reading track <guide-reading-tracks>` or choose a topic below.
 
 Contents
 --------
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Core Robotics Fundamentals
 
    Kinematics
@@ -28,7 +20,7 @@ Contents
    URDF_Processor
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Motion Planning & Simulation
 
    Trajectory_Planning
@@ -39,18 +31,20 @@ Contents
    Potential_Field
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Perception & Intelligence
 
    vision
    Perception
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Advanced Topics
 
    Backends
    CUDA_Kernels
+
+.. _guide-reading-tracks:
 
 Reading tracks
 --------------

@@ -7,11 +7,15 @@
 [![GitHub stars](https://img.shields.io/github/stars/boelnasr/ManipulaPy?style=flat&color=yellow)](https://github.com/boelnasr/ManipulaPy/stargazers)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-![CI](https://github.com/boelnasr/ManipulaPy/actions/workflows/test.yml/badge.svg?branch=main)
+
+[![CI](https://github.com/boelnasr/ManipulaPy/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/boelnasr/ManipulaPy/actions/workflows/test.yml)
 [![Coverage badge](https://raw.githubusercontent.com/boelnasr/ManipulaPy/python-coverage-comment-action-data/badge.svg)](https://github.com/boelnasr/ManipulaPy/tree/python-coverage-comment-action-data)
+[![Google TPU v5e via JAX](https://img.shields.io/badge/Google%20TPU-v5e-4285F4?logo=googlecloud&logoColor=white)](#tpu-with-jax)
 [![status](https://joss.theoj.org/papers/e0e68c2dcd8ac9dfc1354c7ee37eb7aa/status.svg)](https://joss.theoj.org/papers/e0e68c2dcd8ac9dfc1354c7ee37eb7aa)
 
-**A modern, GPU-accelerated Python package for robot manipulator kinematics, dynamics, planning, simulation, control, and perception.**
+**Model, plan, simulate, and control robot arms in Python.**
+
+Run kinematics and dynamics on a CPU, GPU, or Google TPU v5e with the same API. Add camera simulation and object detection for perception tasks.
 
 [Quick start](#quick-start) • [Documentation](https://manipulapy.readthedocs.io/) • [Examples](Examples/) • [Changelog](CHANGELOG.md) • [Contributing](CONTRIBUTING.md)
 
@@ -27,7 +31,7 @@ Most Python robotics packages cover one slice well — kinematics, simulation, o
 
 - **Unified surface** — kinematics, dynamics, control, planning, simulation, and vision share the same `SerialManipulator` / `ManipulatorDynamics` objects.
 - **Differentiable, on four backends** — the same kinematics and dynamics run on NumPy, CuPy, PyTorch, or JAX behind one dispatch API. Under PyTorch and JAX the core math is autodiff-safe, so `∂FK/∂θ` and `∂(inverse dynamics)/∂θ` come straight from `torch.autograd` or `jax.grad` — no finite differences, no second implementation to keep in sync.
-- **CPU by default, GPU on request** — trajectories reach the CUDA kernels only with the CuPy backend selected and an integer `cuda_threshold` passed to the planner; the planner's trajectory dynamics always run on the CPU. The default install is lightweight (NumPy/SciPy/Matplotlib/Numba/Pillow/defusedxml) and heavy deps live behind optional extras.
+- **CPU by default** — choose [JAX on TPU v5e](#tpu-with-jax) for kinematics and dynamics, or [CuPy on CUDA](#gpu-acceleration) for trajectory generation. The planner uses CUDA only when you select CuPy and set an integer `cuda_threshold`. Trajectory dynamics stay on the CPU.
 - **Production-ready URDF** — native NumPy 2.0–compatible parser with `package://`, `file://`, and ROS package discovery built in.
 - **25 bundled robots** — Universal Robots, Fanuc, KUKA, Kinova, Franka, UFactory, Robotiq, ABB. Load any of them by name.
 
@@ -62,11 +66,25 @@ pip install "ManipulaPy[ml]"           # scikit-learn (DBSCAN clustering)
 pip install "ManipulaPy[cuda]"         # CuPy 13.x for CUDA 12.x toolchains
 pip install "ManipulaPy[pytorch]"      # PyTorch backend — differentiable core math
 pip install "ManipulaPy[jax-cpu]"      # JAX backend (CPU); [jax-cuda] for CUDA 12
-pip install "ManipulaPy[jax-tpu]"      # JAX backend (TPU); Linux, Python 3.12+ only
+pip install "ManipulaPy[jax-tpu]"      # JAX backend for TPU v5e on Linux, Python 3.12+
 pip install "ManipulaPy[all]"          # everything above except the JAX GPU/TPU wheels
 ```
 
 For CUDA 11.x toolchains use `[gpu-cuda11]`; for AMD/ROCm use `[gpu-rocm]`. Full matrix in the [Installation Guide](docs/source/Installation%20Guide.rst).
+
+#### TPU with JAX
+
+On a **Google TPU v5e** runtime with Linux and Python 3.12+, install `ManipulaPy[jax-tpu]` as shown above. Select JAX in your Python session and check the active devices before running kinematics or dynamics.
+
+```python
+import jax
+from ManipulaPy.backend import set_backend
+
+set_backend("jax")
+print(jax.devices())  # Look for TPU devices here.
+```
+
+TPU v5e emulates float64, so numerical tolerances vary with the operation and input. See the [accuracy tiers](docs/source/user_guide/Backends.rst). TPU v6e has not been validated.
 
 #### Apple Silicon (M1/M2/M3)
 
@@ -286,6 +304,22 @@ Most of these were single modules before v1.4 and became packages during the bac
 
 ## What it looks like
 
+### UR5 trajectory planning
+
+A five-second quintic trajectory moves all six joints together. Forward kinematics maps those joint angles to the tool path on the right.
+
+![UR5 joint angles over five seconds and the corresponding curved tool path in the horizontal plane](https://raw.githubusercontent.com/boelnasr/ManipulaPy/main/docs/source/_static/images/ur5-quintic.png)
+
+### Franka Panda near a singularity
+
+As the arm extends, the smallest singular value of its Jacobian falls and the condition number rises. Near the final pose, even a small change in tool velocity can require large changes in joint velocities.
+
+![Three poses of the Panda arm reaching upward, with the final pose marked in orange](https://raw.githubusercontent.com/boelnasr/ManipulaPy/main/docs/source/_static/images/panda-singularity.webp)
+
+![The smallest singular value falls below the study threshold of 0.0001 as the condition number reaches 28,202](https://raw.githubusercontent.com/boelnasr/ManipulaPy/main/docs/source/_static/images/panda-jacobian.png)
+
+### Motion examples
+
 <table>
 <tr>
 <td width="50%" align="center">
@@ -329,7 +363,7 @@ Monte-Carlo reachable workspace; joint samples are drawn on the GPU when CUDA is
 </tr>
 </table>
 
-All visuals are rendered from the live API — joint and trajectory plots through `matplotlib.animation`, robot bodies through `ManipulaPy.urdf.URDF` + PyBullet's headless renderer.
+The animations above are rendered from the live API — joint and trajectory plots through `matplotlib.animation`, robot bodies through `ManipulaPy.urdf.URDF` + PyBullet's headless renderer.
 
 ---
 
@@ -350,7 +384,7 @@ All visuals are rendered from the live API — joint and trajectory plots throug
 - **`[vision]`** — OpenCV + Ultralytics YOLO + stereo + 3D point clouds
 - **`[ml]`** — DBSCAN-based obstacle clustering on top of vision
 - **`[cuda]`** — CuPy/Numba CUDA kernels for trajectory generation, batch trajectories and Monte-Carlo workspace sampling; measured speeds under [GPU acceleration](#gpu-acceleration)
-- **`[pytorch]` / `[jax-cpu]` / `[jax-cuda]`** — differentiable backends for the core math; `∂FK/∂θ` and `∂(inverse dynamics)/∂θ` straight from `torch.autograd` or `jax.grad`
+- **`[pytorch]` / `[jax-cpu]` / `[jax-cuda]` / [`[jax-tpu]`](#tpu-with-jax)** — differentiate kinematics and inverse dynamics with `torch.autograd` or `jax.grad`
 
 ### Bundled robots
 

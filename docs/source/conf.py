@@ -149,6 +149,7 @@ for _name, _mod, _opts in [
     ("pydata_sphinx_theme", "pydata_sphinx_theme", {
         "extra": {
             "github_url": "https://github.com/boelnasr/ManipulaPy",
+            "logo": {"text": "ManipulaPy"},
             "navbar_start": ["navbar-logo"],
             "navbar_center": ["navbar-nav"],
             "navbar_end": ["theme-switcher", "navbar-icon-links"],
@@ -188,6 +189,9 @@ for _name, _mod, _opts in [
 # ── HTML output ─────────────────────────────────────────
 html_title = "ManipulaPy Documentation"
 html_short_title = "ManipulaPy"
+if html_theme == "pydata_sphinx_theme":
+    # These standalone pages have no child documents for the section sidebar.
+    html_sidebars = {"Installation Guide": [], "getting_started/index": []}
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
 html_js_files = ["motion.js"]
@@ -310,6 +314,7 @@ if "sphinx.ext.todo" in extensions:
 
 # Copy button configuration (only if extension is available)
 if _optional_extensions.get("sphinx_copybutton", False):
+    copybutton_selector = "div.highlight pre, .mp-install code"
     copybutton_prompt_text = r">>> |\.\.\. |\$ "
     copybutton_prompt_is_regexp = True
 
