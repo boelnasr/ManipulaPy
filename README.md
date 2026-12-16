@@ -27,7 +27,7 @@ Most Python robotics packages cover one slice well — kinematics, simulation, o
 
 - **Unified surface** — kinematics, dynamics, control, planning, simulation, and vision share the same `SerialManipulator` / `ManipulatorDynamics` objects.
 - **Differentiable, on four backends** — the same kinematics and dynamics run on NumPy, CuPy, PyTorch, or JAX behind one dispatch API. Under PyTorch and JAX the core math is autodiff-safe, so `∂FK/∂θ` and `∂(inverse dynamics)/∂θ` come straight from `torch.autograd` or `jax.grad` — no finite differences, no second implementation to keep in sync.
-- **GPU when it pays, CPU when it doesn't** — CUDA trajectory and dynamics kernels auto-switch on problem size once the CuPy backend is selected; the default install is lightweight (NumPy/SciPy/Matplotlib/Numba/Pillow/defusedxml) and heavy deps live behind optional extras.
+- **CPU by default, GPU on request** — trajectories reach the CUDA kernels only with the CuPy backend selected and an integer `cuda_threshold` passed to the planner; the planner's trajectory dynamics always run on the CPU. The default install is lightweight (NumPy/SciPy/Matplotlib/Numba/Pillow/defusedxml) and heavy deps live behind optional extras.
 - **Production-ready URDF** — native NumPy 2.0–compatible parser with `package://`, `file://`, and ROS package discovery built in.
 - **25 bundled robots** — Universal Robots, Fanuc, KUKA, Kinova, Franka, UFactory, Robotiq, ABB. Load any of them by name.
 
@@ -119,7 +119,7 @@ joint_angles = np.array([0.1, 0.2, -0.3, -0.5, 0.2, 0.1])
 T = serial.forward_kinematics(joint_angles)
 print("end-effector:", T[:3, 3])
 
-# Trajectory planning — auto-switches to GPU when problem is large enough
+# Trajectory planning — runs on the CPU unless you opt in to the GPU (see below)
 planner = OptimizedTrajectoryPlanning(
     serial, robot_urdf, dynamics, joint_limits=[(-np.pi, np.pi)] * 6,
 )
@@ -130,7 +130,7 @@ traj = planner.joint_trajectory(
 print(f"trajectory: {traj['positions'].shape[0]} points")
 ```
 
-That snippet runs end-to-end on a default `pip install ManipulaPy` — no GPU required. With the `[cuda]` extra installed and the CuPy backend selected (`from ManipulaPy.backend import set_backend; set_backend("cupy")`; NumPy stays the default), the planner routes large problems (roughly 1000 waypoints or more, depending on the GPU) through the CUDA kernels. Measured on an RTX 5070 Ti, the CPU path is still faster for every planner workload; see [GPU acceleration](#gpu-acceleration).
+That snippet runs end-to-end on a default `pip install ManipulaPy` — no GPU required. The default `cuda_threshold=None` keeps every trajectory on the CPU, even with CuPy selected on a CUDA machine. To use the CUDA kernels, install the `[cuda]` extra, select the CuPy backend (`from ManipulaPy.backend import set_backend; set_backend("cupy")`; NumPy stays the default) and pass an integer threshold, such as `cuda_threshold=0` to route every trajectory. Measured on an RTX 5070 Ti, the CPU path is still faster for every planner workload; see [GPU acceleration](#gpu-acceleration).
 
 ---
 
@@ -323,7 +323,7 @@ End-effector path computed from the same trajectory.
 
 **Workspace analysis**
 
-Monte-Carlo reachable workspace, GPU-accelerated.
+Monte-Carlo reachable workspace; joint samples are drawn on the GPU when CUDA is available.
 
 </td>
 </tr>
@@ -405,7 +405,7 @@ The [`Examples/`](Examples/) directory has three tracks — each script is self-
 
 | Script | Demonstrates | Needs |
 |---|---|---|
-| [`trajectory_planning_intermediate_demo.py`](Examples/intermediate_examples/trajectory_planning_intermediate_demo.py) | Quintic/cubic trajectories with CPU/GPU auto-dispatch | core · `[cuda]` optional |
+| [`trajectory_planning_intermediate_demo.py`](Examples/intermediate_examples/trajectory_planning_intermediate_demo.py) | Quintic/cubic trajectories; passes `cuda_threshold=100`, so the GPU path runs only under the CuPy backend | core · `[cuda]` optional |
 | [`control_comparison_intermediate_demo.py`](Examples/intermediate_examples/control_comparison_intermediate_demo.py) | Side-by-side PID / computed-torque / robust control | core |
 | [`singularity_analysis_intermediate_demo.py`](Examples/intermediate_examples/singularity_analysis_intermediate_demo.py) | Manipulability ellipsoid, condition number, workspace | core |
 | [`simulation_intermediate_demo.py`](Examples/intermediate_examples/simulation_intermediate_demo.py) | PyBullet physics and trajectory replay | `[simulation]` |
@@ -520,7 +520,9 @@ Median is the right number for typical poses; mean is dragged up by the long tai
 
 ### GPU acceleration
 
-With the `[cuda]` extra installed (`pip install "ManipulaPy[cuda]"`) and the CuPy backend selected (`set_backend("cupy")`), the trajectory planner, batch trajectory generator and Monte-Carlo workspace sampler route through Numba / CuPy CUDA kernels. The planner stays on the CPU below its adaptive `N * joints` threshold.
+With the `[cuda]` extra installed (`pip install "ManipulaPy[cuda]"`) and the CuPy backend selected (`set_backend("cupy")`), the trajectory planner and batch trajectory generator can route through Numba / CuPy CUDA kernels. The planner also needs an integer `cuda_threshold`. It then uses the GPU when `N * joints` (`batch_size * N * joints` for a batch) is at least that value, and `0` routes every trajectory. The default `cuda_threshold=None` keeps every trajectory on the CPU. The planner's `inverse_dynamics_trajectory` and `forward_dynamics_trajectory` always run on the CPU.
+
+The Monte-Carlo workspace sampler (`plot_workspace_monte_carlo`) works differently: it draws its joint samples with a Numba CUDA kernel whenever CUDA is available, whatever the array backend, and with NumPy otherwise. Forward kinematics for those samples then runs on the active array backend.
 
 Measured with ManipulaPy 1.5.0 on an RTX 5070 Ti and a Ryzen 7 7800X3D (median of 3 calls after a warm-up; [method, 1.1.3 comparison and raw data](docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md)), the CPU path is faster for every planner workload:
 

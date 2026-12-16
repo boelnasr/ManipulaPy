@@ -30,6 +30,10 @@ OptimizedTrajectoryPlanning Class
       The GPU path is only taken when CUDA is available **and** the active
       backend is CuPy, the only backend with ``gpu_capable = True`` (see
       :doc:`backend`). Under NumPy, PyTorch and JAX the planner runs on the CPU.
+      The planner also needs an integer ``cuda_threshold``. The default
+      ``cuda_threshold=None`` keeps every trajectory on the CPU.
+      ``inverse_dynamics_trajectory`` and ``forward_dynamics_trajectory``
+      always run on the CPU.
 
    .. rubric:: Constructor
 
@@ -61,11 +65,7 @@ OptimizedTrajectoryPlanning Class
 
    .. automethod:: inverse_dynamics_trajectory
 
-      **Adaptive Execution:** GPU with 2D parallelization for large trajectories, CPU for small ones.
-
-      **Memory Management:** Automatic memory pooling and pinned memory transfers.
-
-      **Robust Fallback:** Automatic CPU fallback on GPU errors.
+      Always runs on the CPU path, whatever ``cuda_threshold`` is.
 
    .. automethod:: forward_dynamics_trajectory
 
@@ -90,17 +90,9 @@ OptimizedTrajectoryPlanning Class
 
       Apply CPU-based potential field collision avoidance.
 
-   .. automethod:: _inverse_dynamics_gpu
-
-      GPU-accelerated inverse dynamics computation with optimized memory management.
-
    .. automethod:: _inverse_dynamics_cpu
 
       CPU-based inverse dynamics computation.
-
-   .. automethod:: _forward_dynamics_gpu
-
-      GPU-accelerated forward dynamics computation with optimized memory management.
 
    .. automethod:: _forward_dynamics_cpu
 
@@ -217,7 +209,7 @@ Usage Examples
        processor.dynamics,
        joint_limits=[(-np.pi, np.pi)] * 6,
        use_cuda=None,  # Auto-detect
-       cuda_threshold=100,  # GPU from N * joints >= 100 (default None: adaptive)
+       cuda_threshold=100,  # GPU from N * joints >= 100 (default None: always CPU)
        memory_pool_size_mb=256,  # 256MB GPU memory pool
        enable_profiling=True
    )
@@ -259,7 +251,7 @@ Usage Examples
    starts = np.random.uniform(-np.pi, np.pi, (batch_size, num_joints))
    ends = np.random.uniform(-np.pi, np.pi, (batch_size, num_joints))
    
-   # Process all trajectories in parallel on GPU
+   # GPU only with an integer cuda_threshold, compared with batch_size * N * joints
    batch_trajectories = planner.batch_joint_trajectory(
        thetastart_batch=starts,
        thetaend_batch=ends,
@@ -300,7 +292,7 @@ Usage Examples
        method=5
    )
    
-   # Compute required torques with GPU acceleration
+   # Compute required torques (always on the CPU path)
    torques = planner.inverse_dynamics_trajectory(
        trajectory["positions"],
        trajectory["velocities"],
@@ -380,26 +372,30 @@ Usage Examples
    # Visualize
    planner.plot_cartesian_trajectory(cart_traj, Tf=3.0)
 
-**Adaptive Threshold Tuning**::
+**GPU Routing Opt-in**::
 
-   # Only the default cuda_threshold=None adapts: get_performance_stats()
-   # re-tunes it from the measured CPU and GPU times. An explicit value stays.
-   initial_threshold = planner.cpu_threshold
-   
-   # Run several operations
-   for _ in range(10):
-       trajectory = planner.joint_trajectory(
-           thetastart=np.random.uniform(-1, 1, 6),
-           thetaend=np.random.uniform(-1, 1, 6),
-           Tf=2.0,
-           N=800,  # Around threshold
-           method=3
-       )
-       planner.get_performance_stats()
-   
-   # Check if threshold adapted
-   final_threshold = planner.cpu_threshold
-   print(f"Threshold adapted: {initial_threshold} -> {final_threshold}")
+   # The default cuda_threshold=None keeps every trajectory on the CPU, so the
+   # planner collects no GPU timings and never re-tunes a threshold. To use the
+   # GPU, select CuPy on a CUDA machine and pass an integer threshold. The
+   # planner uses that value exactly and never re-tunes it.
+   from ManipulaPy.backend import set_backend
+   set_backend("cupy")
+
+   gpu_planner = OptimizedTrajectoryPlanning(
+       processor.serial_manipulator,
+       "robot.urdf",
+       processor.dynamics,
+       joint_limits=[(-np.pi, np.pi)] * 6,
+       cuda_threshold=0,  # every joint, batch and Cartesian trajectory to the GPU
+   )
+   trajectory = gpu_planner.joint_trajectory(
+       thetastart=np.zeros(6),
+       thetaend=np.full(6, 0.5),
+       Tf=2.0,
+       N=800,
+       method=3
+   )
+   print(f"GPU calls: {gpu_planner.get_performance_stats()['gpu_calls']}")
 
 -------------
 Key Features
@@ -407,8 +403,7 @@ Key Features
 
 **Adaptive Execution:**
 
-  - Automatic GPU/CPU selection based on problem size
-  - Intelligent threshold adaptation based on performance history
+  - GPU/CPU selection by problem size once you pass an integer ``cuda_threshold``
   - Graceful fallback on GPU errors or memory constraints
 
 **CUDA Acceleration:**
@@ -430,7 +425,6 @@ Key Features
   - Detailed timing statistics for GPU vs CPU usage
   - Automatic performance tracking and analysis
   - Built-in benchmarking capabilities
-  - Adaptive threshold tuning based on empirical performance
 
 **Batch Processing:**
 
@@ -450,13 +444,19 @@ Performance Characteristics
 
 **GPU Acceleration Thresholds:**
 
-  - **Below the threshold** (N × joints < ``cpu_threshold``): CPU (lower overhead)
+  - **Default** (``cuda_threshold=None``): every trajectory runs on the CPU,
+    at any size and on any backend
 
-  - **At or above it**: GPU, if CUDA is available and the CuPy backend is active
+  - **Integer** ``cuda_threshold``: used exactly as ``cpu_threshold`` and never
+    re-tuned. The work is N × joints for a joint trajectory,
+    batch_size × N × joints for a batch and N × 3 for a Cartesian trajectory.
 
-  - An explicit ``cuda_threshold`` is used as ``cpu_threshold`` exactly. With the
-    default ``cuda_threshold=None`` it starts at 10, is raised on GPUs with many
-    multiprocessors, and ``get_performance_stats()`` re-tunes it within 50-5000
+    - **Below the threshold**: CPU (lower overhead)
+
+    - **At or above it**: GPU, if CUDA is available and the CuPy backend is active
+
+  - **Dynamics**: ``inverse_dynamics_trajectory`` and
+    ``forward_dynamics_trajectory`` always run on the CPU
 
 **Memory Usage:**
 
@@ -466,13 +466,11 @@ Performance Characteristics
 
   - **Dynamics computation**: ~20 bytes per (time, joint) element
 
-**Typical Speedups (on modern GPU):**
+**Measured Speed:**
 
-  - **Joint trajectories**: 5-20× for N > 1000
-
-  - **Batch processing**: 10-50× for large batches
-
-  - **Dynamics computation**: 3-15× for long trajectories
+  - On an RTX 5070 Ti with ManipulaPy 1.5.0, the CPU path was faster than the
+    GPU path for every measured planner workload. See the Performance
+    Guidelines in :doc:`../user_guide/CUDA_Kernels` for the timings.
 
 ------------------------
 Configuration Guidelines
@@ -484,11 +482,11 @@ Configuration Guidelines
   - Medium robots (7-12 DOF): 256-512 MB  
   - Large robots (>12 DOF): 512+ MB
 
-**CUDA Threshold Tuning:**
+**CUDA Threshold:**
 
-  - High-end GPUs: Lower threshold (50-100)
-  - Mid-range GPUs: Medium threshold (100-200)
-  - Integrated GPUs: Higher threshold (200-500)
+  - The planner does not tune ``cuda_threshold``; it uses the value you pass.
+  - Keep the default ``None`` (CPU path) unless you have measured a GPU gain
+    on your hardware. ``0`` routes every trajectory to the GPU.
 
 **Batch Size Recommendations:**
 

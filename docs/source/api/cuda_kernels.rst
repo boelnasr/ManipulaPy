@@ -312,7 +312,12 @@ Performance Tools
 
    **Returns:**
 
-     - **dict or None** -- Timing statistics (average, std, min/max, median in seconds); None when CUDA is unavailable
+     - **dict or None** -- Timing statistics (average, std, min/max, median in seconds); None when CUDA is unavailable or the active backend is not CuPy
+
+   .. note::
+      CUDA alone is not enough. Select the CuPy backend first
+      (``ManipulaPy.backend.set_backend("cupy")``); under the default NumPy
+      backend the function prints a message and returns ``None``.
 
 .. autofunction:: profile_start
 

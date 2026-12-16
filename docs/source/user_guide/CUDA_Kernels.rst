@@ -12,6 +12,11 @@ This guide covers the **CUDA acceleration** features in ManipulaPy, which provid
    CPU path even on a CUDA machine. See the
    :doc:`Compute Backends guide <Backends>`.
 
+   The trajectory planner also needs an integer ``cuda_threshold``. The default
+   ``cuda_threshold=None`` keeps every trajectory on the CPU, even with CuPy
+   active. ``inverse_dynamics_trajectory`` and ``forward_dynamics_trajectory``
+   always run on the CPU. See `Using GPU Acceleration`_.
+
 .. contents:: **Quick Navigation**
    :local:
    :depth: 2
@@ -68,12 +73,14 @@ where each thread computes one trajectory point in parallel:
 
 **Dynamics Computation:**
 
-Parallel inverse dynamics using the Newton-Euler formulation:
+The planner computes inverse dynamics on the CPU, one trajectory point at a
+time, with ``ManipulatorDynamics.inverse_dynamics``:
 
 .. math::
    \boldsymbol\tau = M(\boldsymbol\theta)\ddot{\boldsymbol\theta} + C(\boldsymbol\theta,\dot{\boldsymbol\theta})\dot{\boldsymbol\theta} + G(\boldsymbol\theta) + J^T(\boldsymbol\theta)F_{ext}
 
-Each GPU thread processes one trajectory point simultaneously.
+No CUDA kernel computes this; the dynamics kernels listed below are deprecated
+placeholders.
 
 Installation and Setup
 -------------------------
@@ -185,6 +192,11 @@ Generates Cartesian space trajectories for end-effector motion.
 Dynamics Computation Kernels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+Both kernels are deprecated placeholders, kept only so existing imports keep
+working. They do not compile with Numba 0.67, and the planner does not call
+them: ``inverse_dynamics_trajectory`` and ``forward_dynamics_trajectory``
+always run on the CPU path, whatever ``cuda_threshold`` is.
+
 **inverse_dynamics_kernel**
 
 Computes required joint torques for given motion trajectories.
@@ -236,31 +248,47 @@ to the fused kernel.
 Using GPU Acceleration
 -------------------------
 
+The planner keeps every trajectory on the CPU unless you opt in. To route
+joint, batch and Cartesian trajectories to the CUDA kernels:
+
+1. Select the CuPy backend on a CUDA machine: ``set_backend("cupy")``.
+2. Pass an integer ``cuda_threshold`` to the planner. It then uses the GPU when
+   the work is at least that value: ``N * joints`` for a joint trajectory,
+   ``batch_size * N * joints`` for a batch and ``N * 3`` for a Cartesian
+   trajectory. ``cuda_threshold=0`` routes every trajectory.
+
+``inverse_dynamics_trajectory`` and ``forward_dynamics_trajectory`` always run
+on the CPU. The CPU path was faster for every measured planner workload (see
+`Performance Guidelines`_), so keep the default ``cuda_threshold=None`` and the
+NumPy backend for planning unless you have measured a gain on your hardware.
+
 Basic Trajectory Generation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: python
 
    import numpy as np
+   from ManipulaPy.backend import set_backend
    from ManipulaPy.path_planning import TrajectoryPlanning
    from ManipulaPy.urdf_processor import URDFToSerialManipulator
 
    def generate_gpu_trajectory_example():
        """Example using ManipulaPy's TrajectoryPlanning with GPU acceleration."""
-       
+
        # Load robot model
        urdf_path = "path/to/robot.urdf"
        urdf_processor = URDFToSerialManipulator(urdf_path)
        robot = urdf_processor.serial_manipulator
        dynamics = urdf_processor.dynamics
-       
-       # Create trajectory planner
+
+       # Opt in: CuPy backend plus an integer threshold (0 routes every trajectory)
+       set_backend("cupy")
        joint_limits = [(-np.pi, np.pi)] * 6  # Example 6-DOF robot
        trajectory_planner = TrajectoryPlanning(
-           robot, urdf_path, dynamics, joint_limits
+           robot, urdf_path, dynamics, joint_limits, cuda_threshold=0
        )
-       
-       # Generate trajectory using GPU acceleration (automatic)
+
+       # Generate trajectory on the GPU
        thetastart = np.zeros(6, dtype=np.float32)
        thetaend = np.array([1.5, 0.8, -0.5, 0.3, 1.2, -0.7], dtype=np.float32)
        Tf = 2.0  # 2 seconds
@@ -297,19 +325,20 @@ TrajectoryPlanning with GPU Kernels
    joint_limits = [(-np.pi, np.pi)] * num_joints
    torque_limits = [(-50, 50)] * num_joints
 
-   # Create trajectory planner (automatically uses GPU when available)
+   # Create trajectory planner; the GPU also needs set_backend("cupy")
    trajectory_planner = TrajectoryPlanning(
-       robot, "robot.urdf", dynamics, joint_limits, torque_limits
+       robot, "robot.urdf", dynamics, joint_limits, torque_limits,
+       cuda_threshold=0,  # integer opt-in; the default None stays on the CPU
    )
 
-   # Generate trajectory - GPU acceleration happens automatically
+   # Generate trajectory - on the GPU with CuPy active and CUDA available
    thetastart = np.zeros(num_joints)
    thetaend = np.ones(num_joints) * 0.5
    trajectory = trajectory_planner.joint_trajectory(
        thetastart, thetaend, Tf=2.0, N=1000, method=3
    )
 
-   # Compute inverse dynamics - also GPU accelerated
+   # Compute inverse dynamics - always on the CPU path
    torques = trajectory_planner.inverse_dynamics_trajectory(
        trajectory["positions"],
        trajectory["velocities"], 
@@ -324,7 +353,7 @@ Batch Dynamics Computation
 .. code-block:: python
 
    def compute_trajectory_dynamics_example():
-       """Compute dynamics for entire trajectory using GPU acceleration."""
+       """Compute dynamics for an entire trajectory (always on the CPU path)."""
        
        # Initialize robot and trajectory planner
        urdf_processor = URDFToSerialManipulator("robot.urdf")
@@ -346,7 +375,7 @@ Batch Dynamics Computation
            thetastart, thetaend, Tf=2.0, N=2000, method=5
        )
        
-       # Compute inverse dynamics (GPU accelerated automatically)
+       # Compute inverse dynamics (CPU path, whatever cuda_threshold is)
        torques = trajectory_planner.inverse_dynamics_trajectory(
            trajectory["positions"],
            trajectory["velocities"],
@@ -552,7 +581,7 @@ the note at the top of this page).
            robot, "robot.urdf", dynamics, joint_limits
        )
        
-       # This will use GPU if available, CPU otherwise
+       # Default cuda_threshold=None: the CPU path, with or without a GPU
        thetastart = np.zeros(6)
        thetaend = np.ones(6)
        
@@ -576,8 +605,8 @@ Performance Comparison
 .. code-block:: python
 
    def compare_cpu_gpu_performance():
-       """Compare CPU vs GPU performance across different problem sizes."""
-       
+       """Time the planner across problem sizes and report the path each call took."""
+
        try:
            from numba import cuda
            cuda_available = cuda.is_available()
@@ -590,31 +619,38 @@ Performance Comparison
        dynamics = urdf_processor.dynamics
        joint_limits = [(-np.pi, np.pi)] * len(dynamics.Glist)
        
+       # Default cuda_threshold=None: every call runs on the CPU, even with CUDA.
+       # Rows run on the GPU only with set_backend("cupy") and an integer
+       # cuda_threshold (for example cuda_threshold=0).
        trajectory_planner = TrajectoryPlanning(
            robot, "robot.urdf", dynamics, joint_limits
        )
-       
+
        problem_sizes = [100, 500, 1000, 2000]
        results = []
-       
+
        for N in problem_sizes:
            thetastart = np.zeros(6)
            thetaend = np.ones(6)
-           
+
            # Time the trajectory generation
+           trajectory_planner.reset_performance_stats()
            start_time = time.perf_counter()
            trajectory = trajectory_planner.joint_trajectory(
                thetastart, thetaend, Tf=2.0, N=N, method=3
            )
            elapsed_time = time.perf_counter() - start_time
-           
+
+           # Label by the path that ran, not by CUDA availability
+           used_gpu = trajectory_planner.get_performance_stats()["gpu_calls"] > 0
            results.append({
                'problem_size': N,
                'time_ms': elapsed_time * 1000,
-               'cuda_available': cuda_available
+               'cuda_available': cuda_available,
+               'used_gpu': used_gpu
            })
-           
-           status = "GPU" if cuda_available else "CPU"
+
+           status = "GPU" if used_gpu else "CPU"
            print(f"N={N:4d}: {elapsed_time*1000:6.2f}ms ({status})")
        
        return results
@@ -780,10 +816,12 @@ Problem Sizing
        except:
            cuda_available = False
        
-       # Adjust problem size based on available acceleration
+       # Adjust problem size based on available acceleration. This planner keeps
+       # the default cuda_threshold=None, so it runs on the CPU either way; the
+       # GPU path also needs set_backend("cupy") and an integer cuda_threshold.
        if cuda_available:
            N = 5000  # Large problem size for GPU
-           print("Using GPU acceleration with large problem size")
+           print("CUDA available: large problem size")
        else:
            N = 1000  # Smaller problem size for CPU
            print("Using CPU with moderate problem size")
@@ -959,7 +997,7 @@ Integration with Simulation
    from ManipulaPy.sim import Simulation
 
    def gpu_accelerated_simulation():
-       """Example of GPU-accelerated simulation."""
+       """Plan a trajectory with the simulation's planner and run it."""
        
        # Create simulation
        joint_limits = [(-np.pi, np.pi)] * 6
@@ -975,7 +1013,8 @@ Integration with Simulation
        sim.initialize_robot()
        sim.initialize_planner_and_controller()
        
-       # Generate GPU-accelerated trajectory
+       # Generate the trajectory. The simulation builds its planner with the
+       # default cuda_threshold=None, so this runs on the CPU path.
        thetastart = np.zeros(6)
        thetaend = np.array([0.5, -0.3, 0.8, -0.2, 0.4, -0.6])
        
@@ -983,7 +1022,7 @@ Integration with Simulation
            thetastart, thetaend, Tf=3.0, N=3000, method=5
        )
        
-       # Run simulation with GPU-generated trajectory
+       # Run the simulation with the planned trajectory
        end_pos = sim.run_trajectory(trajectory["positions"])
        
        return end_pos
@@ -995,11 +1034,11 @@ Integration with Control
 
 .. code-block:: python
 
+   from ManipulaPy.backend import use_backend
    from ManipulaPy.control import ManipulatorController
-   import cupy as cp
 
    def gpu_accelerated_control():
-       """Example of using GPU acceleration with control."""
+       """Run computed-torque control under the CuPy backend, if available."""
        
        # Initialize robot components
        urdf_processor = URDFToSerialManipulator("robot.urdf")
@@ -1014,43 +1053,46 @@ Integration with Control
        # Create controller
        controller = ManipulatorController(dynamics)
        
-       # Generate reference trajectory using GPU
+       # Generate the reference trajectory (CPU path: default cuda_threshold=None)
        thetastart = np.zeros(6)
        thetaend = np.ones(6) * 0.5
-       
+
        trajectory = trajectory_planner.joint_trajectory(
            thetastart, thetaend, Tf=2.0, N=2000, method=5
        )
-       
-       # Use CuPy for control computations if available
+
+       # The control laws compute on the active backend, so select CuPy before
+       # passing CuPy arrays. use_backend raises ImportError when CuPy is not
+       # installed and restores the previous backend on exit.
        try:
-           import cupy as cp
-           
-           # Convert to CuPy arrays for GPU computation
-           thetalistd = cp.asarray(trajectory["positions"][0])
-           dthetalistd = cp.asarray(trajectory["velocities"][0])
-           ddthetalistd = cp.asarray(trajectory["accelerations"][0])
-           
-           thetalist = cp.zeros(6)
-           dthetalist = cp.zeros(6)
-           g = cp.array([0, 0, -9.81])
-           
-           # Control gains
-           Kp = cp.array([10.0] * 6)
-           Ki = cp.array([0.1] * 6)
-           Kd = cp.array([1.0] * 6)
-           
-           # Compute control signal
-           tau = controller.computed_torque_control(
-               thetalistd, dthetalistd, ddthetalistd,
-               thetalist, dthetalist, g, dt=0.01,
-               Kp=Kp, Ki=Ki, Kd=Kd
-           )
-           
-           return cp.asnumpy(tau)
-           
+           with use_backend("cupy"):
+               import cupy as cp
+
+               # Convert to CuPy arrays for GPU computation
+               thetalistd = cp.asarray(trajectory["positions"][0])
+               dthetalistd = cp.asarray(trajectory["velocities"][0])
+               ddthetalistd = cp.asarray(trajectory["accelerations"][0])
+
+               thetalist = cp.zeros(6)
+               dthetalist = cp.zeros(6)
+               g = cp.array([0, 0, -9.81])
+
+               # Control gains
+               Kp = cp.array([10.0] * 6)
+               Ki = cp.array([0.1] * 6)
+               Kd = cp.array([1.0] * 6)
+
+               # Compute control signal (a CuPy array)
+               tau = controller.computed_torque_control(
+                   thetalistd, dthetalistd, ddthetalistd,
+                   thetalist, dthetalist, g, dt=0.01,
+                   Kp=Kp, Ki=Ki, Kd=Kd
+               )
+
+               return cp.asnumpy(tau)
+
        except ImportError:
-           # Fall back to NumPy
+           # CuPy not installed: stay on the default NumPy backend
            return controller.computed_torque_control(
                trajectory["positions"][0],
                trajectory["velocities"][0], 
@@ -1107,22 +1149,23 @@ Complete GPU Workflow Example
        
        print(f"2. Initialized {len(dynamics.Glist)}-DOF robot")
        
-       # 3. Generate trajectory (GPU accelerated if available)
+       # 3. Generate trajectory (CPU unless CuPy and an integer cuda_threshold are set)
        thetastart = np.zeros(len(dynamics.Glist))
        thetaend = np.ones(len(dynamics.Glist)) * 0.5
        N = 5000 if cuda_available else 1000  # Larger problem for GPU
-       
+
        start_time = time.perf_counter()
        trajectory = trajectory_planner.joint_trajectory(
            thetastart, thetaend, Tf=2.0, N=N, method=5
        )
        trajectory_time = time.perf_counter() - start_time
-       
-       acceleration_type = "GPU" if cuda_available else "CPU"
+
+       used_gpu = trajectory_planner.get_performance_stats()["gpu_calls"] > 0
+       acceleration_type = "GPU" if used_gpu else "CPU"
        print(f"3. Generated {N}-point trajectory using {acceleration_type}")
        print(f"   Time: {trajectory_time*1000:.2f} ms")
-       
-       # 4. Compute dynamics (also GPU accelerated)
+
+       # 4. Compute dynamics (always on the CPU path)
        start_time = time.perf_counter()
        torques = trajectory_planner.inverse_dynamics_trajectory(
            trajectory["positions"],
@@ -1264,7 +1307,8 @@ Performance Profiling Example
        problem_sizes = [100, 500, 1000, 2000, 5000]
        
        print(f"Testing trajectory generation performance:")
-       print(f"Acceleration: {'GPU (CUDA)' if cuda_available else 'CPU'}")
+       # The default cuda_threshold=None runs every size on the CPU, CUDA or not
+       print(f"CUDA available: {cuda_available} (path: CPU, cuda_threshold=None)")
        print("Problem Size | Time (ms) | Points/sec")
        print("-" * 40)
        
@@ -1327,9 +1371,8 @@ When to Use GPU Acceleration
 
 **Recommended for:**
 
-- **Large trajectory generation** (N > 1000 points)
-
-- **Batch dynamics computation** for multiple trajectories
+- **Large trajectory generation** (N > 1000 points), with an integer
+  ``cuda_threshold``
 
 - **Dense potential field calculations** with many sample points
 
@@ -1375,10 +1418,12 @@ Performance Guidelines
 
 Medians of 3 calls after an untimed warm-up call, with an AMD Ryzen 7 7800X3D
 as the CPU. The CPU path is faster for every workload, so keep the default
-NumPy backend for planning. The GPU inverse-dynamics kernel is a simplified
-placeholder that does not compile with Numba 0.67; the planner falls back to
-the CPU, with correct results. Method, the comparison with 1.1.3 and the raw
-data: `GPU benchmark <https://github.com/boelnasr/ManipulaPy/blob/main/docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md>`_.
+NumPy backend for planning. With the default ``cuda_threshold=None``, every
+trajectory runs on the CPU; reaching the GPU column needs an integer threshold.
+The planner's inverse and forward dynamics always run on the CPU: the GPU
+dynamics kernels are simplified placeholders that do not compile with Numba
+0.67, and the planner does not call them. Method, the comparison with 1.1.3 and
+the raw data: `GPU benchmark <https://github.com/boelnasr/ManipulaPy/blob/main/docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md>`_.
 
 Getting Started Checklist
 ----------------------------
@@ -1406,28 +1451,35 @@ Quick Start Guide
    # Quick start: GPU-accelerated trajectory generation
    
    # 1. Import required modules
+   from ManipulaPy.backend import set_backend
    from ManipulaPy.urdf_processor import URDFToSerialManipulator
    from ManipulaPy.path_planning import TrajectoryPlanning
    import numpy as np
-   
+
    # 2. Load robot
    urdf_processor = URDFToSerialManipulator("your_robot.urdf")
    robot = urdf_processor.serial_manipulator
    dynamics = urdf_processor.dynamics
-   
-   # 3. Create trajectory planner (GPU used when CUDA is present and the cupy backend is active)
+
+   # 3. Opt in to the GPU: the CuPy backend plus an integer cuda_threshold.
+   #    Without both, the planner uses the CPU path, which was faster for every
+   #    measured workload (see Performance Guidelines).
+   set_backend("cupy")
    joint_limits = [(-np.pi, np.pi)] * len(dynamics.Glist)
-   planner = TrajectoryPlanning(robot, "your_robot.urdf", dynamics, joint_limits)
-   
+   planner = TrajectoryPlanning(
+       robot, "your_robot.urdf", dynamics, joint_limits,
+       cuda_threshold=0,  # GPU for every trajectory when CUDA is available
+   )
+
    # 4. Generate trajectory
    start = np.zeros(len(dynamics.Glist))
    end = np.ones(len(dynamics.Glist)) * 0.5
-   
+
    trajectory = planner.joint_trajectory(
-       start, end, Tf=2.0, N=2000, method=5  # Large N benefits from GPU
+       start, end, Tf=2.0, N=2000, method=5
    )
-   
-   # 5. Compute dynamics
+
+   # 5. Compute dynamics (always on the CPU path)
    torques = planner.inverse_dynamics_trajectory(
        trajectory["positions"],
        trajectory["velocities"],
@@ -1514,7 +1566,7 @@ The ManipulaPy CUDA Kernels module provides significant performance improvements
 
 - **Memory Efficiency**: Optimized GPU memory management
 
-The GPU acceleration is built into ManipulaPy's core modules like ``TrajectoryPlanning``, so you can benefit from it without changing your existing code - just install the CUDA dependencies, select the ``cupy`` backend (``set_backend("cupy")``), and ManipulaPy will use GPU acceleration when available.
+The GPU path is built into ManipulaPy's core modules like ``TrajectoryPlanning``, but it is opt-in. Install the CUDA dependencies, select the ``cupy`` backend (``set_backend("cupy")``) and pass an integer ``cuda_threshold``, such as ``cuda_threshold=0``. The default ``cuda_threshold=None`` keeps every trajectory on the CPU, which was faster for every measured planner workload, so it remains the recommended setting. The planner's ``inverse_dynamics_trajectory`` and ``forward_dynamics_trajectory`` always run on the CPU.
 
 For additional support and advanced usage patterns, refer to the `ManipulaPy documentation <https://manipulapy.readthedocs.io>`_ and `GitHub repository <https://github.com/manipulapy/ManipulaPy>`_.
 

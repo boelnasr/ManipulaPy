@@ -54,16 +54,29 @@ The names that exist depend on the result:
 
 Trajectory planning (`ManipulaPy/planning/`; `ManipulaPy.path_planning` is a
 compatibility shim) picks one of two paths per call, transparent to the caller:
-1. **GPU (Numba CUDA kernels):** only when CUDA is available **and** the active
-   backend is `gpu_capable` (the CuPy backend), and the problem is larger than
-   a size threshold derived from the GPU's multiprocessor count.
+1. **GPU (Numba CUDA kernels):** only when CUDA is available, the active
+   backend is `gpu_capable` (the CuPy backend), the planner was built with an
+   integer `cuda_threshold`, and the work is at least that value. The work is
+   `N * joints` for a joint trajectory, `batch_size * N * joints` for a batch
+   and `N * 3` for a Cartesian trajectory. `cuda_threshold=0` routes every
+   trajectory to the GPU.
 2. **CPU (vectorized NumPy):** `trajectory_cpu_fallback` in
    `cuda_kernels/trajectory_kernels.py`; always available.
 
-The **control module is CPU-only by design** — `_to_host_array()` (defined in
-`control/__init__.py`) converts backend arrays, including CuPy, to NumPy before
-computation because GPU↔CPU PCIe transfer latency exceeds the compute savings
-for single-sample real-time control loops.
+The default `cuda_threshold=None` keeps every trajectory on the CPU path, even
+with CuPy selected on a CUDA machine. `inverse_dynamics_trajectory` and
+`forward_dynamics_trajectory` always run on the CPU path.
+
+The **control laws follow the active backend.** `computed_torque_control`, the
+PID/PD and feedforward laws, `enforce_limits`, joint- and Cartesian-space
+control, robust and adaptive control and the Kalman filter normalize inputs
+with `_as_backend_array()` and return backend arrays (NumPy under the default
+backend). `_to_host_array()` (defined in `control/__init__.py`) converts to
+NumPy only at host-only boundaries: argument validation (`i_clamp`, robust and
+adaptive gain checks), the response metrics and tuning helpers
+(`calculate_*`, `ziegler_nichols_tuning`, `find_ultimate_gain_and_period`,
+`plot_steady_state_response`) and `MPCController`, whose optimizer runs on the
+CPU.
 
 ## URDF Parser Backends
 

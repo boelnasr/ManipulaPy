@@ -787,9 +787,15 @@ Complete Control Loop Example
 .. code-block:: python
 
    import numpy as np
+   from ManipulaPy.backend import get_backend
    from ManipulaPy.control import ManipulatorController
 
    def control_loop_example(controller, dynamics):
+       # Controllers and dynamics return arrays of the active backend (CuPy
+       # arrays under CuPy). Convert each result to NumPy once; this is a
+       # no-op under the default NumPy backend.
+       backend = get_backend()
+
        # Initialize states
        current_angles = np.zeros(6)
        current_velocities = np.zeros(6)
@@ -821,13 +827,14 @@ Complete Control Loop Example
                dt=dt,
                Kp=Kp, Ki=Ki, Kd=Kd
            )
-           
+           tau = backend.to_numpy(tau)  # host array for dynamics and history
+
            # Simulate dynamics (simplified)
-           accelerations = dynamics.forward_dynamics(
-               current_angles, current_velocities, 
-               np.asarray(tau), np.array([0, 0, -9.81]), 
+           accelerations = backend.to_numpy(dynamics.forward_dynamics(
+               current_angles, current_velocities,
+               tau, np.array([0, 0, -9.81]),
                np.zeros(6)
-           )
+           ))
            
            # Update states
            current_velocities += accelerations * dt
@@ -836,7 +843,7 @@ Complete Control Loop Example
            # Store data
            time_history.append(step * dt)
            angle_history.append(current_angles.copy())
-           torque_history.append(np.asarray(tau))
+           torque_history.append(tau)
        
        return np.array(time_history), np.array(angle_history), np.array(torque_history)
 
@@ -947,11 +954,14 @@ Error Handling
 
 .. code-block:: python
 
+   from ManipulaPy.backend import get_backend
+
    try:
-       tau = controller.computed_torque_control(...)
-       
+       # Convert the backend result (a CuPy array under CuPy) to NumPy once
+       tau = get_backend().to_numpy(controller.computed_torque_control(...))
+
        # Check for NaN or infinite values
-       if not np.all(np.isfinite(np.asarray(tau))):
+       if not np.all(np.isfinite(tau)):
            raise ValueError("Control signal contains invalid values")
            
        # Enforce safety limits

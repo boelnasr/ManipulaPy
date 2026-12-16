@@ -349,6 +349,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at N = 100,000 (2.0 ms; 1.1.3: 1.2-1.4 ms). Outputs are unchanged.
 
 ### Documentation
+- **GPU routing docs match the code.** Trajectories reach the CUDA kernels
+  only with the CuPy backend and an integer `cuda_threshold`; the default
+  `None` keeps every trajectory on the CPU. Batch routing compares
+  `batch_size * N * joints` with the threshold, and
+  `inverse_dynamics_trajectory` and `forward_dynamics_trajectory` always run
+  on the CPU. The removed `_inverse_dynamics_gpu` and `_forward_dynamics_gpu`
+  are no longer autodocumented, examples label each row by where it ran, and
+  unmeasured speedup and per-GPU threshold tables are gone.
+- **Control, tutorial and architecture docs.** `ARCHITECTURE.md` describes
+  the control laws as following the active backend. The control examples
+  convert results to NumPy once with `get_backend().to_numpy()`. The dynamics
+  tutorial builds a seven-joint Panda model with `tip_link="panda_hand"` and
+  says its torques come from placeholder inertias. `benchmark_kernel_performance`
+  is documented as needing the CuPy backend.
 - **Speed claims corrected from measurements.** The README,
   `Benchmark/README.MD` and the CUDA-kernel and path-planning guides claimed
   GPU speedups (40×+, 10–100×, 3,624× for inverse dynamics) that a 2026-12-15
