@@ -27,13 +27,13 @@ The control module implements various control strategies:
 
 - **Model Predictive Control**: Joint tracking with optional position, velocity and torque limits
 
-- **Adaptive Control**: Online parameter adaptation
+- **Adaptive Control**: Integrated joint torque correction
 
 - **Robust Control**: Disturbance rejection
 
 - **Feedforward Control**: Open-loop compensation
 
-- **Kalman Filter**: State estimation and control
+- **Kalman Filter**: Joint position and velocity estimation
 
 Control uses the active array backend (see the :doc:`Compute Backends guide <Backends>`).
 The MPC optimizer runs on the CPU and returns its predictions on the active backend.
@@ -83,14 +83,17 @@ Combine a PD feedback term with pure feedforward dynamics:
 Adaptive Control
 ----------------
 
-Adjusts internal dynamic parameters online to compensate for modelling errors:
+The controller integrates the supplied error into a joint torque correction.
 
 .. math::
 
-   \hat{\theta}_{k+1} &= \hat{\theta}_k + \gamma \,e \\
-   \tau &= M(q)\,\ddot{q}_d + C(q,\dot{q})\,\dot{q} + G(q) + J(q)^T\,F_{ext} + \hat{\theta}
+   \hat{\theta}_{k+1} &= \hat{\theta}_k + \Delta t\,\gamma \,e \\
+   \tau &= M(q)\,\ddot{q}_d + C(q,\dot{q})\,\dot{q} + G(q) + J(q)^T\,F_{ext} + \hat{\theta}_{k+1}
 
-Where :math:`e` is the ``measurement_error`` argument, :math:`\hat{\theta}` is the estimated parameter vector (one entry per joint, added to the torque as is) and :math:`\gamma` the adaptation gain.
+Pass the sample period in seconds as ``dt`` for a continuous-time gain.
+The default of 1.0 preserves per-call gains. The state ``parameter_estimate``
+holds the correction in joint torque units. This law does not identify masses
+or inertias.
 
 Robust Control
 --------------
@@ -101,7 +104,9 @@ Adds a disturbance-rejection term to a computed-torque core:
 
    \tau = M(q)\,\ddot{q} + C(q,\dot{q})\,\dot{q} + G(q) + J(q)^T\,F_{ext} + \alpha\,\hat{d}
 
-With :math:`\hat{d}` the estimated disturbance and :math:`\alpha` its gain.
+Supply the torque required to counter the disturbance as ``disturbance_estimate``.
+If an external disturbance adds torque to the robot, negate that torque
+before passing it in. The quality of compensation depends on the estimate.
 
 Kalman-Filter State Estimation
 -------------------------------
@@ -112,18 +117,23 @@ Predict-update loop for joint state :math:`x = [q;\dot{q}]`:
    
    .. math::
    
-      \hat{x}^- = F\,\hat{x} + B\,u, \quad P^- = F\,P\,F^T + Q
+      f(x,u) &= x + \Delta t\,[\dot q;\ddot q(x,u)] \\
+      \hat{x}^- &= f(\hat{x},u), \quad F = \frac{\partial f}{\partial x},
+      \quad P^- = F\,P\,F^T + Q
 
 2. **Update**  
    
    .. math::
    
       K &= P^-\,H^T(H\,P^-\,H^T + R)^{-1} \\
-      \hat{x} &= \hat{x}^- + K(y - H\,\hat{x}^-), \quad P = (I - K\,H)P^-
+      \hat{x} &= \hat{x}^- + K(y - H\,\hat{x}^-) \\
+      P &= (I - KH)P^-(I - KH)^T + KRK^T
 
-Where :math:`Q,R` are process/measurement covariances.
-
-These formulas correspond exactly to the methods in :class:`~ManipulaPy.control.ManipulatorController`.
+The extended Kalman filter observes the full state, so :math:`H=I`.
+Use per-step process covariance :math:`Q` and measurement covariance :math:`R`.
+Central differences of acceleration require four extra forward dynamics
+evaluations per joint at each prediction. ``kalman_filter_control`` returns
+estimates. Pass them to a tracking controller to compute torque.
 
 Installation and Setup
 =======================
@@ -188,12 +198,14 @@ PID Control
 .. note::
 
    Both ``pid_control`` and ``computed_torque_control`` accept an optional ``i_clamp``
-   keyword argument (default: ``None``, behavior identical to v1.3.1) that caps the
+   keyword argument (default ``None``) that caps the
    integral error term to prevent windup during sustained tracking error. When
    provided, it must be a **positive scalar** — every joint's integral term is
    independently clamped to ``[-i_clamp, +i_clamp]``. Passing an array raises
    ``ValueError`` ("i_clamp must be a scalar"), as do negative, zero, ``nan``, or
-   otherwise non-finite values.
+   otherwise non-finite values. Rejected calls do not advance the integral.
+   Switching between these two laws resets it. Gains can be scalars,
+   joint vectors or square matrices that couple the joints.
 
 **Example**:
 
@@ -381,7 +393,7 @@ Robust Control
 Adaptive Control
 ----------------
 
-**Description**: Control with online parameter adaptation.
+This method integrates a correction for each joint.
 
 .. automethod:: ManipulaPy.control.ManipulatorController.adaptive_control
    :no-index:
@@ -390,7 +402,7 @@ Adaptive Control
 
 .. code-block:: python
 
-   measurement_error = current_angles - estimated_angles
+   measurement_error = desired_angles - current_angles
    adaptation_gain = 0.1
 
    tau = controller.adaptive_control(
@@ -400,7 +412,8 @@ Adaptive Control
        g=gravity,
        Ftip=external_forces,
        measurement_error=measurement_error,
-       adaptation_gain=adaptation_gain
+       adaptation_gain=adaptation_gain,
+       dt=0.01
    )
 
 Advanced Features
@@ -542,6 +555,13 @@ Ziegler-Nichols Tuning
 
 .. automethod:: ManipulaPy.control.ManipulatorController.ziegler_nichols_tuning
    :no-index:
+
+The parallel PI gains are :math:`K_p=0.45K_u` and
+:math:`K_i=K_p/(T_u/1.2)=0.54K_u/T_u`.
+The gain sweep estimates a period using three full cycles of signed
+error on one joint. If the sweep finds no sustained oscillation, it
+raises ``RuntimeError``. A finite simulation gives an estimate and
+cannot establish a unique stability boundary for every plant.
 
 .. note::
 

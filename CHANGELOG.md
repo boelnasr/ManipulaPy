@@ -123,6 +123,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Previously a clipped position could disagree with the reported velocity
   and acceleration. Forward dynamics zeros outward velocity at a joint stop
   on initialization and after each integration substep.
+- **Controller math and state.** Joint controllers apply matrix gains to
+  vectors. Switching between PID and computed torque resets the integral,
+  and invalid clamps leave it unchanged. Adaptive torque correction accepts
+  a sample period. Kalman prediction linearizes the dynamics, and the update
+  uses the Joseph covariance form. Step metrics handle decreasing targets.
+  PI tuning uses `Ki = 0.54 Ku / Tu`. The gain sweep now raises `RuntimeError`
+  when it cannot identify sustained oscillations.
 - **`torch.compile` can trace the torch backend's array conversion.**
   Compiling `mass_matrix` or `inverse_dynamics` on the CPU torch backend
   with a NumPy argument failed with `AttributeError: 'torch.dtype' object

@@ -25,7 +25,9 @@ class _KalmanConcern:
         Q: BackendArray,
     ) -> None:
         """
-        Kalman Filter Prediction.
+        Extended Kalman prediction using the Euler state-transition Jacobian.
+
+        Central differences use four additional forward dynamics calls per joint.
 
         Inputs follow the active backend selected by the caller.
 
@@ -54,33 +56,42 @@ class _KalmanConcern:
         if Q.shape != (n, n):
             raise ValueError(f"Q must have shape ({n}, {n}), got {Q.shape}")
 
-        if self.x_hat is None:
-            self._set_state("x_hat", backend.concatenate((thetalist, dthetalist)))
-
-        thetalist_pred = (
-            self.x_hat[: len(thetalist)] + self.x_hat[len(thetalist) :] * dt
+        if thetalist.shape != (n // 2,) or dthetalist.shape != thetalist.shape or n % 2:
+            raise ValueError("Joint vectors must match the filter state dimension")
+        if self.P is not None and self.P.shape != (n, n):
+            raise ValueError(f"P must have shape ({n}, {n})")
+        state = self.x_hat
+        if state is None:
+            state = backend.concatenate((thetalist, dthetalist))
+        state = backend.asarray(state, dtype=backend.float64)
+        identity = backend.eye(n, dtype=state.dtype)
+        covariance = (
+            identity if self.P is None else backend.asarray(self.P, dtype=state.dtype)
         )
-        dthetalist_pred = (
-            _runtime._as_backend_array(
-                self.dynamics.forward_dynamics(
-                    self.x_hat[: len(thetalist)],
-                    self.x_hat[len(thetalist) :],
-                    taulist,
-                    g,
-                    Ftip,
-                )
+        dof = n // 2
+
+        def acceleration(x):
+            return backend.asarray(
+                self.dynamics.forward_dynamics(x[:dof], x[dof:], taulist, g, Ftip),
+                dtype=state.dtype,
             )
-            * dt
-            + self.x_hat[len(thetalist) :]
-        )
-        x_hat_pred = backend.concatenate((thetalist_pred, dthetalist_pred))
 
-        if self.P is None:
-            self._set_state("P", backend.eye(len(x_hat_pred)))
-        F = backend.eye(len(x_hat_pred))
-        self._set_state("P", F @ self.P @ F.T + Q)
-
-        self._set_state("x_hat", x_hat_pred)
+        # Linearize the same explicit Euler transition as the mean. Only
+        # the acceleration block depends on the supplied robot model.
+        predicted = state + dt * backend.concatenate((state[dof:], acceleration(state)))
+        steps = 6e-6 * (1.0 + backend.abs(state))
+        columns = []
+        for i in range(n):
+            delta = identity[i] * steps[i]
+            columns.append(
+                (acceleration(state + delta) - acceleration(state - delta))
+                / (2 * steps[i])
+            )
+        derivatives = backend.stack(columns, axis=1)
+        F = identity + dt * backend.concatenate((identity[dof:], derivatives), axis=0)
+        P = F @ covariance @ F.T + Q
+        self._set_state("P", (P + P.T) * 0.5)
+        self._set_state("x_hat", predicted)
 
     def kalman_filter_update(self, z: BackendArray, R: BackendArray) -> None:
         """
@@ -121,12 +132,16 @@ class _KalmanConcern:
         if R.shape != (n, n):
             raise ValueError(f"R must have shape ({n}, {n}), got {R.shape}")
 
-        H = backend.eye(len(self.x_hat))
-        y = z - H @ self.x_hat
-        S = H @ self.P @ H.T + R
-        K = self.P @ H.T @ backend.inv(S)
-        self._set_state("x_hat", self.x_hat + K @ y)
-        self._set_state("P", (backend.eye(len(self.x_hat)) - K @ H) @ self.P)
+        # Full-state observations (H = I). Solve for the gain and use the
+        # Joseph form to keep roundoff from eroding covariance symmetry.
+        P = backend.asarray(self.P, dtype=backend.float64)
+        R = backend.asarray(R, dtype=P.dtype)
+        K = backend.solve((P + R).T, P.T).T
+        residual = backend.asarray(z - self.x_hat, dtype=P.dtype)
+        A = backend.eye(n, dtype=P.dtype) - K
+        updated = A @ P @ A.T + K @ R @ K.T
+        self._set_state("x_hat", self.x_hat + K @ residual)
+        self._set_state("P", (updated + updated.T) * 0.5)
 
     def kalman_filter_control(
         self,
@@ -142,7 +157,10 @@ class _KalmanConcern:
         R: BackendArray,
     ) -> Tuple[BackendArray, BackendArray]:
         """
-        Kalman Filter Control.
+        Estimate joint position and velocity from full-state measurements.
+
+        Desired values are retained for call compatibility. They do not
+        enter the state estimator.
 
         Inputs follow the active backend selected by the caller.
 

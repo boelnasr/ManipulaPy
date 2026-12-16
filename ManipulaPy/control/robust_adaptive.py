@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import manipulator_controller as _runtime
+from .pid import _gain
 
 BackendArray = Any
 
@@ -35,7 +36,7 @@ class _RobustAdaptiveConcern:
             ddthetalist: Desired joint accelerations.
             g: Gravity vector.
             Ftip: External forces applied at the end effector.
-            disturbance_estimate: Estimate of disturbances.
+            disturbance_estimate: Additional joint torque required to counter the load.
             adaptation_gain: Gain for the adaptation term.
 
         Returns:
@@ -62,7 +63,7 @@ class _RobustAdaptiveConcern:
             + c
             + g_forces
             + J_transpose @ Ftip
-            + adaptation_gain * disturbance_estimate
+            + _gain(adaptation_gain, disturbance_estimate)
         )
         return tau
 
@@ -74,10 +75,12 @@ class _RobustAdaptiveConcern:
         g: BackendArray,
         Ftip: BackendArray,
         measurement_error: BackendArray,
-        adaptation_gain: float,
+        adaptation_gain: BackendArray,
+        *,
+        dt: float = 1.0,
     ) -> BackendArray:
         """
-        Adaptive Control.
+        Integrate a joint-space torque correction from measurement error.
 
         Inputs follow the active backend selected by the caller.
 
@@ -88,7 +91,8 @@ class _RobustAdaptiveConcern:
             g: Gravity vector.
             Ftip: External forces applied at the end effector.
             measurement_error: Error in measurement.
-            adaptation_gain: Gain for the adaptation term.
+            adaptation_gain: Scalar, per-joint or matrix adaptation gain.
+            dt: Sample period in seconds. The default keeps per-call gains.
 
         Returns:
             NDArray: Adaptive torque (NumPy array under the default backend).
@@ -102,19 +106,19 @@ class _RobustAdaptiveConcern:
         adaptation_gain = _runtime._as_backend_array(adaptation_gain)
 
         backend = _runtime.get_backend()
+        if not _runtime.np.isfinite(dt) or dt <= 0:
+            raise ValueError("dt must be positive and finite")
         self._normalize_state("parameter_estimate")
         # Element count via ``reshape``: ``.size`` is an int attribute on NumPy
         # but a *method* on Torch tensors, which would silently bind here.
         n = thetalist.reshape(-1).shape[0]
-        if self.parameter_estimate is None:
-            self._set_state(
-                "parameter_estimate", backend.zeros((n,), dtype=thetalist.dtype)
-            )
-
         err = measurement_error.reshape(-1)
-        gamma = adaptation_gain.reshape(-1)[0]
-
-        self._set_state("parameter_estimate", self.parameter_estimate + gamma * err)
+        if err.shape != (n,):
+            raise ValueError("Expected one measurement error per joint")
+        previous = self.parameter_estimate
+        if previous is None or previous.shape != (n,):
+            previous = backend.zeros((n,), dtype=backend.float64)
+        estimate = previous + dt * _gain(adaptation_gain, err)
 
         M = _runtime._as_backend_array(self.dynamics.mass_matrix(thetalist))
         c = _runtime._as_backend_array(
@@ -125,11 +129,6 @@ class _RobustAdaptiveConcern:
         )
         J_transpose = _runtime._as_backend_array(self.dynamics.jacobian(thetalist)).T
 
-        tau = (
-            M @ ddthetalist
-            + c
-            + g_forces
-            + J_transpose @ Ftip
-            + self.parameter_estimate
-        )
+        tau = M @ ddthetalist + c + g_forces + J_transpose @ Ftip + estimate
+        self._set_state("parameter_estimate", estimate)
         return tau

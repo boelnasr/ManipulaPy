@@ -11,6 +11,38 @@ from . import manipulator_controller as _runtime
 BackendArray = Any
 
 
+def _gain(gain, vector):
+    """Apply a scalar, a per-axis gain or a coupled gain matrix."""
+    if vector.ndim == 1 and gain.shape == (len(vector), len(vector)):
+        return _runtime.get_backend().matmul(gain, vector)
+    if gain.ndim == 0 or gain.shape == (1,) or gain.shape == vector.shape:
+        return gain * vector
+    raise ValueError(f"Gain shape {gain.shape} is incompatible with {vector.shape}")
+
+
+def _integral_candidate(controller, mode, error, dt, i_clamp):
+    """Compute a candidate without advancing state on a rejected command."""
+    limit = _runtime._validate_i_clamp(i_clamp)
+    backend = _runtime.get_backend()
+    old = controller._normalize_state("eint")
+    if old is not None and old.shape != error.shape:
+        _runtime.logger.debug(
+            "Controller state shape mismatch (%s vs %s), resetting integral.",
+            old.shape,
+            error.shape,
+        )
+    if (
+        old is None
+        or old.shape != error.shape
+        or getattr(controller, "_integral_mode", mode) != mode
+    ):
+        old = backend.zeros(error.shape, dtype=backend.float64)
+    candidate = old + error * dt
+    if limit is not None:
+        candidate = backend.clip(candidate, -limit, limit)
+    return candidate
+
+
 class _PidConcern:
     """Descriptor container for the pd and pid controller concerns."""
 
@@ -48,7 +80,7 @@ class _PidConcern:
 
         e = desired_position - current_position
         edot = desired_velocity - current_velocity
-        pd_signal = Kp * e + Kd * edot
+        pd_signal = _gain(Kp, e) + _gain(Kd, edot)
         return pd_signal
 
     def pid_control(
@@ -89,25 +121,10 @@ class _PidConcern:
         Ki = _runtime._as_backend_array(Ki)
         Kd = _runtime._as_backend_array(Kd)
 
-        backend = _runtime.get_backend()
-        self._normalize_state("eint")
-        if self.eint is None or self.eint.shape != thetalist.shape:
-            if self.eint is not None and self.eint.shape != thetalist.shape:
-                _runtime.logger.debug(
-                    "Controller state shape mismatch (%s vs %s); resetting integral.",
-                    self.eint.shape,
-                    thetalist.shape,
-                )
-            self._set_state(
-                "eint", backend.zeros(thetalist.shape, dtype=backend.float64)
-            )
-
         e = thetalistd - thetalist
-        self._set_state("eint", self.eint + e * dt)
-        i_clamp = _runtime._validate_i_clamp(i_clamp)
-        if i_clamp is not None:
-            self._set_state("eint", backend.clip(self.eint, -i_clamp, i_clamp))
-
+        integral = _integral_candidate(self, "pid", e, dt, i_clamp)
         e_dot = dthetalistd - dthetalist
-        tau = Kp * e + Ki * self.eint + Kd * e_dot
+        tau = _gain(Kp, e) + _gain(Ki, integral) + _gain(Kd, e_dot)
+        self._set_state("eint", integral)
+        self._integral_mode = "pid"
         return tau

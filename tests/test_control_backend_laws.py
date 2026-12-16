@@ -35,8 +35,8 @@ class _LawSpyBackend(NumpyBackend):
     def concatenate(self, arrays, axis=0):
         return self._record("concatenate", super().concatenate(arrays, axis=axis))
 
-    def inv(self, a):
-        return self._record("inv", super().inv(a))
+    def solve(self, a, b):
+        return self._record("solve", super().solve(a, b))
 
     def clip(self, x, a_min, a_max):
         return self._record("clip", super().clip(x, a_min, a_max))
@@ -155,11 +155,11 @@ def test_pid_and_computed_torque_use_backend_state_and_functional_clip():
             [0.5, 0.5],
             i_clamp=0.15,
         ),
-        [4.55, -4.05],
+        [4.45, -3.95],
     )
 
     assert np.issubdtype(controller.eint.dtype, np.floating)
-    assert spy.calls["zeros"] == 1
+    assert spy.calls["zeros"] == 2  # Each control law starts its own integral.
     assert spy.calls["clip"] == 2
 
 
@@ -280,7 +280,7 @@ def test_kalman_uses_backend_construction_linalg_and_normalizes_state_transition
 
     assert spy.calls["concatenate"] >= 1
     assert spy.calls["eye"] >= 2
-    assert spy.calls["inv"] == 1
+    assert spy.calls["solve"] == 1
     assert spy.calls["asarray"] >= 10
     be.set_backend("numpy")
     controller.kalman_filter_update(np.ones(4) * 0.03, np.eye(4) * 0.1)
@@ -311,11 +311,18 @@ def test_kalman_predict_and_update_preserve_analytic_equations():
         [1, 2], [3, 4], [0, 0], [0, 0, -9.81], [0] * 6, 0.1, np.eye(4)
     )
     np.testing.assert_allclose(controller.x_hat, [1.3, 2.4, 3.05, 3.9])
-    np.testing.assert_allclose(controller.P, np.eye(4) * 2.0)
+    F = np.eye(4)
+    F[:2, 2:] = 0.1 * np.eye(2)
+    predicted = F @ F.T + np.eye(4)
+    np.testing.assert_allclose(controller.P, predicted)
 
     controller.kalman_filter_update([0, 1, 2, 3], np.eye(4) * 3.0)
-    np.testing.assert_allclose(controller.x_hat, [0.78, 1.84, 2.63, 3.54])
-    np.testing.assert_allclose(controller.P, np.eye(4) * 1.2)
+    # Independent information-form update for full-state observations.
+    precision = np.linalg.inv(predicted)
+    posterior = np.linalg.inv(precision + np.eye(4) / 3)
+    mean = posterior @ (precision @ [1.3, 2.4, 3.05, 3.9] + np.arange(4) / 3)
+    np.testing.assert_allclose(controller.x_hat, mean)
+    np.testing.assert_allclose(controller.P, posterior)
 
 
 def test_all_stateless_laws_return_backend_native_results_with_numpy_parity():
@@ -410,11 +417,14 @@ def test_ultimate_gain_optimizer_is_scoped_to_host_backend_and_restores_caller()
     be._active = spy
     controller = ManipulatorController(_Dynamics())
 
-    controller.find_ultimate_gain_and_period([0.0, 0.0], [0.1, 0.1], 0.01, max_steps=1)
+    with pytest.raises(RuntimeError, match="sustained"):
+        controller.find_ultimate_gain_and_period(
+            [0.0, 0.0], [0.1, 0.1], 0.01, max_steps=1
+        )
 
     assert be.get_backend() is spy
     assert spy.calls["asarray"] == 0
-    assert controller._state_owners["eint"].backend is be.get_registered("numpy")
+    assert controller.eint is None
 
 
 def test_ultimate_gain_optimizer_restores_exact_backend_on_exception():

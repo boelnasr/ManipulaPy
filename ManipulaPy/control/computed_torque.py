@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any, Optional, Tuple
 
 from . import manipulator_controller as _runtime
+from .pid import _gain, _integral_candidate
 
 BackendArray = Any
 
@@ -58,27 +59,13 @@ class _ComputedTorqueConcern:
         Ki = _runtime._as_backend_array(Ki)
         Kd = _runtime._as_backend_array(Kd)
 
-        backend = _runtime.get_backend()
-        self._normalize_state("eint")
-        if self.eint is None or self.eint.shape != thetalist.shape:
-            if self.eint is not None and self.eint.shape != thetalist.shape:
-                _runtime.logger.debug(
-                    "Controller state shape mismatch (%s vs %s); resetting integral.",
-                    self.eint.shape,
-                    thetalist.shape,
-                )
-            self._set_state(
-                "eint", backend.zeros(thetalist.shape, dtype=backend.float64)
-            )
-
         e = thetalistd - thetalist
-        self._set_state("eint", self.eint + e * dt)
-        i_clamp = _runtime._validate_i_clamp(i_clamp)
-        if i_clamp is not None:
-            self._set_state("eint", backend.clip(self.eint, -i_clamp, i_clamp))
-
+        integral = _integral_candidate(self, "computed_torque", e, dt, i_clamp)
         M = _runtime._as_backend_array(self.dynamics.mass_matrix(thetalist))
-        tau = M @ (Kp * e + Ki * self.eint + Kd * (dthetalistd - dthetalist))
+        feedback = (
+            _gain(Kp, e) + _gain(Ki, integral) + _gain(Kd, dthetalistd - dthetalist)
+        )
+        tau = _runtime.get_backend().matmul(M, feedback)
         tau = tau + _runtime._as_backend_array(
             self.dynamics.inverse_dynamics(
                 thetalist,
@@ -89,6 +76,8 @@ class _ComputedTorqueConcern:
             )
         )
 
+        self._set_state("eint", integral)
+        self._integral_mode = "computed_torque"
         return tau
 
     def feedforward_control(
@@ -242,7 +231,7 @@ class _ComputedTorqueConcern:
 
         e = desired_joint_angles - current_joint_angles
         edot = 0 - current_joint_velocities
-        tau = Kp * e + Kd * edot
+        tau = _gain(Kp, e) + _gain(Kd, edot)
         return tau
 
     def cartesian_space_control(

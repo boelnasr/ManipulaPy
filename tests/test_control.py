@@ -647,7 +647,7 @@ class TestManipulatorController(unittest.TestCase):
         # Test PI controller tuning
         Kp_pi, Ki_pi, Kd_pi = self.controller.ziegler_nichols_tuning(Ku, Tu, kind="PI")
         self.assertEqual(Kp_pi, 0.45 * Ku)
-        self.assertEqual(Ki_pi, 1.2 * Ku / Tu)
+        self.assertAlmostEqual(Ki_pi, Kp_pi / (Tu / 1.2))
         self.assertEqual(Kd_pi, 0.0)
 
         # Test PID controller tuning
