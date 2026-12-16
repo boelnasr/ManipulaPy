@@ -88,12 +88,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `m (|r|^2 I - r r^T)` too much rotational inertia. `G_list` now holds
   `Inertial.spatial_inertia_at_com`, the URDF inertia in the frame it is
   given in; `Inertial.spatial_inertia` itself is unchanged.
-  **Behaviour change:** the mass matrix, `inverse_dynamics`,
-  `forward_dynamics` and `velocity_quadratic_forces` change for such robots;
-  gravity torques do not. On the bundled UR5 the mass matrix was up to 19%
-  off and inverse dynamics 1.5%; built with `URDFToSerialManipulator`, both
-  now match PyBullet to about 1e-12 (relative to the largest entry, 5 random
-  configurations). Robots whose links have no centre-of-mass offset, and
+  **Behaviour change:** for such robots built with
+  `URDFToSerialManipulator` (its `dynamics` attribute), the mass matrix,
+  `inverse_dynamics`, `forward_dynamics` and `velocity_quadratic_forces`
+  change; gravity torques do not. On the bundled UR5 the mass matrix was up
+  to 19% off and inverse dynamics 1.5%; both now match PyBullet to about
+  1e-12 (relative to the largest entry, 5 random configurations).
+  `URDF.to_manipulator_dynamics()` (also reached through
+  `URDFToSerialManipulator.get_manipulator_dynamics()`) builds the dynamics
+  without `Mlist_per_link`, so it keeps the legacy approximation, which
+  matches neither PyBullet nor the closed-form planar 2R dynamics, before or
+  after this fix. Its results change too, the mass matrix and gravity
+  torques included. Robots whose links have no centre-of-mass offset, and
   URDFs without `<inertial>` elements such as the bundled Panda, are
   unchanged.
 - **The planner's CPU paths no longer run on small CuPy arrays under the CuPy
