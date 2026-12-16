@@ -480,6 +480,64 @@ class URDF:
             )
         return actuated
 
+    def _fixed_descendants(self, link_name: str) -> List[str]:
+        """Links below ``link_name`` that only fixed joints connect to it."""
+        found: List[str] = []
+        stack = [link_name]
+        while stack:
+            parent = stack.pop()
+            for joint in self._joints.values():
+                if joint.parent == parent and joint.joint_type == JointType.FIXED:
+                    found.append(joint.child)
+                    stack.append(joint.child)
+        return found
+
+    @staticmethod
+    def _merged_inertia(
+        child: Link, attached: List[Link], fk: Dict[str, np.ndarray]
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """CoM frame and spatial inertia of a link with links fixed to it.
+
+        The rigid body is ``child`` plus the ``attached`` links. Its CoM frame
+        sits at the combined centre of mass with the orientation of
+        ``child``'s inertial frame, or of its link frame when it has no
+        inertial. Each part's inertia is rotated into that frame and moved to
+        the combined CoM by the parallel-axis theorem.
+
+        Args:
+            child: The joint's child link.
+            attached: Links with an inertial, fixed (directly or through
+                other fixed joints) below ``child``.
+            fk: Zero-configuration link transforms in the space frame.
+
+        Returns:
+            ``(com_T, G)``: the 4x4 CoM transform in the space frame at zero
+            configuration, and the 6x6 ``[[I, 0], [0, m I_3]]`` in that frame
+            (kg m^2, kg).
+        """
+        parts = attached if child.inertial is None else [child, *attached]
+        frames = [fk[link.name] @ link.inertial.origin.matrix for link in parts]
+        masses = np.array([link.inertial.mass for link in parts], dtype=np.float64)
+        positions = np.array([frame[:3, 3] for frame in frames])
+        total = float(masses.sum())
+        com = masses @ positions / total if total > 0 else positions[0]
+        R0 = fk[child.name][:3, :3] if child.inertial is None else frames[0][:3, :3]
+
+        inertia = np.zeros((3, 3), dtype=np.float64)
+        for link, frame, mass in zip(parts, frames, masses):
+            R = R0.T @ frame[:3, :3]
+            d = R0.T @ (frame[:3, 3] - com)
+            inertia += R @ link.inertial.inertia @ R.T
+            inertia += mass * (d @ d * np.eye(3) - np.outer(d, d))
+
+        com_T = np.eye(4, dtype=np.float64)
+        com_T[:3, :3] = R0
+        com_T[:3, 3] = com
+        G = np.zeros((6, 6), dtype=np.float64)
+        G[:3, :3] = inertia
+        G[3:, 3:] = total * np.eye(3)
+        return com_T, G
+
     @property
     def kinematic_chain(self) -> List[Joint]:
         """Ordered list of joints from root to leaves."""
@@ -864,6 +922,18 @@ class URDF:
             # Per-link CoM transform in Zero config (for mass matrix)
             child_link = self._links[joint.child]
             child_link_T = fk[joint.child]  # link frame in zero config
+            # Links fixed below the child (a tool, a flange, a payload) move
+            # with it, so their inertia belongs to this joint's body.
+            attached = [
+                self._links[name]
+                for name in self._fixed_descendants(joint.child)
+                if self._links[name].inertial is not None
+            ]
+            if attached:
+                com_T, G = self._merged_inertia(child_link, attached, fk)
+                Mlist_per_link.append(com_T)
+                G_list.append(G)
+                continue
             if child_link.inertial and child_link.inertial.origin is not None:
                 # CoM offset within link frame
                 com_local = child_link.inertial.origin.matrix
@@ -943,6 +1013,10 @@ class URDF:
             S_list=params["S_list"],
             B_list=params["B_list"],
             Glist=params["G_list"],
+            # G_list holds each inertia in its CoM frame; without these frames
+            # the dynamics fall back to the link-origin path and lose the
+            # CoM offsets.
+            Mlist_per_link=params["Mlist_per_link"],
         )
 
     # ==================== Visualization ====================

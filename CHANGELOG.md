@@ -159,6 +159,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   They scaled the error but not the Jacobian's rows, so a weight of `w` asked
   for `w` times the motion the error needs. With a weight of 3 or more, none
   of 10 UR5 targets converged in 2000 iterations; now each takes about 7.
+- **`URDF.to_manipulator_dynamics()` passes the CoM frames.** It built
+  `ManipulatorDynamics` without `Mlist_per_link`, so the CoM-frame inertia
+  went through the legacy link-origin path and lost every CoM offset: a 2 kg
+  link with its CoM 1 m from a z joint and `Izz = 0.3` gave a mass matrix of
+  0.3 instead of 2.3 kg m^2. `URDFToSerialManipulator.get_manipulator_dynamics()`
+  delegates to it. Both URDF conversions now build the same model.
+- **Links on fixed joints add their mass to the moving link.** A tool,
+  flange or payload fixed below a chain link moves with it, but only the
+  joint's child link was counted. Each joint's inertia and CoM frame now
+  merge the child with every link fixed below it (parallel-axis theorem).
+  Static links before the first joint and links behind other moving joints,
+  such as gripper fingers, are unchanged. Of the bundled robots this changes
+  only `xarm6_with_gripper` (its 0.54 kg gripper base on `link6`).
 - **Control under load and at joint stops.** `computed_torque_control`
   accepts a keyword-only `Ftip` wrench that defaults to zero. `enforce_limits`
   removes outward velocity at either joint limit and preserves inward motion.

@@ -55,8 +55,8 @@ ManipulatorDynamics Class
       *Caching:*  results are memoised per joint configuration for concrete
       backends (NumPy, CuPy); the cache is bypassed under PyTorch and JAX.
       Without ``Mlist_per_link`` a legacy approximation is used and a warning
-      is emitted; build the model with ``URDFToSerialManipulator`` for accurate
-      results.
+      is emitted; build the model with ``URDFToSerialManipulator`` or
+      ``URDF.to_manipulator_dynamics()`` for accurate results.
 
    .. rubric:: Partial-derivative helper
 
