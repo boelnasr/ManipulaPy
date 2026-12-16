@@ -72,6 +72,9 @@ _BASE_CLASS_METHOD_NAMES = frozenset(
 # CPU path (_inverse_dynamics_gpu and _forward_dynamics_gpu are removed).
 # Updated joint generation and forward integration for endpoint rejection,
 # explicit output precision and outward velocity removal at joint stops.
+# cartesian_trajectory passes its captured backend to host_compute, and
+# _forward_dynamics_cpu also removes outward velocity when an integer state
+# refuses the position update.
 _BASE_MOVED_METHOD_HASHES = {
     "_batch_joint_trajectory_cpu": "0c6638d8a9413828208d49224a1577322e147d35be0c4f2a3d7b254eae54c2a4",
     "_cartesian_trajectory_cpu": "35afa72dd28a5f07acc866d09e0307504764587bf0e073c9ba98d71deddf3171",
@@ -84,9 +87,9 @@ _BASE_MOVED_METHOD_HASHES = {
     # returned host arrays under a non-default backend. Everything else in this
     # map is still byte-identical to the pre-restructure body.
     "batch_joint_trajectory": "67abc19809b75082cc8a4466319834518d4bb91b79ffcd5b19f6dcdb013617a9",
-    "cartesian_trajectory": "ec94ce2cdb73d6a817c01775afaf93708ee54ed3de74c40704394acad0ca2ba6",
+    "cartesian_trajectory": "e239b92886b18c16dd058186d8e4b5baa65e299baab75ad2917ee0b26a7a845a",
     "joint_trajectory": "4bf9e0a191ac5d7e4582fb286d932e96d1c1bf5b19059193863c75f4d770e8e4",
-    "_forward_dynamics_cpu": "51de5fce9430b6253c7cb34d44e0db74f186f2b510cd26b6dfa91271b3d7ab03",
+    "_forward_dynamics_cpu": "97f2b7484e3f980be0ffcd262b6f637ca5859fd682746f94b8c43bb876b24a89",
     "_inverse_dynamics_cpu": "09df49a46d984b18ff291c9fe9d1fcd36dcb196421e187a25756060c991e946d",
     "calculate_derivatives": "5850b1c775a5675e3e1d513d2348574ff2dd6cd82790084ef9ab63599b6ac516",
     "forward_dynamics_trajectory": "0d5f6c7e9c1f1dfe29712f322a87a0ef7339aedbd191ed36adfa041df3a2b135",

@@ -548,6 +548,10 @@ class OptimizedTrajectoryPlanning(
         """
         Comprehensive benchmarking of all available kernels.
 
+        Times the GPU joint-trajectory path directly, so ``cuda_threshold``
+        does not apply and the planner's routing is unchanged. A run that
+        falls back to the CPU path counts as a failed run.
+
         Args:
             N (int): Number of trajectory points for benchmarking
             num_joints (int): Number of joints
@@ -562,14 +566,6 @@ class OptimizedTrajectoryPlanning(
             getattr(self, "_physical_cuda", self.cuda_available)
         ):
             _runtime.logger.warning("CUDA not available for benchmarking")
-            return {}
-        # cuda_threshold=None keeps joint_trajectory on the CPU, so every
-        # "kernel" row would time the CPU path.
-        if getattr(self, "_adaptive_threshold", False):
-            _runtime.logger.warning(
-                "Kernel benchmarks need an integer cuda_threshold; with None, "
-                "joint_trajectory runs on the CPU"
-            )
             return {}
 
         _runtime.logger.info(
@@ -600,19 +596,17 @@ class OptimizedTrajectoryPlanning(
 
             times = []
             for run in range(num_runs):
+                cpu_calls = self.performance_stats["cpu_calls"]
                 start_time = time.time()
 
                 try:
-                    trajectory = self.joint_trajectory(
-                        thetastart,
-                        thetaend,
-                        2.0,
-                        N,
-                        5,
-                        kernel_type=kernel_type,
-                        enable_monitoring=False,
+                    self._joint_trajectory_gpu(
+                        thetastart, thetaend, 2.0, N, 5, kernel_type, False
                     )
                     elapsed = time.time() - start_time
+                    # The GPU path falls back to the CPU path on error.
+                    if self.performance_stats["cpu_calls"] > cpu_calls:
+                        raise RuntimeError("fell back to the CPU path")
                     times.append(elapsed)
 
                 except Exception as e:

@@ -127,9 +127,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fail to compile with Numba 0.67, so every GPU attempt fell back to the CPU
   after the failed compile. `benchmark_performance` compares a case with the
   CPU only when the case ran on the GPU, so it no longer reports CPU-vs-CPU
-  speedups, and `benchmark_all_kernels` returns `{}` with a warning unless
-  `cuda_threshold` is an integer, since every kernel row would time the CPU
-  path. Measured on an RTX 5070 Ti under `use_backend("cupy")`, 6
+  speedups, and `benchmark_all_kernels` times the GPU path directly (see
+  Fixed). Measured on an RTX 5070 Ti under `use_backend("cupy")`, 6
   joints, results left on the device, medians of interleaved calls after a
   warm-up (GPU path vs CPU path): `joint_trajectory` 3.2 vs 1.7 ms at
   N = 10,000, 19 vs 4.1 ms at 100,000 and 121 vs 30 ms at 1,000,000;
@@ -188,6 +187,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   With `--device cuda:N`, `Benchmark/backend_speed_benchmark.py` waited on the
   current device instead, so the timer could stop before the measured work
   finished.
+- **`benchmark_all_kernels` times the GPU kernels whatever `cuda_threshold`
+  is.** It calls the GPU trajectory path directly, so a default planner no
+  longer returns `{}`, and a threshold above `N * joints` no longer records
+  CPU timings under kernel names. A run that falls back to the CPU counts as
+  a failed run. The planner's ordinary routing is unchanged.
+- **Planner host paths keep NumPy when another thread switches the backend
+  mid-call.** `@on_host` methods and `cartesian_trajectory` enter the host
+  scope with the backend they converted their inputs with. A switch from CuPy
+  to another backend in between skipped the NumPy override.
+- **`forward_dynamics_trajectory` removes outward velocity at a stop when an
+  integer state refuses the position update.** That branch had already
+  applied the velocity update, so an outward velocity at a stop could be
+  returned. The docstring now also states that the first acceleration row is
+  zero and that a failed step records a zero row.
 - **Control under load and at joint stops.** `computed_torque_control`
   accepts a keyword-only `Ftip` wrench that defaults to zero. `enforce_limits`
   removes outward velocity at either joint limit and preserves inward motion.

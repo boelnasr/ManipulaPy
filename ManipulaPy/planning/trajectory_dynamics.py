@@ -163,7 +163,11 @@ class _DynamicsMixin:
 
         At each joint stop, outward velocity is zeroed initially and after
         every substep. Accelerations are the free dynamics values before
-        this projection, excluding the impulse at a stop.
+        this projection, excluding the impulse at a stop, with two
+        exceptions: the first row is always zero, since no dynamics are
+        evaluated at the initial state, and a step whose last substep fails
+        (the dynamics call raises, or an integer state refuses the update)
+        records a zero row.
 
         Args:
             thetalist (np.ndarray): Initial joint angles.
@@ -293,6 +297,10 @@ class _DynamicsMixin:
                         f"{theta_dtype!r} with casting rule 'same_kind'"
                     )
                     ddtheta_step = backend.zeros((num_joints,))
+                    # The velocity update above was applied.
+                    current_dtheta = _stop_velocity(
+                        backend, current_theta, current_dtheta, lower, upper
+                    )
                     continue
                 current_theta = backend.asarray(new_theta, dtype=theta_dtype)
 

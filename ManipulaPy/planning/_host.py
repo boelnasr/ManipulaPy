@@ -27,13 +27,15 @@ def host_scope_needed(backend) -> bool:
 
 
 @contextmanager
-def host_compute():
+def host_compute(backend):
     """Make NumPy the backend for the body, in this context only (CuPy only).
 
-    A no-op for every other backend. The override is context-local, so other
-    threads keep their own backend.
+    ``backend`` is the one the caller converted its inputs with; re-reading
+    the active backend here could see another thread's later switch and skip
+    the override. A no-op for every other backend. The override is
+    context-local, so other threads keep their own backend.
     """
-    if host_scope_needed(get_backend()):
+    if host_scope_needed(backend):
         with _local_backend("numpy"):
             yield
     else:
@@ -121,7 +123,7 @@ def on_host(method):
         kwargs = {key: _to_host(arg, backend) for key, arg in kwargs.items()}
         token = _entry_backend.set(backend)
         try:
-            with host_compute():
+            with host_compute(backend):
                 result = method(self, *args, **kwargs)
         finally:
             _entry_backend.reset(token)

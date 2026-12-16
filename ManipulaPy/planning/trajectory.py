@@ -605,7 +605,7 @@ class _GenerationMixin:
         # launch, so there it runs on NumPy and converts once afterwards.
         orientation_rows = []
         position_rows = []
-        with host_compute():
+        with host_compute(backend):
             host = _runtime.get_backend()
             # The relative rotation's log is the same at every point: only the
             # scale s changes, so take it once instead of N times.

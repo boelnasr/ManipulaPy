@@ -491,7 +491,10 @@ forward_dynamics_trajectory()
 Simulates robot motion given applied torques. At a joint stop the planner
 zeros outward velocity initially and after each integration substep.
 Inward velocity is preserved. The returned accelerations describe the
-unconstrained dynamics before the stop impulse.
+unconstrained dynamics before the stop impulse, with two exceptions. The
+first row is always zero, because no dynamics are evaluated at the initial
+state. A step whose last substep fails (the dynamics call raises, or an
+integer state refuses the update) also records a zero row.
 
 .. code-block:: python
 

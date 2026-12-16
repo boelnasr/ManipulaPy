@@ -3133,29 +3133,54 @@ def test_benchmark_performance_compares_a_gpu_run_with_the_cpu(monkeypatch):
     assert planner.cpu_threshold == 0  # restored after the comparison
 
 
-def test_benchmark_all_kernels_needs_an_integer_cuda_threshold(monkeypatch, caplog):
-    """A None planner times no "kernels": every row would be the CPU path."""
+def test_benchmark_all_kernels_keeps_the_default_routing_on_the_cpu(monkeypatch):
+    """Benchmarking a None planner leaves its ordinary calls on the CPU."""
     planner = _planner_on_stub_gpu(monkeypatch)
     launched = _record_gpu_entry_points(monkeypatch, planner)
 
-    results = planner.benchmark_all_kernels(N=8, num_joints=6, num_runs=1)
+    planner.benchmark_all_kernels(N=8, num_joints=6, num_runs=1)
+    launched.clear()
+    _trajectory_call(planner, "joint_trajectory", 20_000)
 
-    assert results == {}
     assert launched == []
-    assert planner.performance_stats["cpu_calls"] == 0
-    logged = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert any("cuda_threshold" in message for message in logged)
+    assert planner.performance_stats["cpu_calls"] == 1
 
 
-def test_benchmark_all_kernels_times_each_kernel_on_the_gpu(monkeypatch):
-    """With an integer threshold every timed run takes the GPU path."""
-    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=0)
+# None and a threshold above N * joints (48) would route joint_trajectory to
+# the CPU; the kernel benchmark must time the GPU path regardless.
+@pytest.mark.parametrize("cuda_threshold", [None, 0, 1_000_000])
+def test_benchmark_all_kernels_times_each_kernel_on_the_gpu(
+    monkeypatch, cuda_threshold
+):
+    """Every timed run takes the GPU path, whatever the routing threshold."""
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=cuda_threshold)
     launched = _record_gpu_entry_points(monkeypatch, planner)
 
     results = planner.benchmark_all_kernels(N=8, num_joints=6, num_runs=2)
 
     assert len(results) == 5
     assert launched == ["joint_trajectory"] * 10  # 5 kernels x 2 runs
+    assert all(row["success_rate"] == 1 for row in results.values())
+    assert planner.performance_stats["cpu_calls"] == 0
+
+
+def test_benchmark_all_kernels_counts_a_cpu_fallback_as_a_failed_run(monkeypatch):
+    """A GPU launch that falls back to the CPU path is no kernel timing."""
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=0)
+
+    def no_device(*_args, **_kwargs):
+        raise RuntimeError("no device")
+
+    monkeypatch.setattr(
+        traj_impl._runtime, "optimized_trajectory_generation_monitored", no_device
+    )
+
+    results = planner.benchmark_all_kernels(N=8, num_joints=6, num_runs=2)
+
+    assert len(results) == 5
+    for row in results.values():
+        assert row["success_rate"] == 0
+        assert row["all_times"] == [float("inf")] * 2
 
 
 class _TrajectorySpyBackend(NumpyBackend):
@@ -4671,6 +4696,66 @@ def test_local_backend_override_is_context_local_and_restored(monkeypatch):
         with be._local_backend("local-probe"):
             raise RuntimeError("boom")
     assert be.get_backend() is default
+
+
+def _switching_host_scope_backend(monkeypatch):
+    """Register "host-scope-probe", a backend the planner's host scope treats
+    as CuPy. Each host conversion it makes selects "switched-probe"
+    process-wide, as another thread may between a path's conversion and its
+    host scope. Returns the switched-to backend.
+    """
+    switched = NumpyBackend()
+
+    def to_numpy(self, x):
+        be.set_backend("switched-probe")
+        return NumpyBackend.to_numpy(self, x)
+
+    # host_scope_needed() recognises CuPy by the backend's class name.
+    probe = type("CupyBackend", (NumpyBackend,), {"to_numpy": to_numpy})()
+    monkeypatch.setitem(be._REGISTRY, "host-scope-probe", probe)
+    monkeypatch.setitem(be._REGISTRY, "switched-probe", switched)
+    return switched
+
+
+def test_host_scope_uses_the_backend_captured_at_conversion(monkeypatch):
+    """A switch after on_host converts its arguments cannot skip the NumPy
+    scope, and the new selection applies once the scope exits."""
+    from ManipulaPy.planning._host import on_host
+
+    switched = _switching_host_scope_backend(monkeypatch)
+    seen = []
+
+    class _Path:
+        @on_host
+        def run(self, x):
+            seen.append(be.get_backend())
+            return x
+
+    with be.use_backend("host-scope-probe"):
+        _Path().run(np.zeros(2))
+        assert be.get_backend() is switched
+
+    assert seen == [be.get_registered("numpy")]
+
+
+def test_cartesian_host_scope_uses_the_backend_captured_at_conversion(monkeypatch):
+    """Cartesian interpolation keeps its NumPy scope after a backend switch."""
+    _switching_host_scope_backend(monkeypatch)
+    planner = _cpu_trajectory_planner()
+    seen = []
+    matrix_log3 = traj_impl._runtime.MatrixLog3
+
+    def spy(R):
+        seen.append(be.get_backend())
+        return matrix_log3(R)
+
+    monkeypatch.setattr(traj_impl._runtime, "MatrixLog3", spy)
+    xend = np.eye(4)
+    xend[:3, 3] = [0.3, 0.2, 0.1]
+    with be.use_backend("host-scope-probe"):
+        planner.cartesian_trajectory(np.eye(4), xend, 1.0, 5, 5)
+
+    assert seen == [be.get_registered("numpy")]
 
 
 def test_cupy_backend_planner_cpu_path_does_not_switch_other_threads():

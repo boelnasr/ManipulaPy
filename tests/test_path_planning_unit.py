@@ -167,6 +167,50 @@ def test_joint_stops_project_every_substep_and_allow_reversal(planner):
     )
 
 
+def test_joint_stops_project_when_an_integer_state_refuses_the_update(planner):
+    """An integer state refuses the position update, yet the velocity update
+    has already happened: the stop projection must still remove its outward
+    part."""
+    planner.dynamics.forward_dynamics = lambda q, v, tau, g, f: tau
+    res = planner.forward_dynamics_trajectory(
+        np.array([1, -2]),  # integer dtype, both joints at a stop
+        np.zeros(2),
+        np.ones((2, 2)),  # outward at the upper stop, inward at the lower
+        np.zeros(3),
+        np.zeros((2, 6)),
+        0.5,
+        1,
+    )
+    np.testing.assert_array_equal(res["positions"], [[1, -2], [1, -2]])
+    np.testing.assert_array_equal(res["velocities"], [[0.0, 0.0], [0.0, 0.5]])
+
+
+def test_forward_dynamics_zero_acceleration_rows(planner):
+    """The documented zero rows: the initial state, and a step whose last
+    substep's dynamics call fails."""
+    calls = []
+
+    def acceleration(q, v, tau, g, f):
+        calls.append(q)
+        if len(calls) == 4:  # the second substep of step 2
+            raise RuntimeError("singular mass matrix")
+        return np.array([0.25, -0.25])
+
+    planner.dynamics.forward_dynamics = acceleration
+    res = planner.forward_dynamics_trajectory(
+        np.zeros(2),
+        np.zeros(2),
+        np.zeros((3, 2)),
+        np.zeros(3),
+        np.zeros((3, 6)),
+        0.1,
+        2,
+    )
+    np.testing.assert_array_equal(
+        res["accelerations"], [[0.0, 0.0], [0.25, -0.25], [0.0, 0.0]]
+    )
+
+
 def test_inverse_dynamics_cpu_clips_to_limits() -> None:
     """Inverse dynamics on the CPU clips computed torques to the torque limits."""
     joint_limits = [(-1.0, 1.0)]
