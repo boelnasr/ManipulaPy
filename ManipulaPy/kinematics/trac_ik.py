@@ -59,19 +59,13 @@ class TracIKSolver:
     solution. Achieves high success rates through diverse initial guesses,
     SVD-robust Jacobian solving, and perturbation-based stagnation recovery.
 
+    ``jacobian_func`` must return the end-effector point's Jacobian (linear
+    rows ``v + omega x p``), not ``robot.jacobian``: the default error's linear
+    part is that point's position error. ``trac_ik_solve`` builds it.
+
     Example:
-        >>> from ManipulaPy.trac_ik import TracIKSolver
-        >>>
-        >>> # Create solver
-        >>> trac_ik = TracIKSolver(
-        ...     fk_func=robot.forward_kinematics,
-        ...     jacobian_func=robot.jacobian,
-        ...     joint_limits=robot.joint_limits,
-        ...     n_joints=6
-        ... )
-        >>>
-        >>> # Solve IK
-        >>> theta, success, solve_time = trac_ik.solve(T_desired)
+        >>> from ManipulaPy.kinematics.trac_ik import trac_ik_solve
+        >>> theta, success, solve_time = trac_ik_solve(robot, T_desired)
         >>> if success:
         ...     print(f"Solution found in {solve_time*1000:.1f}ms")
     """

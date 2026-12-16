@@ -157,7 +157,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   origin. Steps now use `J_v - [p]x J_w`. On 20 seeded UR5 targets the median
   falls from 11.5 to 8 iterations, and for a 0.4 rad turn in place from 8 to
   5. **Behaviour change:** from the same start the solver can reach a
-  different joint solution.
+  different joint solution. **For direct `TracIKSolver` users:** with the
+  default error function, `jacobian_func` must return the end-effector
+  point's Jacobian (linear rows `J_v - [p]x J_w`), not `robot.jacobian`;
+  `trac_ik_solve` builds it. A solver given the space Jacobian still runs
+  but steps toward the wrong point.
 - **A half-turn orientation error uses the true axis.** At an angle of pi the
   iterative IK took the coordinate axis nearest to the rotation axis, which
   is exact only for x, y or z. The axis now comes from the symmetric part of
