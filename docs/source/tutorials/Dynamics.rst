@@ -2058,12 +2058,13 @@ The class implements an intelligent caching system for mass matrix computations:
 
 **Numerical Methods**
 
-``inverse_dynamics``, ``forward_dynamics``, ``velocity_quadratic_forces`` and
-``gravity_forces`` use one recursive Newton-Euler pass (Modern Robotics,
-section 8.3) over the link centre-of-mass frames: an outward pass carries each
-link's twist and acceleration, with the base accelerated by :math:`-g` for
-gravity, and an inward pass sums the link wrenches and projects them onto the
-joint screws. The Coriolis term is that pass with zero acceleration and zero
+``inverse_dynamics``, ``velocity_quadratic_forces`` and ``gravity_forces`` use
+one recursive Newton-Euler pass (Modern Robotics, section 8.3) over the link
+centre-of-mass frames, and ``forward_dynamics`` uses the same pass for its
+bias torques (Coriolis plus gravity) and then solves with ``mass_matrix``. An
+outward sweep carries each link's twist and acceleration, with the base
+accelerated by :math:`-g` for gravity, and an inward sweep sums the link
+wrenches and projects them onto the joint screws. The Coriolis term is that pass with zero acceleration and zero
 gravity, and gravity is the pass at rest. Only ``partial_derivative`` still
 differentiates the mass matrix: it reads the derivative tensor dM[i, j, k],
 computed by finite differences and cached (models built without

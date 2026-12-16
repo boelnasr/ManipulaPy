@@ -258,7 +258,8 @@ joint, batch and Cartesian trajectories to the CUDA kernels:
    trajectory. ``cuda_threshold=0`` routes every trajectory.
 
 ``inverse_dynamics_trajectory`` and ``forward_dynamics_trajectory`` always run
-on the CPU. The CPU path was faster for every measured planner workload (see
+on the CPU. The GPU was never more than 1.2 times faster than the CPU path in
+any measured planner workload, and was slower for joint trajectories (see
 `Performance Guidelines`_), so keep the default ``cuda_threshold=None`` and the
 NumPy backend for planning unless you have measured a gain on your hardware.
 
@@ -1401,25 +1402,27 @@ Performance Guidelines
      - CPU
      - GPU (CuPy backend)
    * - Joint trajectory, 10,000 points
-     - 0.54 ms
-     - 2.0 ms
+     - 0.65 ms
+     - 2.6 ms
    * - Joint trajectory, 100,000 points
-     - 2.2 ms
-     - 20.5 ms
+     - 3.7 ms
+     - 24.2 ms
    * - Cartesian trajectory, 10,000 points
-     - 0.65 s
-     - 31.8 s
+     - 0.14 s
+     - 0.13 s
    * - Cartesian trajectory, 100,000 points
-     - 6.5 s
-     - 335 s
+     - 1.48 s
+     - 1.25 s
    * - Inverse dynamics over 100,000 points
-     - 85.6 s
+     - 89.1 s
      - runs on the CPU
 
-Medians of 3 calls after an untimed warm-up call, with an AMD Ryzen 7 7800X3D
-as the CPU. The CPU path is faster for every workload, so keep the default
-NumPy backend for planning. With the default ``cuda_threshold=None``, every
-trajectory runs on the CPU; reaching the GPU column needs an integer threshold.
+Medians of 3 calls after an untimed warm-up call (ManipulaPy 1.5.0 at 669af3d),
+with an AMD Ryzen 7 7800X3D as the CPU. The CPU path is faster for joint
+trajectories, and the GPU is at most 1.2 times faster for Cartesian
+trajectories, so keep the default NumPy backend for planning. With the default
+``cuda_threshold=None``, every trajectory runs on the CPU; reaching the GPU
+column needs an integer threshold.
 The planner's inverse and forward dynamics always run on the CPU: the GPU
 dynamics kernels are simplified placeholders that do not compile with Numba
 0.67, and the planner does not call them. Method, the comparison with 1.1.3 and
@@ -1462,8 +1465,8 @@ Quick Start Guide
    dynamics = urdf_processor.dynamics
 
    # 3. Opt in to the GPU: the CuPy backend plus an integer cuda_threshold.
-   #    Without both, the planner uses the CPU path, which was faster for every
-   #    measured workload (see Performance Guidelines).
+   #    Without both, the planner uses the CPU path; the GPU was at most 1.2x
+   #    faster in any measured workload (see Performance Guidelines).
    set_backend("cupy")
    joint_limits = [(-np.pi, np.pi)] * len(dynamics.Glist)
    planner = TrajectoryPlanning(

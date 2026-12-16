@@ -1824,8 +1824,9 @@ The optimized `TrajectoryPlanning` class provides significant performance improv
 
 - **Memory pooling**: reuses GPU allocations between calls
 
-- **CUDA acceleration**: optional; on an RTX 5070 Ti the CPU path is currently
-  faster for every planner workload (`GPU benchmark <https://github.com/boelnasr/ManipulaPy/blob/main/docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md>`__)
+- **CUDA acceleration**: optional; on an RTX 5070 Ti the CPU path is faster
+  for joint trajectories (3 to 9 times) and the GPU is at most 1.2 times faster
+  for Cartesian trajectories (`GPU benchmark <https://github.com/boelnasr/ManipulaPy/blob/main/docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md>`__)
 
 - **Intelligent fallback**: Graceful degradation when GPU unavailable
 

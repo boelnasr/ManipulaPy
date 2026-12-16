@@ -111,22 +111,23 @@ under Sample Results below.
 
 ## 📊 Sample Results
 
-### Planner performance (measured 2026-12-15)
+### Planner performance (measured 2026-12-16)
 
-ManipulaPy 1.5.0 on an NVIDIA RTX 5070 Ti with an AMD Ryzen 7 7800X3D; median of
-3 calls after an untimed warm-up call. Method, the comparison with 1.1.3 and the
-raw data: [docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md](../docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md).
+ManipulaPy 1.5.0 (669af3d) on an NVIDIA RTX 5070 Ti with an AMD Ryzen 7 7800X3D;
+median of 3 calls after an untimed warm-up call. Method, the comparison with
+1.1.3 and the raw data: [docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md](../docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md).
 
 | Workload | N | Joints | CPU | GPU (CuPy backend) | GPU speedup |
 |---|---:|---:|---:|---:|---:|
-| Joint trajectory | 10,000 | 6 | 0.54 ms | 2.00 ms | 0.27× |
-| Joint trajectory | 100,000 | 6 | 2.23 ms | 20.5 ms | 0.11× |
-| Cartesian trajectory | 10,000 | 6 | 0.65 s | 31.8 s | 0.02× |
-| Cartesian trajectory | 100,000 | 6 | 6.52 s | 335 s | 0.02× |
-| Inverse dynamics | 100,000 | 6 | 85.6 s | runs on the CPU | – |
-| Batch trajectories | 3 × 500 | 6 | – | 1.84 ms | – |
+| Joint trajectory | 10,000 | 6 | 0.65 ms | 2.59 ms | 0.25× |
+| Joint trajectory | 100,000 | 6 | 3.74 ms | 24.2 ms | 0.15× |
+| Cartesian trajectory | 10,000 | 6 | 0.141 s | 0.125 s | 1.12× |
+| Cartesian trajectory | 100,000 | 6 | 1.48 s | 1.25 s | 1.18× |
+| Inverse dynamics | 100,000 | 6 | 89.1 s | runs on the CPU | – |
+| Batch trajectories | 3 × 500 | 6 | – | 2.12 ms | – |
 
-The CPU path is faster for every planner workload. The GPU inverse-dynamics
+The CPU path is faster for joint trajectories; the GPU is at most 1.2 times
+faster for Cartesian trajectories. The GPU inverse-dynamics
 kernel is a simplified placeholder that does not compile with Numba 0.67, so
 that workload always falls back to the CPU. The figures that stood here before
 (13.02× overall, 3,624× inverse dynamics) came from a 2025 run on another GPU.
@@ -298,7 +299,7 @@ Ready for Production Deployment: ✅ CONFIRMED
 
 ### Performance Comparison
 
-Measured CPU and GPU timings are in [Sample Results](#planner-performance-measured-2026-12-15)
+Measured CPU and GPU timings are in [Sample Results](#planner-performance-measured-2026-12-16)
 and, with the method and raw data, in [docs/benchmarks](../docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md).
 
 ### 3. Inverse Kinematics Benchmark (`ik_benchmark.py`)
@@ -484,8 +485,8 @@ Benchmarks automatically generate plots showing:
 
 ```python
 # Typical performance characteristics (RTX 5070 Ti, 1.5.0; see Sample Results):
-Joint trajectories:           CPU 4-11x faster than the GPU kernel (10k-100k points)
-Cartesian trajectories:       CPU about 50x faster than the GPU (CuPy backend) path
+Joint trajectories:           CPU 3-9x faster than the GPU kernel (10k-100k points)
+Cartesian trajectories:       GPU (CuPy backend) path 1.1-1.2x faster than the CPU
 Inverse dynamics:             CPU only; the GPU kernel falls back to the CPU
 
 # Memory considerations:

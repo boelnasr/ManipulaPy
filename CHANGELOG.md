@@ -106,10 +106,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already did; for a centre-of-mass inertia `[[I, 0], [0, m I]]` that equals
   the old mass-only result, and only a hand-built `Glist` with other coupling
   terms gives different gravity torques.
-  NumPy `inverse_dynamics` on the 8-joint Panda takes 1.0 ms per call instead
-  of 42 ms, 41× faster (`Benchmark/backend_speed_benchmark.py --backend
-  numpy`). Robots built without `Mlist_per_link` keep the legacy path, its
-  results and its warnings. Otherwise these methods no longer take
+  NumPy `inverse_dynamics` on the 8-joint Panda takes 1.1 ms per call instead
+  of 45 ms, about 40× faster (`Benchmark/backend_speed_benchmark.py --backend
+  numpy`, median of one call, 669af3d against dc08fc5). Robots built without
+  `Mlist_per_link` keep the legacy path, its results (apart from the inertia
+  fix under Fixed) and its warnings. Otherwise these methods no longer take
   `jax.jacfwd` of the mass matrix on a TPU; `partial_derivative` still does.
 - **The planner keeps trajectories on the CPU unless a GPU threshold is
   given.** With the default `cuda_threshold=None`, `joint_trajectory`,
@@ -136,9 +137,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and 2.5 vs 1.9 ms at 10,000; `cartesian_trajectory` 147 vs 168 ms at
   10,000 points and 1.46 vs 1.69 s at 100,000. The Cartesian GPU path moves
   only the velocities and accelerations to the GPU; over three runs it was
-  1.01-1.20x faster at 10,000 points and 1.09-1.15x at 100,000.
+  1.01-1.20x faster at 10,000 points and 1.09-1.15x at 100,000 (the
+  benchmark sweep, which copies results to the host, gave 1.12x and 1.18x).
   **Behaviour change** on GPU hosts only: with the default threshold, a
-  large Cartesian trajectory under CuPy takes up to about 15% longer than
+  large Cartesian trajectory under CuPy takes up to about 20% longer than
   before; pass `cuda_threshold=0` to keep its GPU path. Without a GPU
   nothing changes.
 
@@ -385,9 +387,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kernel is a simplified placeholder that does not compile with Numba 0.67,
   so the planner no longer launches it (see Deprecated); the
   3,624× figure timed that placeholder. Against 1.1.3 on the same machine,
-  1.5.0 is faster for inverse dynamics with 6 joints (1.45×) and for batch
-  trajectories, and slower for Cartesian trajectories (3.5× on the CPU, about
-  190× under the CuPy backend). Method and raw data:
+  1.5.0 (669af3d) is faster for Cartesian trajectories (1.26-1.32× on the
+  CPU, 1.35-1.38× on the GPU) and for inverse dynamics with 6 joints
+  (1.37-1.40×), about 5-11% slower for inverse dynamics with 3 joints, and
+  slower for joint trajectories on the CPU (0.38-0.91×, at most 3.74 ms).
+  Method and raw data:
   `docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md`.
 
 ### Security
