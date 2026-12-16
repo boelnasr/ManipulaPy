@@ -71,7 +71,7 @@ _BASE_MOVED_METHOD_HASHES = {
     "_batch_joint_trajectory_cpu": "6fa7ab7081513e89fa839989c4f07d7d12f252c5d11ea46b6ee86c30de15697a",
     "_cartesian_trajectory_cpu": "35afa72dd28a5f07acc866d09e0307504764587bf0e073c9ba98d71deddf3171",
     "_cartesian_trajectory_gpu": "cfe253ac0c567780e7de2ad2dc48f02c1af029c98ee15f1b19f2a16f2873ac6e",
-    "_joint_trajectory_cpu": "8456f7643cb97ad6e8a66155c1004eed95f72f12415aaed4723fd009c14b8ed4",
+    "_joint_trajectory_cpu": "657d82b568bacf2e71cb076bde0600b73897c8595d0f3976ced7fe56408a88b3",
     "_joint_trajectory_gpu": "70b95df213ae58820de1ccf0ea3def7a1625f0a3e723af31c3aec2012256d364",
     # Deliberately re-baselined: the GPU batch path was missing the host
     # boundary that joint_trajectory already had, so backend-native inputs fell
@@ -79,7 +79,7 @@ _BASE_MOVED_METHOD_HASHES = {
     # returned host arrays under a non-default backend. Everything else in this
     # map is still byte-identical to the pre-restructure body.
     "batch_joint_trajectory": "9b4bc5c9d52f2f48b7818832bab4abe9bf0d6226b53ab3967ea1512789930dce",
-    "cartesian_trajectory": "7fc7784a62f5822706969668fc2628e09cbf8d4f7194a49723cbeb3c3e95bff3",
+    "cartesian_trajectory": "ec94ce2cdb73d6a817c01775afaf93708ee54ed3de74c40704394acad0ca2ba6",
     "joint_trajectory": "58b2685013876277df3c73f27a7e8167191e6219e9937c3e7233301c94163681",
     "_forward_dynamics_cpu": "f8d8e7a25cb4401f963ee621037a590c58be895c2751a56fa8e6f79dd057eac6",
     "_forward_dynamics_gpu": "362b9aee44dd89821e036d8dd6dcbce3529d31fe8240b0af88fb4df7c069cd1e",

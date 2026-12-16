@@ -181,6 +181,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   median after an untimed warm-up call (before: a mean that included the first
   call, with Numba compilation), results are copied to the host inside the
   timed region, and the inputs are seeded.
+- **Cartesian and joint trajectory generation on NumPy are no slower than
+  1.1.3 again.** `cartesian_trajectory` took the matrix logarithm of the
+  start-to-end rotation at every point, and 1.5.0's logarithm is a smooth,
+  backend-generic one that is many times dearer than 1.1.3's; it is now taken
+  once, which gives bit-identical results. The joint path clipped the
+  `(N, joints)` array against per-joint limits in one broadcast, which is slow
+  over a short inner axis; it now clips column by column. On the benchmark's
+  6-joint synthetic robot (medians), the Cartesian path takes 0.15 s at
+  N = 10,000 (1.5.0 before: 0.69 s; 1.1.3: 0.20 s), 0.74 s at 50,000 (3.4 s;
+  0.97 s) and 1.5 s at 100,000 (2.05 s for 1.1.3), and the joint path 1.3 ms
+  at N = 100,000 (2.0 ms; 1.1.3: 1.2-1.4 ms). Outputs are unchanged.
 
 ### Documentation
 - **Speed claims corrected from measurements.** The README,
