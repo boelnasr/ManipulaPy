@@ -1,7 +1,7 @@
 """Static checks on ``tpu-colab.yml``, the Colab TPU evidence route.
 
 The workflow runs on a self-hosted runner that holds a Google credential, so
-its triggers, fork guard and runner labels are pinned exactly here. The
+its triggers and runner labels are pinned exactly here. The
 verdict step's shell script is executed against sample logs, so "only
 ``RESULT: PASS`` succeeds" is tested by behaviour, not by string matching.
 """
@@ -20,19 +20,7 @@ JOB = "tpu-axes-passed"
 RUN_STEP = "Run the TPU contract on a Colab TPU v5e"
 VERDICT_STEP = "Require RESULT PASS"
 
-# The GPU jobs' guard in test.yml: a fork pull request's head repository
-# differs from this one, so it never reaches a self-hosted runner.
-FORK_GUARD = "github.event.pull_request.head.repo.full_name == github.repository"
-EXPECTED_IF = (
-    "github.event_name != 'pull_request' || "
-    f"({FORK_GUARD} && "
-    "contains(github.event.pull_request.labels.*.name, 'tpu') && "
-    "(github.event.action != 'labeled' || github.event.label.name == 'tpu'))"
-)
-EXPECTED_SHA = (
-    "${{ github.event_name == 'pull_request' && "
-    "github.event.pull_request.head.sha || github.sha }}"
-)
+EXPECTED_SHA = "${{ github.sha }}"
 COLAB_COMMAND = (
     "colab --auth adc run --tpu v5e1 --timeout 900 "
     'scripts/run_tpu_contract_colab.py "$TESTED_SHA"'
@@ -58,22 +46,13 @@ def _flat(text: str) -> str:
     return " ".join(text.replace("\\\n", " ").split())
 
 
-def test_triggers_are_exactly_the_decided_set() -> None:
+def test_the_workflow_runs_only_when_dispatched_by_hand() -> None:
+    # A push or pull request trigger would queue a job for the colab-tpu
+    # runner, which is no longer registered (2026-12-16).
     data = _workflow()
     # YAML 1.1 reads a bare `on` key as the boolean True.
     triggers = data.get("on", data.get(True))
-    assert triggers == {
-        "workflow_dispatch": None,
-        "workflow_call": None,
-        "push": {"branches": ["release/**"]},
-        "pull_request": {"types": ["opened", "synchronize", "labeled"]},
-    }
-
-
-def test_fork_prs_are_excluded_and_prs_need_the_tpu_label() -> None:
-    condition = " ".join(_job()["if"].split())
-    assert FORK_GUARD in condition
-    assert condition == EXPECTED_IF
+    assert triggers == {"workflow_dispatch": None}
 
 
 def test_job_is_the_tpu_axes_passed_check_run() -> None:
@@ -109,7 +88,7 @@ def test_no_github_secret_is_referenced() -> None:
     assert not re.search(r"\bsecrets\s*[.\[:]", text)
 
 
-def test_pull_requests_test_their_head_commit_not_the_merge_commit() -> None:
+def test_the_dispatched_commit_is_checked_out_and_tested() -> None:
     assert _job()["env"]["TESTED_SHA"] == EXPECTED_SHA
     checkout = _step("Checkout the tested commit")
     assert checkout["uses"].startswith("actions/checkout@")

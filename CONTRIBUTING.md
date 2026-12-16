@@ -66,7 +66,8 @@ python -m sphinx -b html docs/source docs/build/html
   CuPy, Torch-CUDA, and JAX-CUDA contracts on the self-hosted GPU runner. Every
   axis runs the public-API freeze; Torch/JAX axes also run gradient contracts.
 - **gpu-release-gate.yml** (*GPU Release Gate*): reusable job that requires a
-  successful `gpu-axes-passed` check-run for the exact release SHA. Called by
+  successful `gpu-axes-passed` check-run from the GitHub Actions app for the
+  exact release SHA. Called by
   both `publish.yml` and `tpu-release.yml` so they read the same evidence.
 - **tpu-release.yml** (*TPU Release Contract*): reviewer-approved Google Cloud
   TPU validation for the exact commit. It runs the GPU release gate first, then
@@ -75,9 +76,9 @@ python -m sphinx -b html docs/source docs/build/html
   granted, so it runs on `workflow_dispatch` only.
 - **tpu-colab.yml** (*TPU Colab Contract*): runs
   `scripts/run_tpu_contract_colab.py` on a Colab TPU v5e through the colab CLI
-  from the self-hosted `colab-tpu` runner. It runs on `workflow_dispatch`,
-  `workflow_call`, pushes to `release/**`, and same-repository PRs labelled
-  `tpu`. Its check-run `tpu-axes-passed` is evidence only; see
+  from a self-hosted `colab-tpu` runner. It runs on `workflow_dispatch` only,
+  and no such runner is registered today, so TPU evidence comes from running
+  the driver by hand. Its check-run `tpu-axes-passed` is evidence only; see
   [Self-hosted Colab TPU runner](#self-hosted-colab-tpu-runner).
 - **lint.yml** (*Lint with flake8 and black*): `flake8 ManipulaPy tests --max-line-length=88` + `black --check`; auto-commits formatting fixes (`contents: write`).
 - **publish.yml** (*Publish to PyPI*): triggered when a GitHub **Release** is published; builds the sdist/wheel, waits for the GPU release gate, and uploads via PyPI **Trusted Publishing** (OIDC `id-token: write`, `pypi` environment) — no API token.
@@ -149,11 +150,15 @@ runner. Repository variable `GPU_RUNNER_ENABLED` is the assignment precondition:
    TPU release workflow looks up `gpu-axes-passed` for the exact release SHA and
    fails closed if the check is absent, skipped, pending, cancelled, or failed.
 
-Fork pull requests never receive a self-hosted runner, even when
-`GPU_RUNNER_ENABLED=true`: every GPU job also requires the pull request head
-repository to equal `boelnasr/ManipulaPy`. Run fork contributions only on the
-hosted CPU and non-TPU regression jobs until their changes have landed on a
-trusted branch.
+The GPU jobs skip fork pull requests, even when `GPU_RUNNER_ENABLED=true`:
+every GPU job also requires the pull request head repository to equal
+`boelnasr/ManipulaPy`. That guard covers only this repository's own jobs. A
+fork pull request can add a workflow of its own that targets the runner's
+labels, and what keeps it off the runner is the fork-workflow approval policy
+(Settings → Actions → General: approval for all outside collaborators). Do not
+approve a fork run whose pull request adds or changes anything under
+`.github/`. Run fork contributions only on the hosted CPU and non-TPU
+regression jobs until their changes have landed on a trusted branch.
 
 Branch protection may treat the skipped day-to-day marker as neutral, but a
 skipped marker is never release evidence. Record the live Actions URL in the
@@ -169,6 +174,15 @@ outcome. It is not a gate. `publish.yml` and `gpu-release-gate.yml` do not
 read it, and branch protection must not require it. Publishing stays gated on
 live GPU evidence alone.
 
+Since 2026-12-16 no `colab-tpu` runner is registered, and the workflow runs
+only on `workflow_dispatch`. The runner held a Google credential, and the
+job's head-repository guard could not keep a fork pull request's own workflow
+off it (see above), so it was taken off this public repository. TPU evidence
+for a release now comes from running the driver with the colab CLI by hand on
+the reviewed release commit and committing its log under `docs/tpu_evidence/`
+(section "Colab TPU runner", C.7, of
+[`docs/ACCELERATOR_CI_SETUP.md`](docs/ACCELERATOR_CI_SETUP.md)).
+
 The workflow uses no GitHub secret. The colab CLI signs in with Application
 Default Credentials that live only on the runner and carry the
 `cloud-platform` scope. A dedicated Google account with no Cloud projects or
@@ -176,9 +190,7 @@ billing is the safer choice, but a fresh one timed out in TPU allocation
 here (cause unconfirmed); this repository's runner uses the owner's own
 account, an accepted risk
 (2026-12-14). Either way the runner runs as its own Linux user so other
-runners' jobs cannot read the credential. Fork pull requests never
-reach it: the job has the GPU jobs' head-repository guard, and fork workflows
-also need approval for all outside collaborators. Setup and checks:
+runners' jobs cannot read the credential. Setup and checks:
 [`docs/ACCELERATOR_CI_SETUP.md`](docs/ACCELERATOR_CI_SETUP.md), section
 "Colab TPU runner".
 
