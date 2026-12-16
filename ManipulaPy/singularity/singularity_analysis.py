@@ -74,13 +74,14 @@ class Singularity:
 
     @staticmethod
     def _ellipsoid_axes(backend: Any, jacobian_part: Any) -> Tuple[Any, Any]:
-        """Return the ellipsoid axes and guarded radii for a Jacobian block.
+        """Return the ellipsoid axes and radii for a Jacobian block.
 
-        Dispatches the SVD and radii math through the caller's backend (passed
-        in so one backend instance serves the whole ellipsoid computation). The
-        singular-value spectrum is right-padded with zeros to the axis count so
-        ``radii`` scales every axis of ``U``, and the ``maximum(S, 1e-10)`` floor
-        preserves the existing divide-by-zero guard around degenerate axes.
+        The velocity ellipsoid ``{J qd : |qd| <= 1}`` has semi-axes ``sigma_i``
+        along the left singular vectors ``U_i``, since ``J v_i = sigma_i u_i``.
+        The SVD runs through the caller's backend (passed in so one backend
+        instance serves the whole ellipsoid computation). The singular-value
+        spectrum is right-padded with zeros to the axis count, so a block with
+        fewer columns than rows is flat along the missing axes.
 
         Args:
             backend: The active ArrayBackend captured by the caller.
@@ -88,14 +89,14 @@ class Singularity:
 
         Returns:
             Tuple ``(U, radii)`` in the backend's array type: ``U`` are the
-            ellipsoid axes and ``radii`` the reciprocal-root singular values.
+            ellipsoid axes and ``radii`` the singular values (m/s per rad/s
+            for the linear block, rad/s per rad/s for the angular block).
         """
         U, S, _ = backend.svd(jacobian_part, full_matrices=True)
         pad = U.shape[1] - S.shape[0]
         if pad > 0:
             S = backend.concatenate([S, backend.zeros(pad, dtype=S.dtype)])
-        radii = 1.0 / backend.sqrt(backend.maximum(S, 1e-10))
-        return U, radii
+        return U, S
 
     def manipulability_ellipsoid(
         self,

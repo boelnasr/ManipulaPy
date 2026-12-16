@@ -2174,8 +2174,8 @@ def test_singularity_hot_paths_dispatch_through_active_backend(monkeypatch):
 
 
 def test_manipulability_ellipsoid_axis_math_dispatches_through_backend(monkeypatch):
-    """The ellipsoid axis math (SVD + guarded radii) routes through the backend
-    while plotting stays host-bound."""
+    """The ellipsoid axis math (SVD, whose singular values are the radii)
+    routes through the backend while plotting stays host-bound."""
     robot = _two_joint_manipulator()
     sing = Singularity(robot)
 
@@ -2184,10 +2184,9 @@ def test_manipulability_ellipsoid_axis_math_dispatches_through_backend(monkeypat
     with patch("matplotlib.pyplot.show"):
         sing.manipulability_ellipsoid(np.array([0.2, -0.3]))
 
-    # SVD for both linear/angular parts and the guarded 1/sqrt(max(S, 1e-10)).
-    assert "svd" in spy.calls
-    assert "maximum" in spy.calls
-    assert "sqrt" in spy.calls
+    # SVD for both the linear and the angular block; the radii are its
+    # singular values.
+    assert spy.calls.count("svd") >= 2
 
 
 # ---------------------------------------------------------------------------

@@ -81,7 +81,9 @@ Ellipsoid Visualization
      end-effector linear Jacobian ``J[3:,:] - [p]× J[:3,:]``, where ``p`` is the
      end-effector position from forward kinematics
    - Computes SVD for each component: U, S, V = svd(J_component)
-   - Ellipsoid radii calculated as 1/sqrt(singular_values)
+   - Ellipsoid radii are the singular values: ``J v_i = σ_i u_i``, so the image of
+     unit joint rates has semi-axes ``σ_i`` along ``u_i`` (m/s per rad/s for the
+     linear block); a direction with ``σ_i = 0`` is flat
    - Generates sphere points and transforms using U and radii
    - Creates dual plot with blue (linear) and red (angular) ellipsoids
 
@@ -164,7 +166,7 @@ Manipulability ellipsoid generation uses numpy.linalg.svd():
 
 - **Decomposition**: J = U @ diag(S) @ V.T
 
-- **Radii computation**: 1.0 / sqrt(S)
+- **Radii computation**: S (the singular values)
 
 - **Transformation**: Ellipsoid points = U @ diag(radii) @ sphere_points
 

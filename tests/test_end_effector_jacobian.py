@@ -144,3 +144,20 @@ def test_cartesian_space_control_matches_numpy_on_other_backends(name):
         tau = backend.to_numpy(tau)
 
     np.testing.assert_allclose(tau, expected, rtol=1e-10, atol=1e-12)
+
+
+@pytest.mark.parametrize("shape", [(3, 6), (3, 2)])
+def test_ellipsoid_radii_are_the_singular_values(shape) -> None:
+    # The velocity ellipsoid {J qd : |qd| <= 1} has semi-axes sigma_i along
+    # U_i (J v_i = sigma_i u_i); a block with fewer columns than rows is flat
+    # along the missing axes.
+    rng = np.random.default_rng(5)
+    J = rng.normal(size=shape)
+    U, radii = Singularity._ellipsoid_axes(be.get_backend(), J)
+    U, radii = np.asarray(U), np.asarray(radii)
+    _, sigma, Vh = np.linalg.svd(J, full_matrices=True)
+    expected = np.zeros(3)
+    expected[: sigma.size] = sigma
+    np.testing.assert_allclose(radii, expected, rtol=1e-12, atol=1e-15)
+    for i in range(sigma.size):
+        np.testing.assert_allclose(J @ Vh[i], radii[i] * U[:, i], atol=1e-12)

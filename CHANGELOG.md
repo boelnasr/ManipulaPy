@@ -172,6 +172,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Static links before the first joint and links behind other moving joints,
   such as gripper fingers, are unchanged. Of the bundled robots this changes
   only `xarm6_with_gripper` (its 0.54 kg gripper base on `link6`).
+- **Manipulability ellipsoid radii are the singular values.** They were
+  `1/sqrt(sigma)`, which put the longest axis on the least mobile direction
+  and had the wrong units. The radii are now `sigma_i`, the semi-axes of the
+  image of unit joint rates.
 - **Control under load and at joint stops.** `computed_torque_control`
   accepts a keyword-only `Ftip` wrench that defaults to zero. `enforce_limits`
   removes outward velocity at either joint limit and preserves inward motion.
