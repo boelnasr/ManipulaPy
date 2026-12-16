@@ -118,6 +118,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keep working, and will be removed in a later release.
 
 ### Fixed
+- **Joint trajectory endpoints and joint stops.** Single and batch requests
+  now raise `ValueError` for nonfinite or out-of-range start or end angles.
+  Previously a clipped position could disagree with the reported velocity
+  and acceleration. Forward dynamics zeros outward velocity at a joint stop
+  on initialization and after each integration substep.
 - **`torch.compile` can trace the torch backend's array conversion.**
   Compiling `mass_matrix` or `inverse_dynamics` on the CPU torch backend
   with a NumPy argument failed with `AttributeError: 'torch.dtype' object

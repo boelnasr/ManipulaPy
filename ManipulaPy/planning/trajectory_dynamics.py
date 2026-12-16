@@ -28,6 +28,12 @@ def _can_cast_same_kind(backend, source_dtype, target_dtype) -> bool:
     )
 
 
+def _stop_velocity(backend, q, v, lower, upper):
+    """Remove only motion into a joint stop, leaving inward motion free."""
+    outward = ((q <= lower) & (v < 0)) | ((q >= upper) & (v > 0))
+    return backend.where(outward, backend.asarray(0, dtype=v.dtype), v)
+
+
 class _DynamicsMixin:
     def inverse_dynamics_trajectory(
         self,
@@ -160,6 +166,10 @@ class _DynamicsMixin:
         Runs on the CPU path whatever ``cuda_threshold`` is: the CUDA
         forward-dynamics kernel is a deprecated placeholder.
 
+        At each joint stop, outward velocity is zeroed initially and after
+        every substep. Accelerations are the free dynamics values before
+        this projection, excluding the impulse at a stop.
+
         Args:
             thetalist (np.ndarray): Initial joint angles.
             dthetalist (np.ndarray): Initial joint velocities.
@@ -229,8 +239,14 @@ class _DynamicsMixin:
         theta_dtype = current_theta.dtype
         dtheta_dtype = current_dtheta.dtype
 
-        lower = backend.asarray(self.joint_limits[:, 0])
-        upper = backend.asarray(self.joint_limits[:, 1])
+        limit_dtype = (
+            backend.float64 if theta_dtype == backend.float64 else backend.float32
+        )
+        lower = backend.asarray(self.joint_limits[:, 0], dtype=limit_dtype)
+        upper = backend.asarray(self.joint_limits[:, 1], dtype=limit_dtype)
+        current_dtheta = _stop_velocity(
+            backend, current_theta, current_dtheta, lower, upper
+        )
 
         # Seed step 0; per-step rows are collected and stacked at the end.
         theta_rows = [backend.asarray(current_theta, dtype=backend.float32)]
@@ -291,6 +307,9 @@ class _DynamicsMixin:
                 # dtype, so track the live post-clip dtype rather than the
                 # initial one.
                 current_theta = backend.clip(current_theta, lower, upper)
+                current_dtheta = _stop_velocity(
+                    backend, current_theta, current_dtheta, lower, upper
+                )
                 theta_dtype = current_theta.dtype
 
                 ddtheta_step = ddtheta

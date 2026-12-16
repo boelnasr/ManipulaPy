@@ -221,7 +221,8 @@ class OptimizedTrajectoryPlanning(
         # ------------------------------------------------------------
         self.serial_manipulator = serial_manipulator
         self.dynamics = dynamics
-        self.joint_limits = np.asarray(joint_limits, dtype=np.float32)
+        # Validate requests at full precision before the float32 kernel boundary.
+        self.joint_limits = np.asarray(joint_limits, dtype=np.float64)
         self.torque_limits = (
             np.asarray(torque_limits, dtype=np.float32)
             if torque_limits is not None
@@ -582,8 +583,11 @@ class OptimizedTrajectoryPlanning(
         )
 
         # Generate test data
-        thetastart = np.random.uniform(-1, 1, num_joints).astype(np.float32)
-        thetaend = np.random.uniform(-1, 1, num_joints).astype(np.float32)
+        from .benchmarks import _benchmark_endpoints
+
+        if num_joints > len(self.joint_limits):
+            raise ValueError("Kernel benchmark needs limits for every requested joint")
+        thetastart, thetaend = _benchmark_endpoints(self.joint_limits[:num_joints])
 
         kernel_types = [
             "standard",
@@ -717,16 +721,20 @@ class OptimizedTrajectoryPlanning(
         print("\n🚀 Enhanced Performance Benchmarking")
         print("=" * 60)
 
+        from .benchmarks import _benchmark_endpoints
+
         for test_case in test_cases:
             N = test_case["N"]
             joints = test_case["joints"]
             name = test_case["name"]
+            if joints > len(self.joint_limits):
+                _runtime.logger.warning(f"Skipping {name}: missing joint limits")
+                continue
 
             _runtime.logger.info(f"Benchmarking {name} case: N={N}, joints={joints}")
 
             # Generate test data
-            thetastart = np.random.uniform(-1, 1, joints).astype(np.float32)
-            thetaend = np.random.uniform(-1, 1, joints).astype(np.float32)
+            thetastart, thetaend = _benchmark_endpoints(self.joint_limits[:joints])
 
             # Reset stats
             self.reset_performance_stats()

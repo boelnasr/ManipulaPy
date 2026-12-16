@@ -100,6 +100,33 @@ def _traj_cpu_njit(
     return _trajectory_cpu_fallback(thetastart, thetaend, Tf, N, method)
 
 
+def _validate_endpoints(start, end, limits, *, batch=False):
+    """Validate host inputs before dispatch so CUDA fallback cannot hide errors."""
+    ndim = 2 if batch else 1
+    if start.ndim != ndim or start.shape != end.shape:
+        raise ValueError("Expected matching start and end joint vectors")
+    if not batch:
+        # A single trajectory may cover the first N joints of a larger model.
+        limits = limits[: len(start)]
+    if start.shape[-1] != len(limits):
+        raise ValueError("Endpoint joint count does not match joint limits")
+    for name, angles in (("thetastart", start), ("thetaend", end)):
+        # Float32 callers can supply the nearest representable boundary.
+        bounds = limits.astype(np.float32) if angles.dtype == np.float32 else limits
+        valid = (
+            np.isfinite(angles) & (angles >= bounds[:, 0]) & (angles <= bounds[:, 1])
+        )
+        if not valid.all():
+            index = np.unravel_index(valid.argmin(), valid.shape)
+            joint = index[-1]
+            row = f" batch {index[0]}" if batch else ""
+            lo, hi = limits[joint]
+            raise ValueError(
+                f"{name}{row} joint {joint} angle {angles[index]} "
+                f"outside joint limits [{lo}, {hi}]"
+            )
+
+
 class _GenerationMixin:
     def joint_trajectory(
         self,
@@ -125,6 +152,9 @@ class _GenerationMixin:
 
         Returns:
             dict: A dictionary containing positions, velocities, and accelerations.
+
+        Raises:
+            ValueError: For nonfinite or out-of-range start or end angles.
         """
         # Use instance defaults if not specified, with safety checks
         if kernel_type is None:
@@ -146,12 +176,11 @@ class _GenerationMixin:
         # _joint_trajectory_cpu; entering it before _should_use_gpu would feed
         # device arrays to the GPU path and force a silent CPU fallback.
         backend = _runtime.get_backend()
-        thetastart = _runtime.np.array(
-            backend.to_numpy(backend.asarray(thetastart)), dtype=_runtime.np.float32
-        )
-        thetaend = _runtime.np.array(
-            backend.to_numpy(backend.asarray(thetaend)), dtype=_runtime.np.float32
-        )
+        thetastart = backend.to_numpy(backend.asarray(thetastart))
+        thetaend = backend.to_numpy(backend.asarray(thetaend))
+        _validate_endpoints(thetastart, thetaend, self.joint_limits)
+        thetastart = thetastart.astype(np.float32)
+        thetaend = thetaend.astype(np.float32)
         num_joints = len(thetastart)
 
         # Print performance recommendations if beneficial
@@ -210,7 +239,7 @@ class _GenerationMixin:
                 )
             )
 
-            # Apply joint limits
+            # Guard only against roundoff at a valid boundary.
             num_joints = len(thetastart)
             for i in range(num_joints):
                 traj_pos_host[:, i] = _runtime.np.clip(
@@ -309,16 +338,17 @@ class _GenerationMixin:
         traj_vel = backend.asarray(traj_vel)
         traj_acc = backend.asarray(traj_acc)
 
-        # Apply joint limits one column at a time and restack (functional, no
+        # Guard against float32 roundoff one column at a time (functional, no
         # in-place writes). Clipping the (N, num_joints) array against a
         # per-column bound broadcasts over a short inner axis, which is about
         # 2x slower than clipping each contiguous-stride column.
+        limits = self.joint_limits.astype(np.float32)
         traj_pos = backend.stack(
             [
                 backend.clip(
                     traj_pos[:, j],
-                    backend.asarray(self.joint_limits[j, 0]),
-                    backend.asarray(self.joint_limits[j, 1]),
+                    backend.asarray(limits[j, 0]),
+                    backend.asarray(limits[j, 1]),
                 )
                 for j in range(traj_pos.shape[1])
             ],
@@ -361,6 +391,9 @@ class _GenerationMixin:
 
         Returns:
             dict: Batch trajectory data with shape (batch_size, N, num_joints)
+
+        Raises:
+            ValueError: For nonfinite or out-of-range start or end angles.
         """
         if kernel_type is None:
             kernel_type = getattr(self, "kernel_type", "auto")
@@ -373,6 +406,9 @@ class _GenerationMixin:
         backend = _runtime.get_backend()
         thetastart_batch = backend.to_numpy(backend.asarray(thetastart_batch))
         thetaend_batch = backend.to_numpy(backend.asarray(thetaend_batch))
+        _validate_endpoints(
+            thetastart_batch, thetaend_batch, self.joint_limits, batch=True
+        )
 
         batch_size, num_joints = thetastart_batch.shape
         _runtime.logger.info(
@@ -496,8 +532,8 @@ class _GenerationMixin:
             traj_acc_batch = backend.stack(acc_rows)
 
             # Enforce joint limits column-wise (broadcast, parity with GPU path)
-            lower = backend.asarray(self.joint_limits[:, 0])
-            upper = backend.asarray(self.joint_limits[:, 1])
+            lower = backend.asarray(self.joint_limits[:, 0], dtype=traj_pos_batch.dtype)
+            upper = backend.asarray(self.joint_limits[:, 1], dtype=traj_pos_batch.dtype)
             traj_pos_batch = backend.clip(traj_pos_batch, lower, upper)
         else:
             # Base preallocated (0, N, num_joints) zeros and skipped the per-row

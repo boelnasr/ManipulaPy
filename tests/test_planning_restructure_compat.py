@@ -70,21 +70,23 @@ _BASE_CLASS_METHOD_NAMES = frozenset(
 # Also re-baselined for the GPU routing: batch_joint_trajectory applies the
 # cuda_threshold rule, and inverse/forward_dynamics_trajectory always take the
 # CPU path (_inverse_dynamics_gpu and _forward_dynamics_gpu are removed).
+# Updated joint generation and forward integration for endpoint rejection,
+# explicit output precision and outward velocity removal at joint stops.
 _BASE_MOVED_METHOD_HASHES = {
-    "_batch_joint_trajectory_cpu": "6fa7ab7081513e89fa839989c4f07d7d12f252c5d11ea46b6ee86c30de15697a",
+    "_batch_joint_trajectory_cpu": "0c6638d8a9413828208d49224a1577322e147d35be0c4f2a3d7b254eae54c2a4",
     "_cartesian_trajectory_cpu": "35afa72dd28a5f07acc866d09e0307504764587bf0e073c9ba98d71deddf3171",
     "_cartesian_trajectory_gpu": "cfe253ac0c567780e7de2ad2dc48f02c1af029c98ee15f1b19f2a16f2873ac6e",
-    "_joint_trajectory_cpu": "657d82b568bacf2e71cb076bde0600b73897c8595d0f3976ced7fe56408a88b3",
+    "_joint_trajectory_cpu": "3ab91c4aaf69c9b8c6e9b4b70cd3fa74ecbdd62405d3d46c3b9cf3cce51872d4",
     "_joint_trajectory_gpu": "70b95df213ae58820de1ccf0ea3def7a1625f0a3e723af31c3aec2012256d364",
     # Deliberately re-baselined: the GPU batch path was missing the host
     # boundary that joint_trajectory already had, so backend-native inputs fell
     # through np.ascontiguousarray into a silent CPU rerun and the success path
     # returned host arrays under a non-default backend. Everything else in this
     # map is still byte-identical to the pre-restructure body.
-    "batch_joint_trajectory": "5f4cef7dfc3b7693ef747c5ad63451db531dea8d2f94cf02a1282b0ba89b5943",
+    "batch_joint_trajectory": "67abc19809b75082cc8a4466319834518d4bb91b79ffcd5b19f6dcdb013617a9",
     "cartesian_trajectory": "ec94ce2cdb73d6a817c01775afaf93708ee54ed3de74c40704394acad0ca2ba6",
-    "joint_trajectory": "58b2685013876277df3c73f27a7e8167191e6219e9937c3e7233301c94163681",
-    "_forward_dynamics_cpu": "f8d8e7a25cb4401f963ee621037a590c58be895c2751a56fa8e6f79dd057eac6",
+    "joint_trajectory": "4bf9e0a191ac5d7e4582fb286d932e96d1c1bf5b19059193863c75f4d770e8e4",
+    "_forward_dynamics_cpu": "51de5fce9430b6253c7cb34d44e0db74f186f2b510cd26b6dfa91271b3d7ab03",
     "_inverse_dynamics_cpu": "09df49a46d984b18ff291c9fe9d1fcd36dcb196421e187a25756060c991e946d",
     "calculate_derivatives": "5850b1c775a5675e3e1d513d2348574ff2dd6cd82790084ef9ab63599b6ac516",
     "forward_dynamics_trajectory": "0d5f6c7e9c1f1dfe29712f322a87a0ef7339aedbd191ed36adfa041df3a2b135",

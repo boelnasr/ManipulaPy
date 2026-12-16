@@ -215,7 +215,7 @@ Simple Joint Trajectory
    
    print(f"Generated trajectory with {N} points")
    print(f"Position shape: {trajectory['positions'].shape}")
-   # Note: CPU and GPU paths both enforce joint limits; collision hooks run when a checker is available.
+   # Both endpoints must lie within the configured joint limits.
    print(f"Velocity shape: {trajectory['velocities'].shape}")
    print(f"Acceleration shape: {trajectory['accelerations'].shape}")
    
@@ -256,7 +256,10 @@ Core Methods
 joint_trajectory()
 ~~~~~~~~~~~~~~~~~~~~~
 
-Generates smooth joint-space trajectories with CUDA acceleration:
+Both ``joint_trajectory`` and ``batch_joint_trajectory`` raise ``ValueError``
+before CPU or GPU generation if any start or end angle is nonfinite or
+outside its inclusive bounds. One invalid endpoint rejects the entire
+batch. Cubic and quintic scaling interpolate between the endpoints.
 
 .. code-block:: python
 
@@ -485,7 +488,10 @@ Computes required joint torques along a trajectory:
 forward_dynamics_trajectory()
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Simulates robot motion given applied torques:
+Simulates robot motion given applied torques. At a joint stop the planner
+zeros outward velocity initially and after each integration substep.
+Inward velocity is preserved. The returned accelerations describe the
+unconstrained dynamics before the stop impulse.
 
 .. code-block:: python
 

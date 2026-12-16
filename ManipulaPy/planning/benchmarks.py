@@ -16,6 +16,15 @@ from ._kernels import Any, Dict, np, time
 from .trajectory_planning import OptimizedTrajectoryPlanning
 
 
+def _benchmark_endpoints(joint_limits):
+    """Draw feasible benchmark requests, including for offset or unbounded joints."""
+    lower, upper = np.asarray(joint_limits).T
+    center = np.clip(0.0, lower, upper)
+    return np.random.uniform(
+        np.maximum(lower, center - 1), np.minimum(upper, center + 1), (2, len(lower))
+    ).astype(np.float32)
+
+
 # Enhanced utility functions for advanced users
 def create_optimized_planner(
     serial_manipulator,
@@ -121,8 +130,7 @@ def compare_implementations(
 
     # Generate test data
     num_joints = len(joint_limits)
-    thetastart = np.random.uniform(-1, 1, num_joints).astype(np.float32)
-    thetaend = np.random.uniform(-1, 1, num_joints).astype(np.float32)
+    thetastart, thetaend = _benchmark_endpoints(joint_limits)
 
     results = {"cpu": {}, "gpu": {}}
 
@@ -273,6 +281,9 @@ def benchmark_kernel_performance_comprehensive(
     all_results = {}
 
     for N, joints in test_sizes:
+        if joints > len(joint_limits):
+            _runtime.logger.warning(f"Skipping {joints}-joint case: missing limits")
+            continue
         _runtime.logger.info(f"Testing N={N}, joints={joints}")
 
         # Create optimized planner

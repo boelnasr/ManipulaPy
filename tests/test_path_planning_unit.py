@@ -63,7 +63,7 @@ def test_joint_trajectory_cpu_path(planner: OptimizedTrajectoryPlanning) -> None
     acc = result["accelerations"]
 
     assert pos.shape == (4, 2)
-    # Endpoints respected after clipping
+    # Endpoints on a limit are valid.
     assert np.allclose(pos[0], [0.0, 0.5])
     assert np.allclose(pos[-1], [1.0, -0.5])
     # CPU path used
@@ -83,24 +83,88 @@ def test_batch_joint_trajectory_cpu(planner: OptimizedTrajectoryPlanning) -> Non
     assert np.allclose(pos[0], expected)
 
 
-def test_batch_joint_trajectory_clips_limits() -> None:
-    """Batched joint trajectory clips positions to the configured joint limits."""
-    joint_limits = [(-1.0, 1.0), (-1.0, 1.0)]
-    planner = OptimizedTrajectoryPlanning(
-        StubManipulator(),
-        "nonexistent.urdf",
-        MockDynamics(n=2),
-        joint_limits,
-        use_cuda=False,
+@pytest.mark.parametrize("method", [3, 5])
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize(
+    "endpoint, value", [("start", -2.1), ("end", 2.00000001), ("end", np.nan)]
+)
+def test_invalid_endpoint_rejected_before_dispatch(
+    planner, monkeypatch, method, batch, endpoint, value
+):
+    start = np.zeros((2, 2))
+    end = np.ones_like(start)
+    (start if endpoint == "start" else end)[1, 1] = value
+    planner.cuda_available = True
+    monkeypatch.setattr(
+        planner, "_should_use_gpu", lambda *_: pytest.fail("dispatched invalid request")
     )
-    start_batch = np.array([[0.0, 0.0]], dtype=np.float32)
-    end_batch = np.array(
-        [[5.0, -5.0]], dtype=np.float32
-    )  # intentionally outside limits
-    res = planner.batch_joint_trajectory(start_batch, end_batch, Tf=1.0, N=4, method=3)
-    pos = res["positions"]
-    assert np.all(pos <= 1.0 + 1e-6)
-    assert np.all(pos >= -1.0 - 1e-6)
+    with pytest.raises(ValueError, match=rf"{endpoint}.*joint 1"):
+        if batch:
+            planner.batch_joint_trajectory(start, end, 1.0, 4, method)
+        else:
+            planner.joint_trajectory(start[1], end[1], 1.0, 4, method)
+
+
+def test_decimal_joint_limit_accepts_boundary_but_rejects_float64_excess():
+    planner = OptimizedTrajectoryPlanning(
+        None, "nonexistent.urdf", None, [(-0.7, 0.7)], use_cuda=False
+    )
+    for dtype in (np.float32, np.float64):
+        start, end = np.array([[-0.7], [0.7]], dtype=dtype)
+        path = planner.joint_trajectory(start, end, 1.0, 5, 5)
+        np.testing.assert_array_equal(
+            path["positions"][[0, -1], 0], np.float32([-0.7, 0.7])
+        )
+    with pytest.raises(ValueError, match="thetaend"):
+        planner.joint_trajectory([0.0], [np.nextafter(0.7, 1.0)], 1.0, 5, 5)
+
+
+def test_benchmark_respects_offset_limits_and_skips_unsupported_sizes():
+    planner = OptimizedTrajectoryPlanning(
+        None, "nonexistent.urdf", None, [(2.0, 2.1)], use_cuda=False
+    )
+    cases = [
+        {"name": "valid", "N": 4, "joints": 1},
+        {"name": "too large", "N": 4, "joints": 2},
+    ]
+    results = planner.benchmark_performance(test_cases=cases)
+    assert set(results) == {"valid"}
+    assert results["valid"]["trajectory_shape"] == (4, 1)
+
+
+def test_joint_stops_remove_only_outward_velocity_including_initial_state(planner):
+    q = np.array([1.0, -2.0])
+    v = np.array([1.0, 1.0])
+    res = planner.forward_dynamics_trajectory(
+        q, v, np.full((2, 2), 0.05), np.zeros(3), np.zeros((2, 6)), 0.5, 1
+    )
+    np.testing.assert_array_equal(res["velocities"], [[0.0, 1.0], [0.0, 1.0]])
+    np.testing.assert_array_equal(res["positions"], [[1.0, -2.0], [1.0, -1.5]])
+    np.testing.assert_array_equal(v, [1.0, 1.0])
+
+
+def test_joint_stops_project_every_substep_and_allow_reversal(planner):
+    seen = []
+
+    def acceleration(q, v, tau, g, f):
+        seen.append(v.copy())
+        return tau
+
+    planner.dynamics.forward_dynamics = acceleration
+    res = planner.forward_dynamics_trajectory(
+        np.array([0.75, -1.75]),
+        np.array([1.0, -2.0]),
+        np.array([[0.0, 0.0], [0.0, 0.0], [-1.0, 1.0]]),
+        np.zeros(3),
+        np.zeros((3, 6)),
+        0.5,
+        2,
+    )
+    np.testing.assert_array_equal(seen[1], [0.0, 0.0])
+    np.testing.assert_array_equal(res["velocities"][1:], [[0.0, 0.0], [-0.5, 0.5]])
+    np.testing.assert_array_equal(
+        res["positions"][1:], [[1.0, -2.0], [0.8125, -1.8125]]
+    )
 
 
 def test_inverse_dynamics_cpu_clips_to_limits() -> None:

@@ -69,7 +69,8 @@ OptimizedTrajectoryPlanning Class
 
    .. automethod:: forward_dynamics_trajectory
 
-      **Parallel Integration:** GPU-accelerated numerical integration with automatic joint limit enforcement.
+      The CPU integrator zeros outward velocity at a joint stop while
+      preserving motion back into the allowed interval.
 
    .. rubric:: Private GPU/CPU Methods
 
