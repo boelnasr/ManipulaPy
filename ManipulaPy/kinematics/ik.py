@@ -87,8 +87,13 @@ def _geometric_error(backend: Any, T_curr: Any, T_target: Any) -> Tuple[Any, Any
     elif abs(angle - _runtime.np.pi) < 1e-6:
         # At a half turn vee(R_err - R_err^T) vanishes, so the axis comes from
         # the symmetric part. The coordinate axis nearest to it, used before,
-        # is exact only when the true axis is a coordinate axis.
-        omega_err = angle * _pi_axis(R_err)
+        # is exact only when the true axis is a coordinate axis. n and -n are
+        # the same rotation here, and the overall sign _pi_axis would take from
+        # vee is rounding noise (~1e-16 on CPU, a few 1e-8 on the TPU), so two
+        # backends could step opposite ways. Take the selected column's own
+        # sign instead; inside the 1e-6 band a wrong overall sign misstates the
+        # error by at most 2e-6 rad, which the next iteration removes.
+        omega_err = angle * _pi_axis(R_err, vee_sign=False)
     else:
         axis = backend.stack(
             (

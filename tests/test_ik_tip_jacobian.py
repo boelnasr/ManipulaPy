@@ -13,7 +13,7 @@ central differences of forward kinematics, so no convention is assumed.
 import numpy as np
 import pytest
 
-from ManipulaPy.backend import get_backend
+from ManipulaPy.backend import get_backend, use_backend
 from ManipulaPy.kinematics import SerialManipulator, ik, ik_helpers, trac_ik
 from ManipulaPy.utils import MatrixExp3, TransInv, VecToso3, adjoint_transform
 
@@ -115,6 +115,32 @@ def test_half_turn_error_uses_the_true_axis(axis) -> None:
     np.testing.assert_allclose(np.linalg.norm(omega), np.pi, atol=1e-9)
 
 
+@pytest.mark.parametrize("backend", ["numpy", "jax"])
+@pytest.mark.parametrize("axis", [(1.0, 1.0, 0.0), (3.0, 1.0, -1.0), (0.0, -1.0, 2.0)])
+@pytest.mark.parametrize("wobble", ["along_axis", "across_axis"])
+def test_half_turn_step_ignores_the_sign_of_rounding_noise(
+    backend, axis, wobble
+) -> None:
+    # At a half turn n and -n are one rotation, and vee(R - R^T) there is
+    # rounding noise (~1e-16 on CPU, a few 1e-8 on a TPU). A 1e-9 turn of
+    # either sign stands in for it; the error direction must not follow it.
+    if backend == "jax":
+        pytest.importorskip("jax")
+    axis = np.asarray(axis, dtype=float) / np.linalg.norm(axis)
+    across = np.cross(axis, (0.0, 0.0, 1.0))
+    direction = axis if wobble == "along_axis" else across / np.linalg.norm(across)
+    half_turn = _rotation(axis, np.pi)
+    steps = []
+    with use_backend(backend):
+        for sign in (1.0, -1.0):
+            target = np.eye(4)
+            target[:3, :3] = half_turn @ _rotation(direction, sign * 1e-9)
+            omega = ik._geometric_error(get_backend(), np.eye(4), target)[0][:3]
+            steps.append(np.asarray(omega, dtype=float))
+    np.testing.assert_allclose(steps[0], steps[1], atol=1e-7)
+    np.testing.assert_allclose(np.linalg.norm(steps[0]), np.pi, atol=1e-7)
+
+
 def _targets(robot: SerialManipulator, count: int, seed: int):
     """Reachable targets with a start 0.6 rad (per joint, at most) away.
 
@@ -135,12 +161,15 @@ def _targets(robot: SerialManipulator, count: int, seed: int):
 
 def _solve(robot: SerialManipulator, target: np.ndarray, start: np.ndarray) -> int:
     np.random.seed(0)  # the stagnation recovery draws np.random
+    eomg = 1e-6  # rad
     theta, success, iters = robot.iterative_inverse_kinematics(
-        target, start, eomg=1e-6, ev=1e-6, max_iterations=500
+        target, start, eomg=eomg, ev=1e-6, max_iterations=500
     )
     assert success
     reached = robot.forward_kinematics(theta)
     np.testing.assert_allclose(reached[:3, 3], target[:3, 3], atol=1e-6)
+    cos_err = (np.trace(reached[:3, :3].T @ target[:3, :3]) - 1) / 2
+    assert np.arctan2(np.sqrt(max(1 - cos_err**2, 0.0)), cos_err) < eomg
     return iters
 
 

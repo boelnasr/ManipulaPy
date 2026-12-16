@@ -1490,6 +1490,7 @@ def test_tpu_check_is_true_only_for_the_jax_backend_on_a_tpu(monkeypatch):
 # trace(R_err) was 9.2e-9 above 3. At the first iteration of the [axis0]
 # half-turn solve (D7), R_err had this diagonal and this vee(R_err - R_err^T).
 _D6_TRACE_EXCESS = 9.2e-9
+_D6_ARCCOS_EXCESS = 1e-6  # >> the TPU's own FK trace error
 _D7_R_ERR_DIAG = (1.0000000227056347, -0.9999999865243359, -0.9999999997124598)
 _D7_VEE = (5.3822869913668255e-09, 1.78405085821641e-09, -2.696330039125318e-10)
 _IK_SEED = np.array([0.15, -0.25, 0.35])
@@ -1641,14 +1642,19 @@ def test_tpu_ik_stopping_sees_sub_microradian_rotation(monkeypatch, weights):
     theta_np, ok_np, iterations_np = robot.iterative_inverse_kinematics(
         T_desired, _IK_SEED, **weights
     )
+    # The arccos demonstration injects an excess far above a TPU's own FK
+    # error (a few 1e-8, of either sign), so the device's noise cannot change
+    # where the arccos route stops. The atan2 solve gets the measured D6 excess.
+    with monkeypatch.context() as patch:
+        _offset_rotation_error(
+            patch, robot, T_desired, _D6_ARCCOS_EXCESS / 3 * np.eye(3)
+        )
+        (theta_acos, ok_acos, iterations_acos), acos = _solve_reading_angles(
+            patch, robot, T_desired, _IK_SEED, False, **weights
+        )
     iterates = _offset_rotation_error(
         monkeypatch, robot, T_desired, _D6_TRACE_EXCESS / 3 * np.eye(3)
     )
-
-    (theta_acos, ok_acos, iterations_acos), acos = _solve_reading_angles(
-        monkeypatch, robot, T_desired, _IK_SEED, False, **weights
-    )
-    iterates.clear()
     (theta, ok, iterations), atan2 = _solve_reading_angles(
         monkeypatch, robot, T_desired, _IK_SEED, True, **weights
     )

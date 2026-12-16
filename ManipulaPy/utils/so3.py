@@ -31,7 +31,7 @@ def skew_symmetric(v) -> NDArray:
     )
 
 
-def _pi_axis(R: Any) -> Any:
+def _pi_axis(R: Any, *, vee_sign: bool = True) -> Any:
     """Extract a stable half-turn axis without value-dependent Python branches.
 
     ``B = (R + R.T)/2 - cos(theta) I`` equals ``(1 - cos theta) n n^T`` *exactly*
@@ -50,6 +50,11 @@ def _pi_axis(R: Any) -> Any:
     ``>= 0`` convention reproduces the column's own sign at exactly ``theta = pi``
     (where ``vee = 0``), matching the historical half-turn value. The sign is a
     locally constant multiplier, so it does not perturb the gradient.
+
+    ``vee_sign=False`` skips that correction and returns the column's own sign,
+    ``sign(n_k) n``. Use it only where ``theta`` is within a rounding-noise band
+    of pi, where ``n`` and ``-n`` are the same rotation and ``vee`` carries no
+    sign information, only backend-dependent noise.
     """
     b = get_backend()
     eps_sq = b.asarray(1e-24)
@@ -70,6 +75,8 @@ def _pi_axis(R: Any) -> Any:
     # derivative finite while ``d(c.c)/dc = 2c`` vanishes honestly. Same
     # masking trap, and the same remedy, as ``_log_angle``.
     axis = candidate / b.sqrt(b.maximum(b.sum(candidate * candidate), eps_sq))
+    if not vee_sign:
+        return axis
     sign_ref = b.where(use2, vee[2], b.where(use1, vee[1], vee[0]))
     sign = b.where(sign_ref >= 0, b.asarray(1.0), b.asarray(-1.0))
     return sign * axis
