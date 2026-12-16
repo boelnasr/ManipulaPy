@@ -201,6 +201,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   applied the velocity update, so an outward velocity at a stop could be
   returned. The docstring now also states that the first acceleration row is
   zero and that a failed step records a zero row.
+- **`Singularity.plot_workspace_monte_carlo` works under the CuPy backend.**
+  Forward-kinematics positions are converted to host arrays before
+  `ConvexHull`. The NumPy sampler (for example with `NUMBA_DISABLE_CUDA=1`)
+  combined with CuPy forward kinematics raised `TypeError` before plotting.
 - **Control under load and at joint stops.** `computed_torque_control`
   accepts a keyword-only `Ftip` wrench that defaults to zero. `enforce_limits`
   removes outward velocity at either joint limit and preserves inward motion.

@@ -392,6 +392,54 @@ class TestWorkspaceGeneration(unittest.TestCase):
         np.testing.assert_array_equal(np.array(samples), first)
         self.assertEqual(len(hull_surfaces), 1)
 
+    def test_workspace_hull_takes_host_copies_of_device_positions(self) -> None:
+        """Positions on a device backend reach ConvexHull through to_numpy.
+
+        The NumPy sampler does not stop forward kinematics from returning
+        device arrays under a GPU array backend such as CuPy, which, like the
+        stand-in here, refuses implicit conversion to NumPy.
+        """
+        import matplotlib.pyplot as plt
+
+        from ManipulaPy import backend as be
+        from ManipulaPy import cuda_kernels
+        from ManipulaPy.backend.numpy_backend import NumpyBackend
+
+        class _DeviceArray:
+            def __init__(self, value) -> None:
+                self.value = np.asarray(value)
+
+            def __getitem__(self, key) -> "_DeviceArray":
+                return _DeviceArray(self.value[key])
+
+            def __array__(self, *_args, **_kwargs):
+                raise TypeError("Implicit conversion to a NumPy array is not allowed")
+
+        class _DeviceBackend(NumpyBackend):
+            def to_numpy(self, x):
+                if isinstance(x, _DeviceArray):
+                    return x.value
+                return super().to_numpy(x)
+
+        forward_kinematics = self.robot.forward_kinematics
+        self.robot.forward_kinematics = lambda thetas: _DeviceArray(
+            forward_kinematics(thetas)
+        )
+        joint_limits = [(-1.0, 1.0), (-0.5, 0.5), (0.0, 2.0)] * 2
+        try:
+            with (
+                patch.dict(be._REGISTRY, {"device-probe": _DeviceBackend()}),
+                be.use_backend("device-probe"),
+                patch.object(cuda_kernels, "CUDA_AVAILABLE", False),
+                patch("matplotlib.pyplot.show"),
+            ):
+                self.singularity.plot_workspace_monte_carlo(joint_limits, 50)
+                hull_surfaces = plt.gcf().axes[0].collections
+        finally:
+            plt.close("all")
+
+        self.assertEqual(len(hull_surfaces), 1)
+
     def test_workspace_generation_parameters(self) -> None:
         """Test workspace generation accepts different parameters."""
         # Test that function accepts different joint limit configurations

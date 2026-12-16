@@ -244,9 +244,14 @@ class Singularity:
                 limits[:, 0], limits[:, 1], size=(num_samples, len(joint_limits))
             )
 
+        # Either sampler gives host samples, but forward kinematics returns
+        # arrays of the active backend (device arrays under CuPy).
+        backend = get_backend()
         workspace_points = np.array(
             [
-                self.serial_manipulator.forward_kinematics(thetas)[:3, 3]
+                backend.to_numpy(
+                    self.serial_manipulator.forward_kinematics(thetas)[:3, 3]
+                )
                 for thetas in host_joint_samples
             ]
         )
