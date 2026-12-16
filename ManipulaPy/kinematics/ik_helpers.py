@@ -17,7 +17,7 @@ Copyright (c) 2025 Mohamed Aboelnasr
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
 """
 
-from typing import Callable, List, Optional, Tuple, Union
+from typing import Any, Callable, List, Optional, Tuple, Union
 
 import numpy as np
 from numpy.typing import NDArray
@@ -402,6 +402,30 @@ class IKInitialGuessCache:
 
 
 # ========== Helper Functions ==========
+
+
+def _tip_jacobian(J_space: Any, position: Any) -> Any:
+    """Return the Jacobian whose linear rows move the end-effector point.
+
+    The space Jacobian is ``[J_w; J_v]``, and its ``J_v`` rows give the
+    velocity of the body point at the space-frame origin. The end-effector
+    point at ``position`` (m, space frame) moves at ``v + omega x p``, which is
+    what an IK position error ``p_desired - p`` asks for. The angular rows and
+    the space-frame axes are unchanged.
+
+    Args:
+        J_space: 6 x n space Jacobian ``[omega; v]``, backend array.
+        position: End-effector position in the space frame (m), length 3.
+
+    Returns:
+        6 x n Jacobian ``[J_w; J_v + J_w x p]`` in the backend's array type.
+    """
+    backend = get_backend()
+    J_space = backend.asarray(J_space)
+    position = backend.asarray(position, dtype=J_space.dtype)
+    J_w = J_space[:3, :]
+    J_v = J_space[3:, :] + backend.cross(J_w.T, position[None, :]).T
+    return backend.concatenate((J_w, J_v), axis=0)
 
 
 def _clip_to_limits(

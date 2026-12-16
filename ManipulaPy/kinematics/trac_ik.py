@@ -89,7 +89,11 @@ class TracIKSolver:
 
         Args:
             fk_func: Forward kinematics function (theta -> T)
-            jacobian_func: Jacobian function (theta -> J)
+            jacobian_func: Jacobian function (theta -> J). With the default
+                error function, whose linear part is the end-effector point's
+                position error, J's linear rows must give that point's
+                velocity in space-frame axes, not the space Jacobian's
+                origin velocity; trac_ik_solve builds such a function.
             joint_limits: List of (min, max) tuples for each joint
             n_joints: Number of joints
             error_func: Optional custom error function (T_current, T_desired) -> error_vector
@@ -744,9 +748,19 @@ def trac_ik_solve(
         >>> from ManipulaPy.trac_ik import trac_ik_solve
         >>> theta, success, time = trac_ik_solve(robot, T_target)
     """
+    from . import ik_helpers
+
+    def tip_jacobian(theta: NDArray[np.float64]) -> NDArray[np.float64]:
+        # The default error's linear part is the end-effector point's error,
+        # so the rows must move that point, not the space-frame origin.
+        position = get_backend().asarray(
+            robot.forward_kinematics(theta, frame="space")
+        )[:3, 3]
+        return ik_helpers._tip_jacobian(robot.jacobian(theta, frame="space"), position)
+
     solver = TracIKSolver(
         fk_func=lambda th: robot.forward_kinematics(th, frame="space"),
-        jacobian_func=lambda th: robot.jacobian(th, frame="space"),
+        jacobian_func=tip_jacobian,
         joint_limits=robot.joint_limits,
         n_joints=len(robot.joint_limits),
     )

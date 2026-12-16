@@ -144,6 +144,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keep working, and will be removed in a later release.
 
 ### Fixed
+- **Iterative IK and TRAC-IK step toward the end-effector point.** The
+  position error is the end effector's, but each step solved against the
+  space Jacobian's linear rows, which move the body point at the space-frame
+  origin. Steps now use `J_v - [p]x J_w`. On 20 seeded UR5 targets the median
+  falls from 11.5 to 8 iterations, and for a 0.4 rad turn in place from 8 to
+  5. **Behaviour change:** from the same start the solver can reach a
+  different joint solution.
+- **A half-turn orientation error uses the true axis.** At an angle of pi the
+  iterative IK took the coordinate axis nearest to the rotation axis, which
+  is exact only for x, y or z. The axis now comes from the symmetric part of
+  `R_err`.
+- **`weight_position` and `weight_orientation` weight the least-squares step.**
+  They scaled the error but not the Jacobian's rows, so a weight of `w` asked
+  for `w` times the motion the error needs. With a weight of 3 or more, none
+  of 10 UR5 targets converged in 2000 iterations; now each takes about 7.
 - **Control under load and at joint stops.** `computed_torque_control`
   accepts a keyword-only `Ftip` wrench that defaults to zero. `enforce_limits`
   removes outward velocity at either joint limit and preserves inward motion.

@@ -81,7 +81,7 @@ EXPECTED_AST_HASHES = {
         "d7b8b9cd907dd83950f2794f61b044395e42b74212e5b8a3c9cded64cdbdcdc1"
     ),
     "iterative_inverse_kinematics": (
-        "79b28a287aaef48059076d438a9e420d7473e9abf24f037a5e8dfc1f39a05a38"
+        "9b388a6b42b372272630ff621af76be8093fc2d809455c19bf58d8cc9b0e8509"
     ),
     "_pose_error": "579cfe7d41fa2bc2f725381405db17abd08d28d3f38e9e2b6ab48eeeabb232de",
     "smart_inverse_kinematics": (

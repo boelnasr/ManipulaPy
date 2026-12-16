@@ -59,7 +59,7 @@ SerialManipulator Class
 
    .. automethod:: jacobian
 
-      **Structure:** J = [J_ω; J_v] where J_ω (rows 0-2) is the angular and J_v (rows 3-5) the linear velocity Jacobian, matching the screw-axis ordering [ω; v]
+      **Structure:** J = [J_ω; J_v] where J_ω (rows 0-2) is the angular and J_v (rows 3-5) the linear velocity Jacobian, matching the screw-axis ordering [ω; v]. In the space frame J_v θ̇ is the twist's linear part, the velocity of the body point at the space-frame origin, not of the end effector: the end effector at p moves at (J_v - [p]× J_ω) θ̇. In the body frame J_v θ̇ is the end effector's velocity in its own axes.
 
       **Formula (Space):** J_s = [Ad_{T₁} S₁, Ad_{T₂} S₂, ..., Ad_{Tᵢ} Sᵢ, ...]
 
@@ -88,8 +88,8 @@ SerialManipulator Class
         - **damping** (*float*) -- Damped-least-squares damping factor (default: 0.02)
         - **step_cap** (*float*) -- Maximum joint step norm per iteration in radians (default: 0.3)
         - **png_name** (*str*) -- File name for the residual plot (default: "ik_residuals.png")
-        - **weight_orientation** (*float*) -- Scale on the rotational error (default: 1.0)
-        - **weight_position** (*float*) -- Scale on the translational error (default: 1.0)
+        - **weight_orientation** (*float*) -- Weight on the rotational rows of each least-squares step (default: 1.0)
+        - **weight_position** (*float*) -- Weight on the translational rows of each least-squares step (default: 1.0)
         - **adaptive_tuning** (*bool*) -- Adapt damping and step cap during the run (default: False)
         - **backtracking** (*bool*) -- Line search over step scales (default: False)
 

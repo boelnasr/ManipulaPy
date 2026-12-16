@@ -1602,17 +1602,31 @@ def test_tpu_ik_rotation_error_takes_the_atan2_angle(monkeypatch, weights):
     assert_close(theta, np.asarray(theta_np), tier="standard", rtol=1e-6)
 
 
+# The clipped arccos reads a rotation error below sqrt(9.2e-9) = 9.6e-5 rad as
+# 0, which ends the solve early only at an iterate whose position error is
+# already inside ``ev``. The end-effector Jacobian step (1.5.0) converges in 3
+# iterations at the default damping and leaves no such iterate; damping 0.3
+# makes the last approach linear, so one iterate lands there and D6 shows.
+_D6_IK_KWARGS = [
+    pytest.param(dict(damping=0.3), id="unweighted"),
+    pytest.param(
+        dict(damping=0.3, weight_orientation=1.0, weight_position=2.0),
+        id="weighted",
+    ),
+]
+
+
 @requires_jax
-@pytest.mark.parametrize("weights", _IK_WEIGHTS)
+@pytest.mark.parametrize("weights", _D6_IK_KWARGS)
 def test_tpu_ik_stopping_sees_sub_microradian_rotation(monkeypatch, weights):
     """With the TPU's FK trace error the atan2 angle stops the IK where NumPy does.
 
     Finding D6: on the TPU v5e run FK left trace(R_err) at 3 + 9.2e-9 where
     the pose was 1.36e-6 rad from the target. ``arccos`` read the clipped
-    trace as a rotation error of 0, so the solver stopped one iteration
-    before NumPy (10 vs 11, weighted 15 vs 16) and reported success with a
-    rotation error above ``eomg``. That trace error, injected here, does the
-    same on the arccos route.
+    trace as a rotation error of 0, so the solver of the time stopped one
+    iteration before NumPy (10 vs 11, weighted 15 vs 16) and reported success
+    with a rotation error above ``eomg``. That trace error, injected here,
+    does the same on the arccos route (see ``_D6_IK_KWARGS``).
 
     It leaves vee(R_err - R_err^T) exact, so at every iterate the atan2 angle
     reads the pose's rotation error (|log3| on the host, without the

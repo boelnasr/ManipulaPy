@@ -417,7 +417,7 @@ Key IK tuning parameters:
 
 - **damping**: Damped least-squares regularization (stability near singularities).
 - **step_cap**: Maximum norm of :math:`\Delta\theta` per iteration.
-- **weight_position / weight_orientation**: Scale translational vs rotational error in the solve.
+- **weight_position / weight_orientation**: Weight the translational vs rotational rows of each least-squares step. Each step solves for the end-effector point's motion, with rows ``J_v - [p]× J_ω``. On a six-joint arm away from singularities the weights barely change the step; they matter when the arm has fewer joints than the task or is near a singularity.
 - **adaptive_tuning**: Adjusts damping/step_cap on the fly when progress is slow.
 - **backtracking**: Tries scaled steps (1.0, 0.5, 0.25, 0.125, 0.75) to pick the best error reduction.
 
@@ -567,11 +567,14 @@ End-Effector Velocity
    print(f"End-effector velocity: {V_ee}")
    
    # Decompose spatial velocity
-   # The twist is ordered [angular; linear], like the screw axes
+   # The twist is ordered [angular; linear], like the screw axes. In the space
+   # frame its linear part is the velocity of the body point at the space-frame
+   # origin; the end effector at p moves at v + omega x p.
    angular_velocity = V_ee[:3]   # [ωx, ωy, ωz]
-   linear_velocity = V_ee[3:]    # [vx, vy, vz]
-   
-   print(f"Linear velocity: {linear_velocity} m/s")
+   position = robot.forward_kinematics(theta)[:3, 3]
+   linear_velocity = V_ee[3:] + np.cross(angular_velocity, position)  # [vx, vy, vz]
+
+   print(f"End-effector linear velocity: {linear_velocity} m/s")
    print(f"Angular velocity: {angular_velocity} rad/s")
 
 Joint Velocities from Desired Motion
@@ -581,9 +584,13 @@ Joint Velocities from Desired Motion
 
    import numpy as np
 
-   # Desired end-effector motion
-   # Twist order is [ωx, ωy, ωz, vx, vy, vz]
-   V_desired = np.array([0.0, 0.0, 0.2, 0.1, 0.0, 0.0])  # Rotate +Z, move +X
+   # Desired end-effector motion: turn about +Z while the end effector moves +X.
+   # Twist order is [ωx, ωy, ωz, vx, vy, vz]; in the space frame the linear part
+   # is the space-origin point's velocity, v_tip - omega x p.
+   omega = np.array([0.0, 0.0, 0.2])  # rad/s
+   v_tip = np.array([0.1, 0.0, 0.0])  # m/s
+   position = robot.forward_kinematics(theta)[:3, 3]
+   V_desired = np.concatenate([omega, v_tip - np.cross(omega, position)])
    
    # Compute required joint velocities
    theta_dot_required = robot.joint_velocity(theta, V_desired, frame="space")
@@ -704,8 +711,9 @@ Complete Workflow Example
        
        print(f"\n4. Velocity Kinematics:")
        print(f"   Joint velocities: {theta_dot} rad/s")
+       p_ee = robot.forward_kinematics(theta)[:3, 3]
        print(f"   EE angular velocity: {V_ee[:3]} rad/s")
-       print(f"   EE linear velocity: {V_ee[3:]} m/s")
+       print(f"   EE linear velocity: {V_ee[3:] + np.cross(V_ee[:3], p_ee)} m/s")
        
        return robot
    
