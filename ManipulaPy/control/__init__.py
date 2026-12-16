@@ -79,6 +79,7 @@ def _validate_i_clamp(i_clamp: Optional[float]) -> Optional[float]:
 
 from . import manipulator_controller as _implementation  # noqa: E402
 from .manipulator_controller import ManipulatorController, logger  # noqa: E402,F401
+from .mpc import MPCController, MPCResult  # noqa: E402,F401
 
 for _concern_module in (
     "computed_torque",

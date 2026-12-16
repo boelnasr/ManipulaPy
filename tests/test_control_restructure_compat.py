@@ -16,7 +16,7 @@ from tests._class_namespace import class_namespace
 
 PACKAGE_NAMES = frozenset(
     """
-    Any Dict List ManipulatorController NDArray Optional Tuple Union
+    Any Dict List ManipulatorController MPCController MPCResult mpc NDArray Optional Tuple Union
     _as_backend_array _to_host_array _validate_i_clamp annotations get_backend
     logger logging manipulator_controller np plt
     """.split()

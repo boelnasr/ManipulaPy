@@ -61,6 +61,15 @@ Advanced Controllers
 .. automethod:: ManipulatorController.adaptive_control
 .. automethod:: ManipulatorController.robust_control
 
+Model Predictive Control
+------------------------
+
+.. autoclass:: MPCController
+   :members: solve
+
+.. autoclass:: MPCResult
+   :members: torque
+
 Feedforward Control
 -------------------
 

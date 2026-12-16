@@ -25,6 +25,8 @@ The control module implements various control strategies:
 
 - **Computed Torque Control**: Model-based linearizing control
 
+- **Model Predictive Control**: Joint tracking with optional position, velocity and torque limits
+
 - **Adaptive Control**: Online parameter adaptation
 
 - **Robust Control**: Disturbance rejection
@@ -33,7 +35,8 @@ The control module implements various control strategies:
 
 - **Kalman Filter**: State estimation and control
 
-The algorithms use whichever array backend is active, so they run on the GPU only when you select a GPU backend (see the :doc:`Compute Backends guide <Backends>`).
+Control uses the active array backend (see the :doc:`Compute Backends guide <Backends>`).
+The MPC optimizer runs on the CPU and returns its predictions on the active backend.
 
 Mathematical Foundation
 =======================
@@ -440,6 +443,63 @@ Joint and Torque Limit Enforcement
        joint_limits=joint_limits,
        torque_limits=torque_limits
    )
+
+Joint-space model predictive control
+-------------------------------------
+
+Use ``MPCController`` to track a joint target or preview a trajectory. At each
+sample, the controller evaluates the inertia :math:`M` and the inverse
+dynamics at zero acceleration :math:`h` at the measured state. It holds
+both fixed over the horizon. For each interval of duration :math:`T`,
+it predicts the next state under constant joint acceleration.
+
+.. math::
+
+   q_{k+1} = q_k + T v_k + \tfrac12 T^2 a_k, \qquad
+   v_{k+1} = v_k + T a_k, \qquad
+   \tau_k = M a_k + h
+
+The objective sums the squared position and velocity tracking errors at
+the end of each interval and the squared acceleration during it. Tune
+``position_weight``, ``velocity_weight`` and ``acceleration_weight`` to trade
+tracking accuracy against acceleration. Each reference can be a joint
+vector or a ``(horizon, joints)`` array beginning one sample ahead.
+Desired velocity defaults to zero.
+
+.. code-block:: python
+
+   import numpy as np
+   from ManipulaPy.control import MPCController
+   from ManipulaPy.ManipulaPy_data import get_robot_urdf
+   from ManipulaPy.urdf_processor import URDFToSerialManipulator
+
+   robot = URDFToSerialManipulator(get_robot_urdf("ur5"), load_meshes=False)
+   mpc = MPCController(
+       robot.dynamics, dt=0.04, horizon=10,
+       velocity_limits=[(-0.5, 0.5)] * 6,
+   )
+   q = np.array([0.1, -0.5, 0.7, -0.9, 0.3, -0.1])
+   v = np.zeros(6)
+   goal = q + np.array([0.1, -0.1, 0.2, 0.1, 0.1, -0.1])
+   plan = mpc.solve(q, v, goal)
+   torque = plan.torque  # First interval only
+
+Call ``solve`` again with fresh measurements after each interval.
+``plan.positions``, ``plan.velocities``, ``plan.accelerations`` and ``plan.torques``
+contain the full prediction. Supply ``joint_limits``, ``velocity_limits`` and
+``torque_limits`` explicitly as one finite lower/upper pair per joint.
+Omitted limits are unconstrained. A failed or infeasible solve raises
+``RuntimeError``.
+The NumPy/SciPy solve requires host transfers for device arrays and
+does not support differentiation or JIT compilation.
+
+.. warning::
+   Bounds apply only to predicted samples. Holding a torque while the
+   robot moves changes the acceleration as inertia and load change.
+   Under a tip load, even a small change in the moment at a low-inertia
+   wrist can produce a large velocity excursion within one interval.
+   Check the nonlinear response at the intended sample period and load.
+   Use independent limit enforcement for hardware.
 
 Kalman Filter State Estimation
 -------------------------------
