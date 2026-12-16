@@ -184,6 +184,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `1/sqrt(sigma)`, which put the longest axis on the least mobile direction
   and had the wrong units. The radii are now `sigma_i`, the semi-axes of the
   image of unit joint rates.
+- **The backend speed benchmark synchronizes the requested CUDA device.**
+  With `--device cuda:N`, `Benchmark/backend_speed_benchmark.py` waited on the
+  current device instead, so the timer could stop before the measured work
+  finished.
 - **Control under load and at joint stops.** `computed_torque_control`
   accepts a keyword-only `Ftip` wrench that defaults to zero. `enforce_limits`
   removes outward velocity at either joint limit and preserves inward motion.

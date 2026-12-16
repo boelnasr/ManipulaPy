@@ -101,7 +101,7 @@ def make_sync(backend: str, device: str) -> Callable[[Any], None]:
     if backend == "torch" and device != "cpu":
         import torch
 
-        return lambda _value: torch.cuda.synchronize()
+        return lambda _value: torch.cuda.synchronize(device)
     if backend == "jax":
         import jax
 
