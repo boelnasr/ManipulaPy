@@ -14,7 +14,7 @@ Key optimizations:
 - Fused kernels to minimize memory bandwidth
 - Intelligent fallback to CPU when beneficial
 - 2D parallelization for better GPU utilization
-- Advanced kernel selection for 40x+ speedups
+- Kernel selection by problem size
 
 Copyright (c) 2025 Mohamed Aboelnasr
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)

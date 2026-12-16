@@ -196,7 +196,7 @@ if not CUDA_AVAILABLE:
                 """Raise because no CUDA device is available to run the kernel."""
                 raise RuntimeError(
                     f"CUDA not available: {_cuda_error}\n"
-                    "For 40x+ speedups, install CUDA support:\n"
+                    "To run the CUDA kernels, install CUDA support:\n"
                     "1. Install NVIDIA drivers: nvidia-smi\n"
                     "2. Install CUDA toolkit (11.8+ or 12.0+)\n"
                     "3. Install ManipulaPy with GPU support:\n"

@@ -540,9 +540,6 @@ if CUDA_AVAILABLE:
         ``OptimizedTrajectoryPlanning.inverse_dynamics_trajectory`` runs on
         the CPU path instead. Kept only so existing imports keep working.
 
-        FIXED: Inverse dynamics kernel with correct 10-parameter signature.
-        Removed the problematic 'stream' parameter that was causing the mismatch.
-
         Uses a simplified per-joint dynamics model (diagonal inertia, linear
         Coriolis term, scalar gravity contribution) rather than full recursive
         Newton-Euler.
@@ -936,7 +933,7 @@ if CUDA_AVAILABLE:
         """
         Generate trajectory with comprehensive performance monitoring.
 
-        This is the main function for achieving 40x+ speedups. Falls back to the
+        This is the main GPU trajectory entry point. Falls back to the
         optimized CPU implementation if CUDA is unavailable or GPU execution
         fails.
 
@@ -968,7 +965,7 @@ if CUDA_AVAILABLE:
         # Performance recommendations
         if total_work < 50000:
             logger.warning(
-                f"Problem size {total_work:,} may not achieve 40x speedup. "
+                f"Problem size {total_work:,} may leave most of the GPU idle. "
                 f"Recommend N ≥ {50000 // num_joints:,} for better GPU utilization."
             )
 
@@ -990,13 +987,12 @@ if CUDA_AVAILABLE:
                 logger.info(f"🚀 Using {config['kernel_type']} kernel:")
                 logger.info(f"   Grid: {config['grid']}, Block: {config['block']}")
                 logger.info(f"   Occupancy: {config['theoretical_occupancy']:.1f}%")
-                logger.info(
-                    f"   Expected speedup: {config['expected_speedup_range'][0]}-{config['expected_speedup_range'][1]}x"
-                )
+                # No speedup figure: config's expected_speedup_range is a
+                # heuristic, not a measurement (see docs/benchmarks).
                 if config.get("recommended_for_40x"):
-                    logger.info("   ✅ Problem size optimal for 40x+ speedup!")
+                    logger.info("   ✅ Problem size fills the GPU")
                 else:
-                    logger.info("   ⚠️  Consider larger N for maximum speedup")
+                    logger.info("   ⚠️  Problem size leaves part of the GPU idle")
 
             # Setup GPU memory with optimal transfers
             if use_pinned:
@@ -1193,8 +1189,8 @@ def optimized_trajectory_generation(
     """
     Main entry point for optimized trajectory generation.
 
-    This function automatically selects the best kernel and configuration
-    for maximum performance and 40x+ speedups.
+    This function automatically selects a kernel and launch configuration
+    for the problem size.
 
     Args:
         thetastart, thetaend: Start and end joint angles

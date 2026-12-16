@@ -228,7 +228,7 @@ EXPECTED_HASHES = {
     # Re-baselined: both dynamics kernels' docstrings now mark them as
     # deprecated placeholders; their code is unchanged.
     "trajectory_kernels.forward_dynamics_kernel": "26606a98e81d699fd4d8dbaa210c3a722eac950b4ba1508e354efdf9cccd5889",  # noqa: E501
-    "trajectory_kernels.inverse_dynamics_kernel": "8aec4c4e25c6161384e7a4212769530358b23d9caf2dfb806e6b47a556b7cc30",  # noqa: E501
+    "trajectory_kernels.inverse_dynamics_kernel": "125eb7fe062e3ea31c9da732e53f1cce30bcf9dfe9bfb58dd1edde967c02b06e",  # noqa: E501
     "trajectory_kernels.matrix_vector_multiply_6x6": "00086faf13936989888986e40d576514fe8e3856d557892001951199d34b688e",  # noqa: E501
     "trajectory_kernels.trajectory_kernel": "df1e6b8d4ca2c7490f4d67e497ba59dc41d5aac195c7c4a81066a20c2e2c164c",  # noqa: E501
     "trajectory_kernels.trajectory_kernel_cache_friendly": "9302986ee8dc5596264e5a6665758ff4215cc436dcd4b328bdbb3b620cf8ca95",  # noqa: E501

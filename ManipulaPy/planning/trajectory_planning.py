@@ -14,7 +14,7 @@ Key optimizations:
 - Fused kernels to minimize memory bandwidth
 - Intelligent fallback to CPU when beneficial
 - 2D parallelization for better GPU utilization
-- Advanced kernel selection for 40x+ speedups
+- Kernel selection by problem size
 
 Copyright (c) 2025 Mohamed Aboelnasr
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
@@ -118,7 +118,7 @@ class OptimizedTrajectoryPlanning(
 ):
     """
     Highly optimized trajectory planning class with adaptive GPU/CPU execution,
-    memory pooling, and batch processing capabilities for 40x+ speedups.
+    memory pooling, and batch processing.
     """
 
     def __init__(
@@ -312,12 +312,6 @@ class OptimizedTrajectoryPlanning(
             _runtime.logger.info(
                 f"🚀 OptimizedTrajectoryPlanning initialized for {num_joints} joints"
             )
-            if target_speedup >= 40:
-                min_N_for_target = self.cpu_threshold // num_joints
-                _runtime.logger.info(
-                    f"💡 For {target_speedup}x speedup, use N ≥ "
-                    f"{min_N_for_target:,} trajectory points"
-                )
 
         _runtime.logger.info(
             "Optimised planner – CUDA enabled: %s (threshold %d, kernel: %s)",
@@ -411,7 +405,7 @@ class OptimizedTrajectoryPlanning(
             target_speedup_value = getattr(self, "target_speedup", 40.0)
             if target_speedup_value >= 40 and elements_per_sm < 10000:
                 _runtime.logger.debug(
-                    f"Problem size may not achieve {target_speedup_value}x speedup. "
+                    "Problem size may leave most of the GPU idle. "
                     f"Elements per SM: {elements_per_sm:.0f}, recommended: ≥10,000"
                 )
 

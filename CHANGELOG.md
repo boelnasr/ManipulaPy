@@ -37,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ManipulaPy at a given commit first, for Colab runs.
 
 ### Changed
+- **Runtime messages no longer promise a 40x GPU speedup.** No measured GPU
+  path is 40x faster than the CPU, and a default planner runs on the CPU, yet
+  the planner, the CUDA device check, `print_performance_recommendations` and
+  the CUDA-missing error quoted 40x, 10-20x or a heuristic "expected speedup"
+  range. They now say whether a problem fills the GPU and point at the
+  published measurements. Names and keys that carry the figure, such as
+  `setup_cuda_environment_for_40x_speedup` and the `recommended_for_40x`
+  config key, are unchanged.
 - **Joint gain shapes are stricter.** For an `n`-joint error vector, use a
   scalar, a length-one array, a vector of length `n` or an `(n, n)` gain
   matrix. Other shapes such as `(n, 1)` now raise `ValueError` instead of
