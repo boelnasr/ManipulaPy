@@ -187,7 +187,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   merge the child with every link fixed below it (parallel-axis theorem).
   Static links before the first joint and links behind other moving joints,
   such as gripper fingers, are unchanged. Of the bundled robots this changes
-  only `xarm6_with_gripper` (its 0.54 kg gripper base on `link6`).
+  only `xarm6_with_gripper` (its 0.54 kg gripper base on `link6`). The merge
+  does not depend on `tip_link`: links fixed below the tip link's body still
+  move with it, so `xarm6_with_gripper` with `tip_link="link6"` carries the
+  gripper base too.
 - **Manipulability ellipsoid radii are the singular values.** They were
   `1/sqrt(sigma)`, which put the longest axis on the least mobile direction
   and had the wrong units. The radii are now `sigma_i`, the semi-axes of the

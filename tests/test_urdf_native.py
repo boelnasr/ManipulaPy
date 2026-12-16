@@ -115,10 +115,10 @@ class TestJointTypes:
         cfg = np.array([10 * np.pi, -10 * np.pi])
         fk = robot.link_fk(cfg)  # Should not raise
 
-    def test_continuous_joint_limit_without_bounds_is_unbounded(self) -> None:
+    def test_continuous_joint_limit_without_bounds_defaults_to_pi(self) -> None:
         """A continuous <limit> with only effort and velocity, as in the
-        bundled Kinova Gen3, must not lock the joint at 0; explicit bounds,
-        as in the bundled Jaco, are kept."""
+        bundled Kinova Gen3, must not lock the joint at 0: it gets (-pi, pi).
+        Explicit bounds, as in the bundled Jaco, are kept."""
         from ManipulaPy.urdf import URDF
 
         robot = URDF.from_xml_string("""<?xml version="1.0"?>
