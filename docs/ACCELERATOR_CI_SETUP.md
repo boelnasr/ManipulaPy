@@ -32,10 +32,11 @@ and every job including the three CUDA axes is green. Phase 2 is not — the
 gate means swapping that one job back; `tpu-release.yml` calls the same
 `gpu-release-gate.yml`, so the GPU requirement is unaffected either way.
 
-TPU evidence is produced by the Colab route instead: the maintainer runs the
-TPU contract on a Colab TPU v5e with the colab CLI, by hand, and commits the
-log (see [Colab TPU runner](#colab-tpu-runner-evidence-not-a-gate)). It is
-evidence only; publishing is gated on GPU evidence alone.
+TPU evidence is produced by the Colab route instead: `tpu-colab.yml` runs the
+TPU contract on a Colab TPU v5e from a self-hosted runner while
+`TPU_RUNNER_ENABLED` is `true`, with no interactive sign-in (see
+[Colab TPU runner](#colab-tpu-runner-evidence-not-a-gate)). It is evidence
+only; publishing is gated on GPU evidence alone.
 
 There is a second reason worth naming. CuPy has never executed anywhere in this
 project — not in CI, not locally. Phase 1's stated acceptance is "existing suite
@@ -169,8 +170,10 @@ Set it to `true` only while the labelled runner is online. Leave it unset or
 an offline runner has already been assigned, so this variable is the assignment
 precondition, not a fallback.
 
-Fork pull requests never receive the self-hosted runner regardless: every GPU
-job additionally requires the PR head repository to equal `boelnasr/ManipulaPy`.
+Every GPU job also requires the PR head repository to equal
+`boelnasr/ManipulaPy`, so these jobs skip fork pull requests. That does not
+keep a fork's own workflow off the runner: the fork-workflow approval policy
+does (see [Colab TPU runner](#colab-tpu-runner-evidence-not-a-gate)).
 
 ### 1.5 Verify
 
@@ -200,7 +203,7 @@ results.
 ## Phase 2 — Google Cloud TPU gate
 
 This phase is blocked on the `v5litepod-1` quota (Phase 0). Until it is
-granted, TPU evidence comes from the Colab route (a manual colab CLI run, see
+granted, TPU evidence comes from the Colab route (`tpu-colab.yml`, see
 [Colab TPU runner](#colab-tpu-runner-evidence-not-a-gate)), and nothing here
 gates publication. The steps below stay as the plan for when the quota arrives.
 
@@ -314,11 +317,12 @@ jobs. The gate looks up a marker that does not exist yet and fails closed.
 Keep `GPU_RUNNER_ENABLED=true` through completion. If it flips to `false`
 mid-flight the marker becomes `skipped`, which is not evidence.
 
-TPU evidence is not part of this sequence, and comes before it. Run the TPU
-contract by hand on the reviewed release commit
-([C.7](#c7-run-the-contract-by-hand-the-current-route)), then commit its log
-under `docs/tpu_evidence/` in a commit that changes nothing outside the
-documentation. A failed or missing Colab run does not block `publish.yml`.
+TPU evidence is not part of the gate, but belongs between steps 3 and 4. With
+`TPU_RUNNER_ENABLED=true`, dispatch **TPU Colab Contract** on the tag
+([C.6](#c6-trigger-a-run)) so `tpu-axes-passed` lands on the released commit,
+and attach its `tpu-colab-<sha>-<attempt>` log to the GitHub Release: Actions
+keeps logs and artifacts for at most 90 days. A failed or missing Colab run
+does not block `publish.yml`.
 
 Anything that blocks publication: missing live GPU evidence. The Google Cloud
 TPU gate would also block on TPU capacity errors, reviewer approval timeout,
@@ -329,15 +333,15 @@ failure, but it is not wired into `publish.yml` today.
 
 ## Colab TPU runner (evidence, not a gate)
 
-**Status (2026-12-16): no `colab-tpu` runner is registered, and
-`tpu-colab.yml` runs only on `workflow_dispatch`.** A fork pull request can add
-a workflow of its own that targets any self-hosted runner of this public
-repository. The job's head-repository guard covers only `tpu-colab.yml`
-itself, so only the fork-workflow approval policy stood between fork code and
-the runner's Google credential. TPU evidence now comes from the manual run in
-[C.7](#c7-run-the-contract-by-hand-the-current-route). C.1–C.3 still set up
-the user, tools and credential that run uses; C.4–C.6 describe the runner and
-apply only if it is registered again.
+**Status (2026-12-16): the runner stays registered as an accepted risk, and
+the job runs only while the repository variable `TPU_RUNNER_ENABLED` is
+`true`.** A fork pull request can add a workflow of its own that targets any
+self-hosted runner of this public repository. The job's head-repository guard
+covers only `tpu-colab.yml` itself, so the fork-workflow approval policy is
+what stands between fork code and the runner's Google credential: never
+approve a fork run whose pull request changes anything under `.github/`.
+[C.7](#c7-run-the-contract-by-hand-fallback) is the fallback when the runner
+can't be used.
 
 `tpu-colab.yml` runs `scripts/run_tpu_contract_colab.py` on a Colab TPU v5e
 from a second self-hosted runner labelled `colab-tpu`, and reports the
@@ -456,16 +460,31 @@ Settings → Actions → Runners should now list `colab-tpu` as Idle.
 
 ### C.6 Trigger a run
 
-Actions → **TPU Colab Contract** → **Run workflow**, on the branch to test.
-The run tests that branch's head commit. This is the only trigger: the push
-and `tpu`-label pull request triggers were removed with the runner
-(2026-12-16).
+First switch the job on: Settings → Secrets and variables → Actions →
+**Variables**, `TPU_RUNNER_ENABLED` = `true`, or
+`gh variable set TPU_RUNNER_ENABLED --body true`. Set it only while the runner
+is online, and back to `false` when it isn't; while it isn't `true` the job is
+skipped, as the GPU jobs are without `GPU_RUNNER_ENABLED`. To take the runner
+itself offline, stop its service
+(`sudo systemctl stop actions.runner.boelnasr-ManipulaPy.colab-tpu.service`).
+With the switch on:
+
+- **By hand:** Actions → **TPU Colab Contract** → **Run workflow**, on the
+  branch or tag to test, or `gh workflow run tpu-colab.yml --ref <ref>`. The
+  run tests that ref's commit; on the release tag, `tpu-axes-passed` lands on
+  the released commit.
+- **On a pull request:** add the `tpu` label (create it once with
+  `gh label create tpu`). Each later push to the labelled pull request runs
+  again. Only pull requests from this repository qualify.
+- **Automatically:** every push to a `release/**` branch.
 
 A run takes about 35 minutes of TPU v5e time (36.5 minutes at accc7b9 on
 2026-12-14, the TPU assignment included) and spends compute units. Look
-at the `tpu-colab-<sha>-<attempt>` artifact for the full log. While the runner
-is offline, triggered runs wait in the queue and GitHub drops them after 24
-hours. That blocks nothing, because no gate reads the check.
+at the `tpu-colab-<sha>-<attempt>` artifact for the full log; Actions keeps it
+for at most 90 days, so attach the release run's log to the GitHub Release.
+If the switch is on while the runner is offline, triggered runs wait in the
+queue and GitHub drops them after 24 hours. That blocks nothing, because no
+gate reads the check.
 
 After a cancelled or timed-out run, check for a leftover VM as `gha-colab`:
 `colab --auth adc sessions`, then `colab --auth adc stop --all` if one is
@@ -475,13 +494,15 @@ A job condition in this repository's workflows does not keep fork code off a
 self-hosted runner: a fork pull request can add its own workflow that targets
 the runner's labels. The fork pull request workflow approval policy, set to
 require approval for all outside collaborators (Settings → Actions →
-General), is what does, which is why the runner is no longer registered here.
+General), is what does. Never approve a fork run whose pull request changes
+anything under `.github/`.
 
-### C.7 Run the contract by hand (the current route)
+### C.7 Run the contract by hand (fallback)
 
-Run the driver yourself as the user that holds the credential (`gha-colab`,
-set up in C.1–C.3), on the full SHA of the reviewed release commit. The
-commands match the workflow's run step:
+When the runner can't be used, run the driver yourself as the user that holds
+the credential (`gha-colab`, set up in C.1–C.3), on the full SHA of the
+reviewed release commit. This gives no GitHub check. The commands match the
+workflow's run step:
 
 ```bash
 sudo -iu gha-colab
@@ -591,6 +612,6 @@ Colab TPU runner (evidence only)
 - [ ] Account chosen: a dedicated one that has opened Colab once and has compute units, or your own (see above)
 - [ ] `gha-colab` user with a `700` home; colab CLI and gcloud installed for it
 - [ ] ADC created with the `colab readme` scopes; `colab --auth adc sessions` works
-- [ ] Runner deregistered (Settings → Actions → Runners) and its service stopped
-- [ ] Manual run (C.7) on the reviewed release commit: `RESULT: PASS`, driver identical
-- [ ] Log committed under `docs/tpu_evidence/` on its own; `git diff --name-only <tested SHA> <tag>` lists only documentation
+- [ ] Runner registered with only the `colab-tpu` label, installed as a service
+- [ ] `TPU_RUNNER_ENABLED=true` while the runner is online, `false` otherwise
+- [ ] Release: **TPU Colab Contract** dispatched on the tag, green, its log attached to the GitHub Release

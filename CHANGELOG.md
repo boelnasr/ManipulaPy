@@ -318,12 +318,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Package builds use the hash-locked build backend.** The build runs with
   `--no-isolation`, and the built wheel is installed with `--no-deps` from a
   hash-locked runtime set.
-- **The Colab TPU contract no longer runs on a self-hosted runner of this
-  repository.** A fork pull request can add a workflow that targets any
-  self-hosted runner of a public repository, and the `colab-tpu` runner held
-  a Google credential, so it was removed and `tpu-colab.yml` lost its push and
-  pull request triggers. TPU evidence now comes from a manual colab CLI run,
-  committed under `docs/tpu_evidence/`.
+- **The Colab TPU job has an on/off switch, like the GPU jobs.**
+  `tpu-colab.yml` runs only while the repository variable
+  `TPU_RUNNER_ENABLED` is `true`. The docs no longer claim that the jobs'
+  head-repository guard keeps fork code off the self-hosted runners: a fork
+  pull request can add a workflow that targets them, and only the
+  fork-workflow approval policy stops it.
 - **The GPU release gate counts only the GitHub Actions app's
   `gpu-axes-passed`.** A check-run of that name posted by another installed
   app no longer passes it.

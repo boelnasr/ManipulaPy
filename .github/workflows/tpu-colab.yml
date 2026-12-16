@@ -1,18 +1,21 @@
 name: TPU Colab Contract
 
 # Runs scripts/run_tpu_contract_colab.py on a Colab TPU v5e through the colab
-# CLI, from a self-hosted runner labelled `colab-tpu` on the owner's machine.
+# CLI, from the self-hosted runner labelled `colab-tpu` on the owner's machine.
 # This is evidence, not a gate: publish.yml and gpu-release-gate.yml do not read
 # tpu-axes-passed, and branch protection does not require it. Publishing stays
 # gated on live GPU evidence alone.
 #
-# Manual only, and since 2026-12-16 no `colab-tpu` runner is registered. A pull
+# Like the GPU jobs, the job runs only while the repository variable
+# TPU_RUNNER_ENABLED is 'true': set it only while the runner is online, or jobs
+# wait for the runner until GitHub drops them after 24 hours. The variable
+# decides whether CI uses the runner, not whether it can be reached. A pull
 # request from a fork can add its own workflow that targets any self-hosted
-# runner of this public repository, so this job's conditions never kept fork
-# code off the runner and its credential; only the fork-workflow approval
-# policy did. TPU evidence now comes from running the driver with the colab CLI
-# by hand (docs/ACCELERATOR_CI_SETUP.md, "Colab TPU runner", C.7). Dispatched
-# with no runner registered, the job waits until GitHub drops it after 24 hours.
+# runner of this public repository, and no condition here stops that; the
+# fork-workflow approval policy does. Keeping the runner registered is an
+# accepted risk (2026-12-16) on that basis: never approve a fork run whose pull
+# request changes anything under .github/. See CONTRIBUTING.md, "Self-hosted
+# Colab TPU runner".
 #
 # The Google credential is Application Default Credentials kept only on the
 # runner, under its own Linux user. This workflow uses no GitHub secret.
@@ -21,6 +24,12 @@ name: TPU Colab Contract
 
 on:
   workflow_dispatch:
+  workflow_call:
+  push:
+    branches: ["release/**"]
+  # Pull requests run only while they carry the `tpu` label; see the job's if.
+  pull_request:
+    types: [opened, synchronize, labeled]
 
 permissions:
   contents: read
@@ -36,6 +45,16 @@ concurrency:
 jobs:
   tpu-axes-passed:
     name: tpu-axes-passed
+    # The on/off switch, then the GPU jobs' guard, which skips fork pull
+    # requests in this workflow. A `labeled` event counts only for the `tpu`
+    # label itself, so adding another label to a tpu pull request does not
+    # start a second run.
+    if: >-
+      vars.TPU_RUNNER_ENABLED == 'true' &&
+      (github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'tpu') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'tpu')))
     runs-on: [self-hosted, colab-tpu]
     # The full run at accc7b9 (2026-12-14) took 36.5 minutes, assignment
     # included: the call-site suite alone took 14 minutes on TPU, most of it
@@ -46,8 +65,9 @@ jobs:
     # and the log upload.
     timeout-minutes: 80
     env:
-      # The head commit of the branch the run was dispatched on.
-      TESTED_SHA: ${{ github.sha }}
+      # On pull_request, GITHUB_SHA is the merge commit, which the driver's
+      # plain clone of the repository cannot check out; test the head commit.
+      TESTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
       LOG: tpu-colab.log
     steps:
       - name: Checkout the tested commit

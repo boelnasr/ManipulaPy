@@ -76,9 +76,11 @@ python -m sphinx -b html docs/source docs/build/html
   granted, so it runs on `workflow_dispatch` only.
 - **tpu-colab.yml** (*TPU Colab Contract*): runs
   `scripts/run_tpu_contract_colab.py` on a Colab TPU v5e through the colab CLI
-  from a self-hosted `colab-tpu` runner. It runs on `workflow_dispatch` only,
-  and no such runner is registered today, so TPU evidence comes from running
-  the driver by hand. Its check-run `tpu-axes-passed` is evidence only; see
+  from the self-hosted `colab-tpu` runner. It runs on `workflow_dispatch`,
+  `workflow_call`, pushes to `release/**`, and same-repository PRs labelled
+  `tpu`, and, like the GPU jobs, only while the repository variable
+  `TPU_RUNNER_ENABLED` is `true`. Its check-run `tpu-axes-passed` is evidence
+  only; see
   [Self-hosted Colab TPU runner](#self-hosted-colab-tpu-runner).
 - **lint.yml** (*Lint with flake8 and black*): `flake8 ManipulaPy tests --max-line-length=88` + `black --check`; auto-commits formatting fixes (`contents: write`).
 - **publish.yml** (*Publish to PyPI*): triggered when a GitHub **Release** is published; builds the sdist/wheel, waits for the GPU release gate, and uploads via PyPI **Trusted Publishing** (OIDC `id-token: write`, `pypi` environment) — no API token.
@@ -174,14 +176,19 @@ outcome. It is not a gate. `publish.yml` and `gpu-release-gate.yml` do not
 read it, and branch protection must not require it. Publishing stays gated on
 live GPU evidence alone.
 
-Since 2026-12-16 no `colab-tpu` runner is registered, and the workflow runs
-only on `workflow_dispatch`. The runner held a Google credential, and the
-job's head-repository guard could not keep a fork pull request's own workflow
-off it (see above), so it was taken off this public repository. TPU evidence
-for a release now comes from running the driver with the colab CLI by hand on
-the reviewed release commit and committing its log under `docs/tpu_evidence/`
-(section "Colab TPU runner", C.7, of
-[`docs/ACCELERATOR_CI_SETUP.md`](docs/ACCELERATOR_CI_SETUP.md)).
+Repository variable `TPU_RUNNER_ENABLED` switches the job on and off, as
+`GPU_RUNNER_ENABLED` does the GPU jobs: set it to `true` only while the runner
+is online (`gh variable set TPU_RUNNER_ENABLED --body true`), and to `false`
+otherwise, when the job is skipped. The variable decides whether CI uses the
+runner, not whether the runner can be reached. The runner holds a Google
+credential, and the job's head-repository guard cannot keep a fork pull
+request's own workflow off it (see above). Keeping it registered is an
+accepted risk (2026-12-16) that rests on the fork-workflow approval policy, so
+never approve a fork run whose pull request changes anything under
+`.github/`, and stop the runner's service while it is not needed. For a
+release, dispatch the workflow on the tag so `tpu-axes-passed` lands on the
+released commit, and attach its log to the GitHub Release: Actions keeps logs
+for at most 90 days.
 
 The workflow uses no GitHub secret. The colab CLI signs in with Application
 Default Credentials that live only on the runner and carry the
