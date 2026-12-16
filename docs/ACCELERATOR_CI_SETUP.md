@@ -488,7 +488,10 @@ gate reads the check.
 
 After a cancelled or timed-out run, check for a leftover VM as `gha-colab`:
 `colab --auth adc sessions`, then `colab --auth adc stop --all` if one is
-listed.
+listed. An allocation that timed out after the server assigned a TPU can be
+listed with no name, and `stop --all` may not stop it. Then stop it by the
+endpoint that `colab --auth adc sessions` lists (`colab stop --help` shows the
+option), and run `colab --auth adc sessions` again to confirm it is gone.
 
 A job condition in this repository's workflows does not keep fork code off a
 self-hosted runner: a fork pull request can add its own workflow that targets
@@ -502,7 +505,8 @@ anything under `.github/`.
 When the runner can't be used, run the driver yourself as the user that holds
 the credential (`gha-colab`, set up in C.1–C.3), on the full SHA of the
 reviewed release commit. This gives no GitHub check. The commands match the
-workflow's run step:
+workflow's run step. Start from your admin shell: `gha-colab` has no `sudo`, so
+if you are still in its shell after C.3, skip the first line.
 
 ```bash
 sudo -iu gha-colab
@@ -514,11 +518,17 @@ COLAB_CLI_REQUEST_TIMEOUT=1200 timeout --signal=INT --kill-after=2m 60m \
   colab --auth adc run --tpu v5e1 --timeout 900 \
   scripts/run_tpu_contract_colab.py "$SHA" 2>&1 | tee "$LOG"
 grep -a '^RESULT:' "$LOG" | tail -n 1   # must be RESULT: PASS (...)
-grep -a '^Driver:' "$LOG"               # must say "identical to"
+grep -a '^Driver:' "$LOG"               # see below
+sha256sum scripts/run_tpu_contract_colab.py
 ```
 
-The log is evidence only if its last `RESULT:` line is `RESULT: PASS` and
-its `Driver:` line says the running copy is identical to the tested one.
+The log is evidence only if its last `RESULT:` line is `RESULT: PASS` and its
+`Driver:` line ties the driver that ran to the tested commit. `colab run`
+executes the script without `__file__`, so the driver usually cannot read its
+running copy and prints `Driver: running copy not found; sha256 of <clone copy>
+is <digest>`. That digest must equal the `sha256sum` above: the local file is
+the copy `colab run` executed, and the clone's copy is the one at `$SHA`.
+`Driver: identical to ...` is also accepted; `DIFFERS from` is not.
 Copy it into `docs/tpu_evidence/` as your login user
 (`sudo cp /home/gha-colab/<log> docs/tpu_evidence/`, then `chown` it to
 yourself), and commit it on its own.
@@ -528,6 +538,7 @@ merge into `main` each make a new commit. So record, with the release, that
 only documentation changed in between:
 
 ```bash
+SHA=<the same full SHA>   # set in the gha-colab shell, not in this one
 git diff --name-only "$SHA" v1.5.0   # only docs/ files and CHANGELOG.md
 ```
 
