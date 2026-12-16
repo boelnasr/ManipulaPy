@@ -200,6 +200,12 @@ class TorchBackend(ArrayBackend):
         if isinstance(obj, torch.Tensor):
             return obj
         if isinstance(obj, np.ndarray):
+            if torch.compiler.is_compiling():
+                # TorchDynamo traces an ndarray as a tensor in disguise: its
+                # ``dtype`` is a ``torch.dtype`` and it has no ``strides``, so
+                # the host-array checks below do not apply (it is always
+                # native-order and ``from_numpy`` is traceable).
+                return torch.from_numpy(obj)
             obj = self._native_byteorder(obj)
             if any(stride < 0 for stride in obj.strides):
                 obj = np.ascontiguousarray(obj)

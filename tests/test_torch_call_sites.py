@@ -406,3 +406,37 @@ def test_inverse_dynamics_trajectory_cpu_keeps_autograd_under_torch():
         numeric[index] = (total(plus) - total(minus)) / (2 * eps)
     # float32 torque output limits the finite difference's accuracy.
     np.testing.assert_allclose(grad, numeric, rtol=1e-2, atol=1e-2)
+
+
+# --- torch.compile through the backend's array conversion ------------------
+@requires_torch
+@pytest.mark.parametrize("name", ["mass_matrix", "inverse_dynamics"])
+def test_dynamics_compile_under_torch_matches_eager(name):
+    """``torch.compile`` traces the dynamics through the torch backend.
+
+    Before the fix TorchDynamo raised ``AttributeError: 'torch.dtype' object
+    has no attribute 'byteorder'`` from the backend's NumPy conversion.
+    """
+    import torch
+
+    dyn = _dynamics()
+    if name == "mass_matrix":
+
+        def fn(q):
+            return dyn.mass_matrix(q)
+
+    else:
+
+        def fn(q):
+            zeros = np.zeros(3)
+            return dyn.inverse_dynamics(q, zeros, zeros, [0.0, 0.0, -9.81], np.zeros(6))
+
+    with use_backend("torch"):
+        # A NumPy argument is what Dynamo traces as an ndarray whose dtype is
+        # a ``torch.dtype``; the eager backend does not reproduce the failure,
+        # so compile with the default backend.
+        q = np.array([0.1, -0.2, 0.3])
+        expected = fn(q)
+        compiled = torch.compile(fn)(q)
+
+    np.testing.assert_allclose(_to_host(compiled), _to_host(expected), atol=1e-12)

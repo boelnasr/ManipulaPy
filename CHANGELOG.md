@@ -118,6 +118,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keep working, and will be removed in a later release.
 
 ### Fixed
+- **`torch.compile` can trace the torch backend's array conversion.**
+  Compiling `mass_matrix` or `inverse_dynamics` on the CPU torch backend
+  with a NumPy argument failed with `AttributeError: 'torch.dtype' object
+  has no attribute 'byteorder'`: TorchDynamo traces an ndarray as a tensor,
+  and the conversion asked it for NumPy-only host properties. It now hands
+  a traced ndarray straight to `torch.from_numpy`.
 - **URDF-built dynamics use each link's inertia about its centre of mass.**
   `URDF.extract_screw_axes` places each link's dynamics frame
   (`Mlist_per_link`) at its centre of mass, oriented by the `<inertial>`
