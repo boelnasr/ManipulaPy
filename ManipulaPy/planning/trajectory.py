@@ -388,6 +388,12 @@ class _GenerationMixin:
                 thetastart_batch, thetaend_batch, Tf, N, method
             )
 
+        # Same routing rule as joint_trajectory, over every point of the batch.
+        if not self._should_use_gpu(batch_size * N, num_joints):
+            return self._batch_joint_trajectory_cpu(
+                thetastart_batch, thetaend_batch, Tf, N, method
+            )
+
         # Print performance recommendations for batch processing
         total_work = batch_size * N * num_joints
         if total_work >= 50000:

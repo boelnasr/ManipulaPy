@@ -225,8 +225,10 @@ EXPECTED_HASHES = {
     "field_kernels.fused_potential_gradient_kernel": "afebfa8639fd3153a714f009b51fc046ddefe937d90351e77855e76c2fa4022a",  # noqa: E501
     "trajectory_kernels.batch_trajectory_kernel": "d12d4571b9a9a1a8f25a16c1eb415b70e0f4a75e10eecb4e8d156da4267838ac",  # noqa: E501
     "trajectory_kernels.cartesian_trajectory_kernel": "741a048b733cfdeeb6525971c6bc6810388049fd585b876c3cd1c05d434b3b4b",  # noqa: E501
-    "trajectory_kernels.forward_dynamics_kernel": "b68c1f0ba7fdf4e4f5ef6fd2d53b58d85e527b18b524ed4158c497ea77cac21b",  # noqa: E501
-    "trajectory_kernels.inverse_dynamics_kernel": "2f8a21b2ff128c3cdca9e5b4fe7dc72aadac8a4bd3ecd62162f75123420e6f3e",  # noqa: E501
+    # Re-baselined: both dynamics kernels' docstrings now mark them as
+    # deprecated placeholders; their code is unchanged.
+    "trajectory_kernels.forward_dynamics_kernel": "26606a98e81d699fd4d8dbaa210c3a722eac950b4ba1508e354efdf9cccd5889",  # noqa: E501
+    "trajectory_kernels.inverse_dynamics_kernel": "8aec4c4e25c6161384e7a4212769530358b23d9caf2dfb806e6b47a556b7cc30",  # noqa: E501
     "trajectory_kernels.matrix_vector_multiply_6x6": "00086faf13936989888986e40d576514fe8e3856d557892001951199d34b688e",  # noqa: E501
     "trajectory_kernels.trajectory_kernel": "df1e6b8d4ca2c7490f4d67e497ba59dc41d5aac195c7c4a81066a20c2e2c164c",  # noqa: E501
     "trajectory_kernels.trajectory_kernel_cache_friendly": "9302986ee8dc5596264e5a6665758ff4215cc436dcd4b328bdbb3b620cf8ca95",  # noqa: E501

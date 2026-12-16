@@ -155,9 +155,12 @@ class OptimizedTrajectoryPlanning(
 
         cuda_threshold     : None | int
             Min. (N × joints) before we bother launching the GPU.
-            • None → adaptive (default): 10, raised from the GPU's SM count,
-            and re-tuned by ``get_performance_stats()``
-            • int  → used exactly as given; 0 sends every problem to the GPU
+            • None → (default) joint, batch and Cartesian trajectories run on
+            the CPU path, which their GPU paths do not beat by 1.2x at any
+            measured size
+            • int  → used exactly as given for joint, batch and Cartesian
+            trajectories; 0 sends every problem to the GPU
+            Inverse and forward dynamics always run on the CPU path.
 
         memory_pool_size_mb: int | None
             If set, resize the global CUDA memory pool (in MB).
@@ -261,8 +264,8 @@ class OptimizedTrajectoryPlanning(
             _runtime.get_gpu_properties() if self.cuda_available else None
         )
 
-        # Only the default threshold adapts to the GPU; an explicit value is
-        # the caller's routing decision and is used as given.
+        # Only an explicit value routes to the GPU (_should_use_gpu); the
+        # default's adaptive cpu_threshold no longer decides anything.
         self._adaptive_threshold = cuda_threshold is None
         if not self._adaptive_threshold:
             self.cpu_threshold = cuda_threshold
@@ -363,10 +366,11 @@ class OptimizedTrajectoryPlanning(
     def _should_use_gpu(self, N: int, num_joints: int) -> bool:
         """Decide whether to dispatch a problem to the GPU.
 
-        Returns ``False`` when CUDA is unavailable or the total work
-        (``N * num_joints``) is below ``self.cpu_threshold``. Otherwise logs a
-        debug hint when the per-SM element count is unlikely to reach the
-        configured target speedup, then approves GPU execution.
+        Returns ``False`` for the default ``cuda_threshold=None``, when CUDA
+        is unavailable, or when the total work (``N * num_joints``) is below
+        ``self.cpu_threshold``. Otherwise logs a debug hint when the per-SM
+        element count is unlikely to reach the configured target speedup,
+        then approves GPU execution.
 
         Args:
             N (int): Number of trajectory points / timesteps.
@@ -381,6 +385,13 @@ class OptimizedTrajectoryPlanning(
         # read live, and use_cuda=False stays a hard CPU pin. Bare instances
         # built without __init__ fall back to their cuda_available flag.
         if getattr(self, "_forced_cpu", False):
+            return False
+        # cuda_threshold=None: every trajectory GPU path measured slower than
+        # its CPU path, or under 1.2x faster, so the default never takes one.
+        # Deciding here, not through cpu_threshold, keeps the EWMA re-tuning in
+        # get_performance_stats() from routing anything. Bare instances built
+        # without __init__ keep the historical cpu_threshold routing.
+        if getattr(self, "_adaptive_threshold", False):
             return False
         physical = getattr(self, "_physical_cuda", self.cuda_available)
         if not _runtime._cuda_routing_enabled(physical):
@@ -481,7 +492,8 @@ class OptimizedTrajectoryPlanning(
         if self.cuda_available:
             stats["memory_pool_stats"] = _runtime.get_memory_pool_stats()
 
-        # Simple EWMA auto-tune, for the default (adaptive) threshold only.
+        # Simple EWMA auto-tune, for the default (adaptive) threshold only;
+        # _should_use_gpu never routes that default on cpu_threshold.
         # Bare instances built without __init__ keep the historical tuning.
         if (
             getattr(self, "_adaptive_threshold", True)
@@ -740,16 +752,9 @@ class OptimizedTrajectoryPlanning(
                 "elements_per_second": (N * joints) / mean_time,
             }
 
-            # CPU comparison if requested (live routing check, mirroring
-            # _should_use_gpu: a stale flag or a use_cuda=False planner must
-            # not produce a CPU-vs-CPU "speedup" comparison)
-            if (
-                include_cpu_comparison
-                and not getattr(self, "_forced_cpu", False)
-                and _runtime._cuda_routing_enabled(
-                    getattr(self, "_physical_cuda", self.cuda_available)
-                )
-            ):
+            # CPU comparison if requested, and only after the case ran on the
+            # GPU: otherwise it would report a CPU-vs-CPU "speedup".
+            if include_cpu_comparison and results[name]["used_gpu"]:
                 # Force CPU execution
                 old_threshold = self.cpu_threshold
                 self.cpu_threshold = float("inf")  # Force CPU

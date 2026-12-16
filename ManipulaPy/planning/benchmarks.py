@@ -45,32 +45,8 @@ def create_optimized_planner(
     Returns:
         OptimizedTrajectoryPlanning: Configured planner instance
     """
-    # Auto-detect optimal settings via the central routing predicate so the
-    # factory's threshold choice cannot disagree with the planner's own
-    # backend-aware dispatch decision.
-    cuda_available = _runtime._cuda_routing_enabled(
-        _runtime.check_cuda_availability()
-    )
-
-    # Adaptive threshold based on target speedup and problem size
-    num_joints = len(joint_limits)
-
-    if cuda_available:
-        gpu_props = _runtime.get_gpu_properties()
-        if gpu_props:
-            sm_count = gpu_props["multiprocessor_count"]
-            if target_speedup >= 40:
-                threshold = max(50, int(sm_count * 10000 / num_joints))
-            elif target_speedup >= 20:
-                threshold = max(50, int(sm_count * 5000 / num_joints))
-            else:
-                threshold = max(50, int(sm_count * 1000 / num_joints))
-        else:
-            threshold = 1000
-    else:
-        threshold = float("inf")  # Never use GPU if not available
-
-    # Create planner with optimized settings
+    # The default threshold keeps trajectories on the CPU path, which no
+    # planner GPU path beats by 1.2x at any measured size.
     planner = OptimizedTrajectoryPlanning(
         serial_manipulator=serial_manipulator,
         urdf_path=urdf_path,
@@ -78,7 +54,7 @@ def create_optimized_planner(
         joint_limits=joint_limits,
         torque_limits=torque_limits,
         use_cuda=None,  # Auto-detect
-        cuda_threshold=threshold,
+        cuda_threshold=None,
         memory_pool_size_mb=gpu_memory_mb,
         enable_profiling=enable_profiling,
         auto_optimize=True,
@@ -87,8 +63,8 @@ def create_optimized_planner(
     )
 
     _runtime.logger.info(
-        f"Created optimized planner for {num_joints} joints, "
-        f"target: {target_speedup}x speedup, CUDA: {cuda_available}"
+        f"Created optimized planner for {len(joint_limits)} joints, "
+        f"target: {target_speedup}x speedup, CUDA: {planner.cuda_available}"
     )
 
     return planner

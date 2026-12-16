@@ -532,6 +532,14 @@ if CUDA_AVAILABLE:
         torque_limits,
     ) -> None:
         """
+        Deprecated placeholder, not used by the planner.
+
+        It is not inverse dynamics (per joint it returns
+        ``Glist[j, j, j] * ddtheta + Slist[j, j] * dtheta + 0.1 * g_z``), and
+        it does not compile with Numba 0.67.
+        ``OptimizedTrajectoryPlanning.inverse_dynamics_trajectory`` runs on
+        the CPU path instead. Kept only so existing imports keep working.
+
         FIXED: Inverse dynamics kernel with correct 10-parameter signature.
         Removed the problematic 'stream' parameter that was causing the mismatch.
 
@@ -618,7 +626,13 @@ if CUDA_AVAILABLE:
         ddthetamat,
         joint_limits,
     ) -> None:
-        """Forward dynamics kernel.
+        """Deprecated placeholder, not used by the planner.
+
+        It is not forward dynamics (per joint,
+        ``ddtheta = (tau - 0.1 * g_z) / Glist[j, j, j]``), and it does not
+        compile with Numba 0.67.
+        ``OptimizedTrajectoryPlanning.forward_dynamics_trajectory`` runs on
+        the CPU path instead. Kept only so existing imports keep working.
 
         Each thread integrates from the initial state up to its own ``t_idx``,
         avoiding the temporal data race in the previous version (which read
@@ -1109,11 +1123,11 @@ else:
         raise RuntimeError("CUDA cache-friendly trajectory kernel not available")
 
     def inverse_dynamics_kernel(*args: Any, **kwargs: Any) -> NoReturn:
-        """Raise because the CUDA inverse dynamics kernel is unavailable."""
+        """Raise: no CUDA. (Deprecated placeholder, not used by the planner.)"""
         raise RuntimeError("CUDA inverse dynamics kernel not available")
 
     def forward_dynamics_kernel(*args: Any, **kwargs: Any) -> NoReturn:
-        """Raise because the CUDA forward dynamics kernel is unavailable."""
+        """Raise: no CUDA. (Deprecated placeholder, not used by the planner.)"""
         raise RuntimeError("CUDA forward dynamics kernel not available")
 
     def cartesian_trajectory_kernel(*args: Any, **kwargs: Any) -> NoReturn:

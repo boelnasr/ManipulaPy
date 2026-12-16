@@ -31,7 +31,10 @@ from ManipulaPy.kinematics import SerialManipulator
 from ManipulaPy.potential_field import CollisionChecker, PotentialField
 from ManipulaPy.potential_field import fields as potential_field_fields
 import ManipulaPy.planning.trajectory_planning as traj_impl
-from ManipulaPy.planning.trajectory_planning import OptimizedTrajectoryPlanning
+from ManipulaPy.planning.trajectory_planning import (
+    OptimizedTrajectoryPlanning,
+    create_optimized_planner,
+)
 from ManipulaPy.singularity import Singularity
 
 
@@ -2837,22 +2840,79 @@ def test_gpu_capable_backend_dispatches_joint_trajectory_to_kernel(monkeypatch):
 _STUB_GPU = {"multiprocessor_count": 70, "max_threads_per_block": 1024}
 
 
-def _planner_on_stub_gpu(monkeypatch, **kwargs):
-    """Build a 6-joint planner that sees a usable 70-SM GPU."""
+def _stub_gpu(monkeypatch):
+    """Make the planner see a usable 70-SM GPU."""
     monkeypatch.setattr(
         traj_impl._runtime, "_cuda_routing_enabled", lambda _cuda_available: True
     )
     monkeypatch.setattr(
         traj_impl._runtime, "get_gpu_properties", lambda: dict(_STUB_GPU)
     )
+
+
+def _planner_on_stub_gpu(monkeypatch, joints=6, dynamics=None, **kwargs):
+    """Build a planner (6 joints by default) that sees a usable 70-SM GPU."""
+    _stub_gpu(monkeypatch)
     return OptimizedTrajectoryPlanning(
         None,
         "nonexistent.urdf",
-        None,
-        [(-5.0, 5.0)] * 6,
+        dynamics,
+        [(-5.0, 5.0)] * joints,
         auto_optimize=False,
         **kwargs,
     )
+
+
+def _record_gpu_entry_points(monkeypatch, planner):
+    """Record each GPU trajectory path the planner enters, in call order.
+
+    The joint and batch launchers and the Cartesian GPU step are replaced by
+    recorders returning zeros, so routing is observable without a device.
+    """
+    launched = []
+
+    def joint(thetastart, thetaend, Tf, N, method, **kwargs):
+        launched.append("joint_trajectory")
+        zeros = np.zeros((N, len(thetastart)), dtype=np.float32)
+        return zeros, zeros.copy(), zeros.copy()
+
+    def batch(thetastart_batch, thetaend_batch, Tf, N, method, **kwargs):
+        launched.append("batch_joint_trajectory")
+        batch_size, num_joints = thetastart_batch.shape
+        zeros = np.zeros((batch_size, N, num_joints), dtype=np.float32)
+        return zeros, zeros.copy(), zeros.copy()
+
+    def cartesian(pstart, pend, Tf, N, method):
+        launched.append("cartesian_trajectory")
+        zeros = np.zeros((N, 3), dtype=np.float32)
+        return zeros, zeros.copy()
+
+    monkeypatch.setattr(
+        traj_impl._runtime, "optimized_trajectory_generation_monitored", joint
+    )
+    monkeypatch.setattr(
+        traj_impl._runtime, "optimized_batch_trajectory_generation", batch
+    )
+    monkeypatch.setattr(planner, "_cartesian_trajectory_gpu", cartesian)
+    return launched
+
+
+def _trajectory_call(planner, method, n):
+    """One 6-joint trajectory call with n points (batch: 3 trajectories)."""
+    start = np.zeros(6)
+    end = np.full(6, 0.5)
+    xend = np.eye(4)
+    xend[:3, 3] = [0.3, 0.2, 0.1]
+    calls = {
+        "joint_trajectory": lambda: planner.joint_trajectory(start, end, 1.0, n, 5),
+        "batch_joint_trajectory": lambda: planner.batch_joint_trajectory(
+            np.tile(start, (3, 1)), np.tile(end, (3, 1)), 1.0, n, 5
+        ),
+        "cartesian_trajectory": lambda: planner.cartesian_trajectory(
+            np.eye(4), xend, 1.0, n, 5
+        ),
+    }
+    return calls[method]()
 
 
 def _record_cpu_and_gpu_timings(planner):
@@ -2924,6 +2984,154 @@ def test_numpy_backend_never_launches_joint_trajectory_kernel(monkeypatch):
     )
     traj = planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 8, 5)
     assert traj["positions"].shape == (8, 2)
+
+
+_TRAJECTORY_METHODS = [
+    "joint_trajectory",
+    "batch_joint_trajectory",
+    "cartesian_trajectory",
+]
+
+
+@pytest.mark.parametrize("method", _TRAJECTORY_METHODS)
+def test_default_cuda_threshold_keeps_trajectories_on_the_cpu_on_a_gpu(
+    monkeypatch, method
+):
+    """cuda_threshold=None never picks a trajectory GPU path, at any size.
+
+    Each GPU path is slower than its CPU path, or less than 1.2x faster, at
+    every size measured (CHANGELOG 1.5.0). 4,000 points is above the
+    SM-raised threshold (70 SMs x 1000 / 6 joints = 11,666 elements) for all
+    three methods, so the old default sent each of them to the GPU.
+    """
+    planner = _planner_on_stub_gpu(monkeypatch)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    _trajectory_call(planner, method, 4000)
+
+    assert launched == []
+    assert planner.performance_stats["cpu_calls"] == 1
+
+
+@pytest.mark.parametrize(
+    "method,elements_per_point",
+    [
+        ("joint_trajectory", 6),  # joints
+        ("batch_joint_trajectory", 18),  # 3 trajectories x 6 joints
+        ("cartesian_trajectory", 3),  # x, y, z
+    ],
+)
+def test_explicit_cuda_threshold_routes_trajectories_by_total_work(
+    monkeypatch, method, elements_per_point
+):
+    """An int threshold (#117) sends a call to the GPU iff its work reaches it."""
+    n = 8
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=n * elements_per_point)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    _trajectory_call(planner, method, n - 1)
+    assert launched == []
+
+    _trajectory_call(planner, method, n)
+    assert launched == [method]
+
+
+def test_performance_stats_cannot_move_a_default_planner_onto_the_gpu(monkeypatch):
+    """The EWMA re-tuning of cpu_threshold cannot route a None planner.
+
+    GPU timings like those earlier batch GPU calls recorded move the SM-raised
+    threshold (11,666) to 5,000, below this joint trajectory's 6,000 elements;
+    the old default then sent the call to the GPU.
+    """
+    planner = _planner_on_stub_gpu(monkeypatch)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+    _record_cpu_and_gpu_timings(planner)
+
+    planner.get_performance_stats()
+    assert planner.cpu_threshold == 5000
+    _trajectory_call(planner, "joint_trajectory", 1000)
+
+    assert launched == []
+
+
+@pytest.mark.parametrize(
+    "method", ["inverse_dynamics_trajectory", "forward_dynamics_trajectory"]
+)
+def test_dynamics_trajectories_ignore_cuda_threshold(monkeypatch, method):
+    """ID and FD stay on the CPU path even with cuda_threshold=0.
+
+    Their kernels are deprecated placeholders, not inverse or forward
+    dynamics, so no device memory may be taken for them.
+    """
+    allocations = []
+
+    def no_device_array(shape, dtype=None):
+        allocations.append(shape)
+        raise RuntimeError("device allocation")
+
+    monkeypatch.setattr(traj_impl._runtime, "get_cuda_array", no_device_array)
+    planner = _planner_on_stub_gpu(
+        monkeypatch, joints=2, dynamics=_planar_2r_dynamics(), cuda_threshold=0
+    )
+
+    _cupy_host_path_calls(planner)[method]()
+
+    assert allocations == []
+    assert planner.performance_stats["cpu_calls"] == 1
+
+
+def test_create_optimized_planner_keeps_trajectories_on_the_cpu_on_a_gpu(
+    monkeypatch,
+):
+    """The factory passes cuda_threshold=None, so it follows the default rule.
+
+    120,000 elements is above the threshold it used to pass on a 70-SM GPU
+    (70 x 10,000 / 6 = 116,666 for the default 40x target).
+    """
+    _stub_gpu(monkeypatch)
+    monkeypatch.setattr(
+        traj_impl._runtime, "setup_cuda_environment_for_40x_speedup", lambda: None
+    )
+    planner = create_optimized_planner(
+        None, "nonexistent.urdf", None, [(-5.0, 5.0)] * 6
+    )
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    _trajectory_call(planner, "joint_trajectory", 20_000)
+
+    assert launched == []
+
+
+def test_benchmark_performance_skips_the_cpu_comparison_without_a_gpu_run(
+    monkeypatch,
+):
+    """A case that ran on the CPU gets no CPU-vs-CPU "speedup"."""
+    planner = _planner_on_stub_gpu(monkeypatch)
+
+    results = planner.benchmark_performance(
+        test_cases=[{"N": 8, "joints": 6, "name": "cpu-run"}],
+        include_cpu_comparison=True,
+    )
+
+    assert results["cpu-run"]["used_gpu"] is False
+    assert "cpu_time" not in results["cpu-run"]
+    assert "actual_speedup" not in results["cpu-run"]
+
+
+def test_benchmark_performance_compares_a_gpu_run_with_the_cpu(monkeypatch):
+    """After a GPU run the comparison call is made once, on the CPU path."""
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=0)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    results = planner.benchmark_performance(
+        test_cases=[{"N": 8, "joints": 6, "name": "gpu-run"}],
+        include_cpu_comparison=True,
+    )
+
+    assert results["gpu-run"]["used_gpu"] is True
+    assert "cpu_time" in results["gpu-run"]
+    assert launched == ["joint_trajectory"] * 3  # the timed runs only
+    assert planner.cpu_threshold == 0  # restored after the comparison
 
 
 class _TrajectorySpyBackend(NumpyBackend):

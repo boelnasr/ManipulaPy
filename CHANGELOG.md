@@ -77,6 +77,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   numpy`). Robots built without `Mlist_per_link` keep the legacy path, its
   results and its warnings. Otherwise these methods no longer take
   `jax.jacfwd` of the mass matrix on a TPU; `partial_derivative` still does.
+- **The planner keeps trajectories on the CPU unless a GPU threshold is
+  given.** With the default `cuda_threshold=None`, `joint_trajectory`,
+  `batch_joint_trajectory` and `cartesian_trajectory` take their CPU paths
+  on a GPU host too: no GPU path is 1.2x faster than its CPU path at every
+  size measured. Before, the default sent problems above an SM-based
+  threshold to the GPU, `get_performance_stats()` re-tuned that threshold,
+  and batches went to the GPU whenever one was available. Now
+  `get_performance_stats()` no longer affects routing, and
+  `create_optimized_planner` passes `None` instead of its own SM-based
+  threshold. An integer `cuda_threshold` still routes these three methods
+  (#117, under Fixed). `inverse_dynamics_trajectory` and
+  `forward_dynamics_trajectory` always take the CPU path and ignore
+  `cuda_threshold`: their GPU kernels are placeholders (see Deprecated) that
+  fail to compile with Numba 0.67, so every GPU attempt fell back to the CPU
+  after the failed compile. `benchmark_performance` compares a case with the
+  CPU only when the case ran on the GPU, so it no longer reports CPU-vs-CPU
+  speedups. Measured on an RTX 5070 Ti under `use_backend("cupy")`, 6
+  joints, results left on the device, medians of interleaved calls after a
+  warm-up (GPU path vs CPU path): `joint_trajectory` 3.2 vs 1.7 ms at
+  N = 10,000, 19 vs 4.1 ms at 100,000 and 121 vs 30 ms at 1,000,000;
+  `batch_joint_trajectory` with 3 trajectories 1.3 vs 1.1 ms at 500 points
+  and 2.5 vs 1.9 ms at 10,000; `cartesian_trajectory` 147 vs 168 ms at
+  10,000 points and 1.46 vs 1.69 s at 100,000. The Cartesian GPU path moves
+  only the velocities and accelerations to the GPU; over three runs it was
+  1.01-1.20x faster at 10,000 points and 1.09-1.15x at 100,000.
+  **Behaviour change** on GPU hosts only: with the default threshold, a
+  large Cartesian trajectory under CuPy takes up to about 15% longer than
+  before; pass `cuda_threshold=0` to keep its GPU path. Without a GPU
+  nothing changes.
+
+### Deprecated
+- **`ManipulaPy.cuda_kernels.inverse_dynamics_kernel` and
+  `forward_dynamics_kernel` are deprecated.** Both are placeholders, not
+  inverse or forward dynamics: per joint they use one diagonal inertia entry
+  and `0.1 g_z` as gravity. They do not compile with Numba 0.67, and the
+  planner no longer launches them. They stay importable so existing imports
+  keep working, and will be removed in a later release.
 
 ### Fixed
 - **URDF-built dynamics use each link's inertia about its centre of mass.**
@@ -158,14 +195,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SM count × 1000 / joints` (500 below `target_speedup=40`), and
   `get_performance_stats()` re-tuned it into 50–5000 as a side effect. So
   `cuda_threshold=0` did not send small problems to the GPU, including in the
-  planner's own benchmarks. `cuda_threshold` now defaults to `None`, which
-  keeps that adaptive behaviour: 10, raised from the SM count, and re-tuned by
-  `get_performance_stats()`. An integer is used as given and never re-tuned.
+  planner's own benchmarks. An integer is now used as given and never
+  re-tuned. It covers joint, batch and Cartesian trajectories only: a call
+  goes to the GPU when its points times joints (every trajectory's points
+  for a batch, 3 per point for Cartesian) reach the threshold, so 0 sends
+  every such call there. `batch_joint_trajectory` used to go to the GPU
+  whenever one was available, whatever the threshold. Inverse and forward
+  dynamics ignore the threshold, and the default `None` keeps all of these
+  methods on the CPU (see the routing entry under Changed).
   **Behaviour change** on GPU hosts only: code that passes `cuda_threshold`
-  now gets exactly that threshold. That includes planners from
-  `create_optimized_planner`, which passes its own SM-based threshold:
-  `get_performance_stats()` no longer re-tunes it. Without a GPU nothing
-  changes.
+  now gets exactly that threshold. Without a GPU nothing changes.
 - **`Singularity.plot_workspace_monte_carlo` runs without a CUDA GPU
   (#118).** It always allocated CUDA device arrays, so it failed on CPU-only
   machines, including the default install, and in some environments crashed
