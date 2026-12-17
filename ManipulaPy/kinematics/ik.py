@@ -37,6 +37,11 @@ from ..utils.so3 import _log_angle, _pi_axis
 from . import ik_helpers
 from . import serial_manipulator as _runtime
 
+# |vee(R_err - R_err^T)| = 2 sin(angle), dimensionless, above which its sign is
+# a real direction. A target 1e-7 rad short of a half turn gives 2e-7; TPU noise
+# is a few 1e-9 to 1e-8.
+_HALF_TURN_VEE_FLOOR = 1e-7
+
 
 def _geometric_error(backend: Any, T_curr: Any, T_target: Any) -> Tuple[Any, Any, Any]:
     """Return the IK pose error ``[omega; p_target - p]`` and its two norms.
@@ -85,15 +90,25 @@ def _geometric_error(backend: Any, T_curr: Any, T_target: Any) -> Tuple[Any, Any
             / 2
         )
     elif abs(angle - _runtime.np.pi) < 1e-6:
-        # At a half turn vee(R_err - R_err^T) vanishes, so the axis comes from
-        # the symmetric part. The coordinate axis nearest to it, used before,
-        # is exact only when the true axis is a coordinate axis. n and -n are
-        # the same rotation here, and the overall sign _pi_axis would take from
-        # vee is rounding noise (~1e-16 on CPU, a few 1e-8 on the TPU), so two
-        # backends could step opposite ways. Take the selected column's own
-        # sign instead; inside the 1e-6 band a wrong overall sign misstates the
+        # At a half turn vee(R_err - R_err^T) = 2 sin(angle) n vanishes, so the
+        # axis comes from the symmetric part (the nearest coordinate axis is
+        # exact only for x, y or z). Its overall sign is the shortest direction
+        # when vee is real, as in MatrixLog3, so a target just short of a half
+        # turn is not stepped the wrong way (against a joint limit, say). At an
+        # exact half turn n and -n are one rotation and vee is rounding noise,
+        # which could send two backends opposite ways; there take the selected
+        # column's own sign. A wrong sign inside the 1e-6 band misstates the
         # error by at most 2e-6 rad, which the next iteration removes.
-        omega_err = angle * _pi_axis(R_err, vee_sign=False)
+        vee = backend.stack(
+            (
+                R_err[2, 1] - R_err[1, 2],
+                R_err[0, 2] - R_err[2, 0],
+                R_err[1, 0] - R_err[0, 1],
+            )
+        )
+        omega_err = angle * _pi_axis(
+            R_err, vee_sign=bool(backend.norm(vee) >= _HALF_TURN_VEE_FLOOR)
+        )
     else:
         axis = backend.stack(
             (

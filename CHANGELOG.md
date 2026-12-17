@@ -175,12 +175,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A half-turn orientation error uses the true axis.** At an angle of pi the
   iterative IK took the coordinate axis nearest to the rotation axis, which
   is exact only for x, y or z. The axis now comes from the symmetric part of
-  `R_err`. At an exact half turn `n` and `-n` are the same rotation, so the
-  step takes the sign of the selected axis column rather than the sign of
-  `R_err - R_err^T`, which there is rounding noise (a few 1e-8 on a TPU) and
-  could send two backends in opposite directions. Within the 1e-6 rad band
-  a wrong overall sign misstates the error by at most 2e-6 rad, which the
-  next iteration removes.
+  `R_err`. Its sign is the shortest direction, from `vee(R_err - R_err^T)`,
+  when that vector's norm is at least 1e-7 (a target just short of a half turn,
+  which a joint limit may allow in one direction only). Only at a half turn
+  within rounding noise (a few 1e-8 on a TPU), where `n` and `-n` are the same
+  rotation and the sign could send two backends opposite ways, does the step
+  take the sign of the selected axis column. Within the 1e-6 rad band a wrong
+  overall sign misstates the error by at most 2e-6 rad, which the next
+  iteration removes.
 - **`weight_position` and `weight_orientation` weight the least-squares step.**
   They scaled the error but not the Jacobian's rows, so a weight of `w` asked
   for `w` times the motion the error needs. With a weight of 3 or more, none

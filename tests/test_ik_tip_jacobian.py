@@ -141,6 +141,41 @@ def test_half_turn_step_ignores_the_sign_of_rounding_noise(
     np.testing.assert_allclose(np.linalg.norm(steps[0]), np.pi, atol=1e-7)
 
 
+@pytest.mark.parametrize("backend", ["numpy", "jax"])
+@pytest.mark.parametrize("axis", [(0.0, 0.0, 1.0), (3.0, 1.0, -1.0)])
+def test_half_turn_step_takes_the_shortest_direction_above_noise(backend, axis) -> None:
+    # 1e-7 short of a half turn vee(R - R^T) = 2e-7 n is real, not noise, and
+    # the step must follow it: a negative turn about n steps along -n.
+    if backend == "jax":
+        pytest.importorskip("jax")
+    axis = np.asarray(axis, dtype=float) / np.linalg.norm(axis)
+    target = np.eye(4)
+    target[:3, :3] = _rotation(axis, -(np.pi - 1e-7))
+    with use_backend(backend):
+        omega = ik._geometric_error(get_backend(), np.eye(4), target)[0][:3]
+    np.testing.assert_allclose(np.asarray(omega, dtype=float), -np.pi * axis, atol=1e-6)
+
+
+def test_ik_reaches_a_target_just_short_of_a_half_turn_within_limits() -> None:
+    # One z joint limited to [-pi, 0]: only -z is feasible, so a step along +z
+    # would clip back to 0 on every iteration.
+    robot = SerialManipulator(
+        M_list=np.eye(4),
+        omega_list=np.array([[0.0], [0.0], [1.0]]),
+        S_list=np.array([[0.0], [0.0], [1.0], [0.0], [0.0], [0.0]]),
+        B_list=np.array([[0.0], [0.0], [1.0], [0.0], [0.0], [0.0]]),
+        joint_limits=[(-np.pi, 0.0)],
+    )
+    target = np.eye(4)
+    target[:3, :3] = _rotation((0.0, 0.0, 1.0), -(np.pi - 1e-7))
+    eomg = 1e-6  # rad
+    theta, success, _ = robot.iterative_inverse_kinematics(
+        target, [0.0], eomg=eomg, ev=1e-6, max_iterations=20
+    )
+    assert success
+    assert theta[0] == pytest.approx(-(np.pi - 1e-7), abs=eomg)
+
+
 def _targets(robot: SerialManipulator, count: int, seed: int):
     """Reachable targets with a start 0.6 rad (per joint, at most) away.
 
