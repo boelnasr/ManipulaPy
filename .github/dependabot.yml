@@ -7,6 +7,12 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "ci"
+    groups:
+      # init, analyze and upload-sarif must run the same version: init and
+      # analyze bumped apart fail with "Loaded a configuration file for version
+      # X, but running version Y".
+      codeql-action:
+        patterns: ["github/codeql-action*"]
 
   # Hash-locked CI requirements (regenerated with .github/requirements/gen.sh).
   # Dependabot rewrites the pinned versions and hashes in the *.txt locks; the
@@ -25,6 +31,13 @@ updates:
       # numba past the bound pyproject.toml declares (see the "/" entry).
       - dependency-name: "numba"
         versions: [">=0.68"]
+      # torch pins its CUDA wheels exactly (torch 2.15.0 requires
+      # cuda-toolkit==13.2.2), so they move only with torch via gen.sh.
+      - dependency-name: "cuda-toolkit"
+      - dependency-name: "nvidia-*"
+      # The regression locks keep an older NumPy on purpose to cover the
+      # supported range, and NumPy 2.5 needs Python 3.12. NumPy moves via gen.sh.
+      - dependency-name: "numpy"
 
   # Keep Python dependencies up to date
   - package-ecosystem: "pip"
@@ -33,6 +46,9 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "deps"
+    # A library's ">=" floors stay where they are unless a release needs more;
+    # only open a pull request when a new version falls outside a declared range.
+    versioning-strategy: increase-if-necessary
     ignore:
       # numba carries a tighter NumPy pin than this project declares, so its
       # ceiling — not ours — decides the NumPy actually installed. Each new
