@@ -1990,9 +1990,9 @@ pycparser==3.11 \
     --hash=sha256:51d5a8ba2be0bbe440b99d2112604c95bbbc3c2748a64260186c541e1729cd80 \
     --hash=sha256:d875f09c3507d00e1aba0eecc6dcadc1352f30fff09dc6bff2f1c2935e97c2bc
     # via cffi
-pydata-sphinx-theme==0.19.0 \
-    --hash=sha256:148ba092bd6937b3321385dc482cc69a29ad2ede36547b4f010ade782bc6a062 \
-    --hash=sha256:5d7dfe3beb0facc88b5d78ff4a4c948f214cc0e03aae27e7fc58286e963b588b
+pydata-sphinx-theme==0.25.0 \
+    --hash=sha256:bfe6aa225d55ede16f2fff32ad2c6dce7d36b6815cce81900a32c5106f87d8db \
+    --hash=sha256:d007ed48d20bc6a55440a294e3528f019ec33d8a0b129445d8a6ee41b696c706
     # via manipulapy (pyproject.toml)
 pyflakes==4.0.3 \
     --hash=sha256:330ba92b8c1db2eb0b8f4068f6c58674e2649a99e334769aa50e3e9c5b11c23a \
