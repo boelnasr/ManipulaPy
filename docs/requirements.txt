@@ -25,7 +25,7 @@ matplotlib>=3.9.0,<4.0.0
 packaging>=26.4
 # Must stay inside Sphinx's own range: Sphinx 8.x requires docutils<0.22, so a
 # >=0.23 floor makes this file unresolvable rather than merely outdated.
-docutils>=0.20,<0.22
+docutils>=0.20,<0.24
 
 # For proper reStructuredText parsing
 Pygments>=2.21.0,<3.0.0
