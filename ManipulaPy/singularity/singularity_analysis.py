@@ -74,13 +74,14 @@ class Singularity:
 
     @staticmethod
     def _ellipsoid_axes(backend: Any, jacobian_part: Any) -> Tuple[Any, Any]:
-        """Return the ellipsoid axes and guarded radii for a Jacobian block.
+        """Return the ellipsoid axes and radii for a Jacobian block.
 
-        Dispatches the SVD and radii math through the caller's backend (passed
-        in so one backend instance serves the whole ellipsoid computation). The
-        singular-value spectrum is right-padded with zeros to the axis count so
-        ``radii`` scales every axis of ``U``, and the ``maximum(S, 1e-10)`` floor
-        preserves the existing divide-by-zero guard around degenerate axes.
+        The velocity ellipsoid ``{J qd : |qd| <= 1}`` has semi-axes ``sigma_i``
+        along the left singular vectors ``U_i``, since ``J v_i = sigma_i u_i``.
+        The SVD runs through the caller's backend (passed in so one backend
+        instance serves the whole ellipsoid computation). The singular-value
+        spectrum is right-padded with zeros to the axis count, so a block with
+        fewer columns than rows is flat along the missing axes.
 
         Args:
             backend: The active ArrayBackend captured by the caller.
@@ -88,14 +89,14 @@ class Singularity:
 
         Returns:
             Tuple ``(U, radii)`` in the backend's array type: ``U`` are the
-            ellipsoid axes and ``radii`` the reciprocal-root singular values.
+            ellipsoid axes and ``radii`` the singular values (m/s per rad/s
+            for the linear block, rad/s per rad/s for the angular block).
         """
         U, S, _ = backend.svd(jacobian_part, full_matrices=True)
         pad = U.shape[1] - S.shape[0]
         if pad > 0:
             S = backend.concatenate([S, backend.zeros(pad, dtype=S.dtype)])
-        radii = 1.0 / backend.sqrt(backend.maximum(S, 1e-10))
-        return U, radii
+        return U, S
 
     def manipulability_ellipsoid(
         self,
@@ -105,14 +106,23 @@ class Singularity:
         """
         Plot the manipulability ellipsoid for a given set of joint angles.
 
+        The linear ellipsoid uses the Jacobian from joint rates to the velocity
+        of the end-effector point (m/s), the angular one the angular rows of
+        the space Jacobian (rad/s).
+
         Parameters:
             thetalist (numpy.ndarray): Array of joint angles in radians.
             ax (matplotlib.axes._subplots.Axes3DSubplot, optional): Matplotlib 3D axis to plot on. Defaults to None.
         """
         backend = get_backend()
         J = backend.asarray(self.serial_manipulator.jacobian(thetalist, frame="space"))
-        J_v = J[:3, :]  # Linear velocity part of the Jacobian
-        J_w = J[3:, :]  # Angular velocity part of the Jacobian
+        # The space Jacobian is [omega; v], and its v rows move the point at the
+        # space origin; the end effector moves at v + omega x p.
+        position = backend.asarray(
+            self.serial_manipulator.forward_kinematics(thetalist)
+        )[:3, 3]
+        J_w = J[:3, :]
+        J_v = J[3:, :] + backend.cross(J_w.T, position[None, :]).T
 
         # Ellipsoid axis math (SVD + guarded radii) is dispatched through the
         # active backend; converted to host arrays for the matplotlib plotting.
@@ -168,56 +178,80 @@ class Singularity:
         """
         Estimate the robot workspace using Monte Carlo sampling.
 
+        Joint samples are drawn on the GPU when CUDA is available (as reported
+        by ``ManipulaPy.cuda_kernels.CUDA_AVAILABLE``) and with NumPy
+        otherwise. Both draws are uniform within the joint limits and seeded
+        with 1234, but they produce different samples.
+
         Parameters:
             joint_limits (list): A list of tuples representing the joint limits.
             num_samples (int, optional): Number of samples for Monte Carlo simulation. Defaults to 10000.
         """
-        # Initialize device arrays
-        joint_samples = cuda.device_array(
-            (num_samples, len(joint_limits)), dtype=np.float32
-        )
+        from ..cuda_kernels import CUDA_AVAILABLE
 
-        # Define the CUDA kernel for generating joint angles
-        @cuda.jit
-        def generate_joint_samples(rng_states, joint_limits, joint_samples) -> None:
-            """CUDA kernel filling joint_samples with uniform random angles.
+        if CUDA_AVAILABLE:
+            # Initialize device arrays
+            joint_samples = cuda.device_array(
+                (num_samples, len(joint_limits)), dtype=np.float32
+            )
 
-            Each thread maps to one sample row and draws a uniform random angle
-            per joint within its lower/upper limit.
+            # Define the CUDA kernel for generating joint angles
+            @cuda.jit
+            def generate_joint_samples(rng_states, joint_limits, joint_samples) -> None:
+                """CUDA kernel filling joint_samples with uniform random angles.
 
-            Args:
-                rng_states: xoroshiro128+ RNG state array (one state per thread),
-                    as produced by ``create_xoroshiro128p_states``.
-                joint_limits: (num_joints, 2) device array of (low, high) limits
-                    per joint, in radians.
-                joint_samples: (num_samples, num_joints) device array; in-place
-                    OUTPUT buffer written with the sampled joint angles in radians.
-            """
-            pos = cuda.grid(1)
-            if pos < joint_samples.shape[0]:
-                for i in range(joint_samples.shape[1]):
-                    low, high = joint_limits[i]
-                    joint_samples[pos, i] = (
-                        xoroshiro128p_uniform_float32(rng_states, pos) * (high - low)
-                        + low
-                    )
+                Each thread maps to one sample row and draws a uniform random angle
+                per joint within its lower/upper limit.
 
-        # Setup random states
-        rng_states = create_xoroshiro128p_states(num_samples, seed=1234)
-        device_joint_limits = cuda.to_device(np.array(joint_limits, dtype=np.float32))
+                Args:
+                    rng_states: xoroshiro128+ RNG state array (one state per thread),
+                        as produced by ``create_xoroshiro128p_states``.
+                    joint_limits: (num_joints, 2) device array of (low, high) limits
+                        per joint, in radians.
+                    joint_samples: (num_samples, num_joints) device array; in-place
+                        OUTPUT buffer written with the sampled joint angles in radians.
+                """
+                pos = cuda.grid(1)
+                if pos < joint_samples.shape[0]:
+                    for i in range(joint_samples.shape[1]):
+                        low, high = joint_limits[i]
+                        joint_samples[pos, i] = (
+                            xoroshiro128p_uniform_float32(rng_states, pos)
+                            * (high - low)
+                            + low
+                        )
 
-        # Launch kernel
-        threadsperblock = 256
-        blockspergrid = (num_samples + threadsperblock - 1) // threadsperblock
-        generate_joint_samples[blockspergrid, threadsperblock](
-            rng_states, device_joint_limits, joint_samples
-        )
+            # Setup random states
+            rng_states = create_xoroshiro128p_states(num_samples, seed=1234)
+            device_joint_limits = cuda.to_device(
+                np.array(joint_limits, dtype=np.float32)
+            )
 
-        # Copy joint samples to host and calculate workspace points
-        host_joint_samples = joint_samples.copy_to_host()
+            # Launch kernel
+            threadsperblock = 256
+            blockspergrid = (num_samples + threadsperblock - 1) // threadsperblock
+            generate_joint_samples[blockspergrid, threadsperblock](
+                rng_states, device_joint_limits, joint_samples
+            )
+
+            # Copy joint samples to host and calculate workspace points
+            host_joint_samples = joint_samples.copy_to_host()
+        else:
+            # No usable CUDA device, or NUMBA_DISABLE_CUDA=1.
+            limits = np.asarray(joint_limits, dtype=np.float64)
+            rng = np.random.default_rng(1234)
+            host_joint_samples = rng.uniform(
+                limits[:, 0], limits[:, 1], size=(num_samples, len(joint_limits))
+            )
+
+        # Either sampler gives host samples, but forward kinematics returns
+        # arrays of the active backend (device arrays under CuPy).
+        backend = get_backend()
         workspace_points = np.array(
             [
-                self.serial_manipulator.forward_kinematics(thetas)[:3, 3]
+                backend.to_numpy(
+                    self.serial_manipulator.forward_kinematics(thetas)[:3, 3]
+                )
                 for thetas in host_joint_samples
             ]
         )

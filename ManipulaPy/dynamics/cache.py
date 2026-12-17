@@ -7,6 +7,7 @@ from typing import Any, List, Tuple, Union
 import numpy as np
 from numpy.typing import NDArray
 
+from ..backend._platform import _is_jax_on_tpu
 from . import manipulator_dynamics as _runtime
 
 
@@ -27,8 +28,20 @@ class _CacheConcern:
         Central finite-difference approximation of dM/dtheta_k for
         every joint angle, cached so repeated calls avoid recomputing
         full mass matrices inside tight loops.
+
+        On a TPU (JAX backend with ``jax.default_backend() == "tpu"``) the
+        result is instead the exact ``jax.jacfwd`` of the mass matrix, in the
+        same layout ``[i, j, k] = dM_ij/dtheta_k``, and ``epsilon`` is unused.
         """
         backend = _runtime.get_backend()
+        if _is_jax_on_tpu(backend):
+            # TPU float64 is emulated with about 1e-8 relative error, which the
+            # central difference divides by epsilon into errors near 1e-2.
+            # Nothing is cached: the JAX backend is never concrete.
+            import jax
+
+            theta = backend.asarray(thetalist, dtype=backend.float64)
+            return jax.jacfwd(self.mass_matrix)(theta)
         use_cache = backend.is_concrete
         if use_cache:
             cache_key = self._concrete_cache_key(backend, thetalist) + (float(epsilon),)

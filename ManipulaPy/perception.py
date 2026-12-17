@@ -290,5 +290,5 @@ class Perception:
         try:
             if hasattr(self, "vision") and self.vision is not None:
                 self.vision.release()
-        except Exception:
+        except Exception:  # nosec B110  # __del__ must never raise
             pass

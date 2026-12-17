@@ -4,22 +4,14 @@
 User Guide
 ==========
 
-.. raw:: html
-
-   <p class="mp-lede">Task-oriented guides to every subsystem in ManipulaPy — from screw-theory
-   kinematics and rigid-body dynamics through GPU-accelerated planning, perception, and the
-   differentiable compute backends introduced in v1.4.</p>
-
-.. contents:: On this page
-   :local:
-   :depth: 1
-   :backlinks: none
+Learn how to build a robot model, plan motion, and run a simulation.
+Follow a :ref:`reading track <guide-reading-tracks>` or choose a topic below.
 
 Contents
 --------
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Core Robotics Fundamentals
 
    Kinematics
@@ -28,7 +20,7 @@ Contents
    URDF_Processor
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Motion Planning & Simulation
 
    Trajectory_Planning
@@ -39,18 +31,20 @@ Contents
    Potential_Field
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Perception & Intelligence
 
    vision
    Perception
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Advanced Topics
 
    Backends
    CUDA_Kernels
+
+.. _guide-reading-tracks:
 
 Reading tracks
 --------------
@@ -305,17 +299,17 @@ Quick reference
          <ul>
             <li><a href="../getting_started/index.html">Installation and first run</a></li>
             <li><a href="Kinematics.html#basic-forward-kinematics">First robot analysis</a></li>
-            <li><a href="URDF_Processor.html#loading-built-in-models">Built-in robot models</a></li>
-            <li><a href="Simulation.html#basic-simulation">Your first simulation</a></li>
+            <li><a href="URDF_Processor.html#using-built-in-models">Built-in robot models</a></li>
+            <li><a href="Simulation.html#basic-trajectory-simulation">Your first simulation</a></li>
          </ul>
       </div>
 
       <div class="mp-card">
          <span class="mp-kicker">Performance</span>
          <ul>
-            <li><a href="CUDA_Kernels.html#installation">CUDA setup</a></li>
+            <li><a href="CUDA_Kernels.html#installation-and-setup">CUDA setup</a></li>
             <li><a href="Trajectory_Planning.html#cuda-acceleration">GPU trajectories</a></li>
-            <li><a href="Dynamics.html#caching">Mass-matrix caching</a></li>
+            <li><a href="Dynamics.html#caching-for-performance">Mass-matrix caching</a></li>
             <li><a href="Backends.html">Choosing a backend</a></li>
          </ul>
       </div>
@@ -325,18 +319,18 @@ Quick reference
          <ul>
             <li><a href="Kinematics.html#inverse-kinematics">Solve inverse kinematics</a></li>
             <li><a href="Control.html#pid-control">Implement PID control</a></li>
-            <li><a href="Trajectory_Planning.html#joint-trajectories">Plan trajectories</a></li>
-            <li><a href="Collision_Checker.html#basic-collision-detection">Check collisions</a></li>
+            <li><a href="Trajectory_Planning.html#simple-joint-trajectory">Plan trajectories</a></li>
+            <li><a href="Collision_Checker.html#basic-collision-check">Check collisions</a></li>
          </ul>
       </div>
 
       <div class="mp-card">
          <span class="mp-kicker">Perception</span>
          <ul>
-            <li><a href="vision.html#camera-setup">Set up cameras</a></li>
-            <li><a href="Perception.html#obstacle-detection">Detect obstacles</a></li>
+            <li><a href="vision.html#basic-camera-setup">Set up cameras</a></li>
+            <li><a href="Perception.html#simple-obstacle-detection">Detect obstacles</a></li>
             <li><a href="Perception.html#data-flow-architecture">Data-flow pipeline</a></li>
-            <li><a href="vision.html#stereo-vision">Stereo processing</a></li>
+            <li><a href="vision.html#stereo-vision-pipeline">Stereo processing</a></li>
          </ul>
       </div>
 
@@ -344,9 +338,9 @@ Quick reference
          <span class="mp-kicker">Deeper</span>
          <ul>
             <li><a href="Control.html#computed-torque-control">Computed-torque control</a></li>
-            <li><a href="Singularity_Analysis.html#manipulability">Manipulability analysis</a></li>
-            <li><a href="Potential_Field.html#artificial-potential-fields">Potential-field planning</a></li>
-            <li><a href="CUDA_Kernels.html#custom-kernels">Custom CUDA kernels</a></li>
+            <li><a href="Singularity_Analysis.html#manipulability-ellipsoid-visualization">Manipulability analysis</a></li>
+            <li><a href="Potential_Field.html#introduction-to-potential-fields">Potential-field planning</a></li>
+            <li><a href="CUDA_Kernels.html#available-cuda-kernels">Custom CUDA kernels</a></li>
          </ul>
       </div>
    </div>

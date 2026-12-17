@@ -119,12 +119,12 @@ Jacobian Computation
 
 .. math::
    J_{s}(\boldsymbol\theta)
-     = \bigl[\,\mathrm{Ad}_{T_{0}^{-1}(\boldsymbol\theta)}\,\mathcal S_{1}\;,\;
-               \mathrm{Ad}_{T_{1}^{-1}(\boldsymbol\theta)}\,\mathcal S_{2}\;,\;
+     = \bigl[\,\mathrm{Ad}_{T_{0}(\boldsymbol\theta)}\,\mathcal S_{1}\;,\;
+               \mathrm{Ad}_{T_{1}(\boldsymbol\theta)}\,\mathcal S_{2}\;,\;
                \dots\;,\;
-               \mathrm{Ad}_{T_{n-1}^{-1}(\boldsymbol\theta)}\,\mathcal S_{n}\bigr]
+               \mathrm{Ad}_{T_{n-1}(\boldsymbol\theta)}\,\mathcal S_{n}\bigr]
 
-where
+where :math:`T_{0}` is the identity and
 
 .. math::
    T_{i}(\boldsymbol\theta)
@@ -249,6 +249,13 @@ Manual Definition
        # Extract omega_list for constructor
        omega_list = S_list[:3, :]
        
+       # Body frame screw axes: B = Ad_{M^-1} S. Needed for frame="body"
+       # (and the body Jacobian); they are not derived from S_list.
+       B_list = np.array([
+           [0, 0, 1, 0, L1 + L2, 0],
+           [0, 0, 1, 0, L2, 0]
+       ]).T  # Shape: (6, 2)
+       
        # Joint limits
        joint_limits = [(-np.pi, np.pi), (-np.pi, np.pi)]
        
@@ -256,6 +263,7 @@ Manual Definition
            M_list=M,
            omega_list=omega_list,
            S_list=S_list,
+           B_list=B_list,
            joint_limits=joint_limits
        )
        
@@ -296,7 +304,8 @@ Space vs Body Frames
 
    theta = np.array([0.2, 0.3])
 
-   # Both methods give the same result
+   # Both methods give the same pose, provided B_list is consistent with
+   # S_list (B = Ad_{M^-1} S). SerialManipulator does not derive it from S_list.
    T_space = robot.forward_kinematics(theta, frame="space")
    T_body = robot.forward_kinematics(theta, frame="body")
    
@@ -357,9 +366,9 @@ Basic Inverse Kinematics
 
    import numpy as np
 
-   # Define target pose
-   T_target = np.eye(4)
-   T_target[:3, 3] = [0.6, 0.2, 0.0]  # desired position
+   # Define a reachable target pose (the pose at known joint angles). A 2-DOF
+   # planar arm cannot reach an arbitrary 6-D pose, so IK would not converge.
+   T_target = robot.forward_kinematics(np.array([0.5, 0.3]))
    
    # Initial guess
    theta_initial = np.array([0.0, 0.0])
@@ -408,9 +417,9 @@ Key IK tuning parameters:
 
 - **damping**: Damped least-squares regularization (stability near singularities).
 - **step_cap**: Maximum norm of :math:`\Delta\theta` per iteration.
-- **weight_position / weight_orientation**: Scale translational vs rotational error in the solve.
+- **weight_position / weight_orientation**: Weight the translational vs rotational rows of each least-squares step. Each step solves for the end-effector point's motion, with rows ``J_v - [p]× J_ω``. On a six-joint arm away from singularities the weights barely change the step; they matter when the arm has fewer joints than the task or is near a singularity.
 - **adaptive_tuning**: Adjusts damping/step_cap on the fly when progress is slow.
-- **backtracking**: Tries scaled steps (1.0, 0.5, 0.25) to pick the best error reduction.
+- **backtracking**: Tries scaled steps (1.0, 0.5, 0.25, 0.125, 0.75) to pick the best error reduction.
 
 `smart_inverse_kinematics` enables adaptive/backtracking by default and accepts the same weighting knobs. You can also supply a cache to reuse good solutions:
 
@@ -420,8 +429,7 @@ Key IK tuning parameters:
    from ManipulaPy.ik_helpers import IKInitialGuessCache
 
    cache = IKInitialGuessCache(max_size=200)
-   T_target = np.eye(4)
-   T_target[:3, 3] = [0.6, 0.1, 0.0]
+   T_target = robot.forward_kinematics(np.array([0.4, 0.2]))  # reachable pose
 
    theta, success, iters = robot.smart_inverse_kinematics(
        T_target,
@@ -441,11 +449,8 @@ Multiple IK Solutions
 
    import numpy as np
 
-   def find_multiple_solutions(robot, target_pos, n_attempts=5):
-       """Find multiple IK solutions for the same target."""
-       
-       T_target = np.eye(4)
-       T_target[:3, 3] = target_pos
+   def find_multiple_solutions(robot, T_target, n_attempts=5):
+       """Find multiple IK solutions for the same target pose."""
        
        solutions = []
        
@@ -475,8 +480,8 @@ Multiple IK Solutions
        return solutions
    
    # Test multiple solutions
-   target = [0.5, 0.3, 0.0]
-   multiple_solutions = find_multiple_solutions(robot, target)
+   T_target = robot.forward_kinematics(np.array([0.5, 0.3]))  # reachable pose
+   multiple_solutions = find_multiple_solutions(robot, T_target)
    print(f"Found {len(multiple_solutions)} distinct solutions")
 
 Jacobian Matrix
@@ -562,10 +567,14 @@ End-Effector Velocity
    print(f"End-effector velocity: {V_ee}")
    
    # Decompose spatial velocity
-   linear_velocity = V_ee[:3]    # [vx, vy, vz]
-   angular_velocity = V_ee[3:]   # [ωx, ωy, ωz]
-   
-   print(f"Linear velocity: {linear_velocity} m/s")
+   # The twist is ordered [angular; linear], like the screw axes. In the space
+   # frame its linear part is the velocity of the body point at the space-frame
+   # origin; the end effector at p moves at v + omega x p.
+   angular_velocity = V_ee[:3]   # [ωx, ωy, ωz]
+   position = robot.forward_kinematics(theta)[:3, 3]
+   linear_velocity = V_ee[3:] + np.cross(angular_velocity, position)  # [vx, vy, vz]
+
+   print(f"End-effector linear velocity: {linear_velocity} m/s")
    print(f"Angular velocity: {angular_velocity} rad/s")
 
 Joint Velocities from Desired Motion
@@ -575,8 +584,13 @@ Joint Velocities from Desired Motion
 
    import numpy as np
 
-   # Desired end-effector motion
-   V_desired = np.array([0.1, 0.0, 0.0, 0.0, 0.0, 0.2])  # Move +X, rotate +Z
+   # Desired end-effector motion: turn about +Z while the end effector moves +X.
+   # Twist order is [ωx, ωy, ωz, vx, vy, vz]; in the space frame the linear part
+   # is the space-origin point's velocity, v_tip - omega x p.
+   omega = np.array([0.0, 0.0, 0.2])  # rad/s
+   v_tip = np.array([0.1, 0.0, 0.0])  # m/s
+   position = robot.forward_kinematics(theta)[:3, 3]
+   V_desired = np.concatenate([omega, v_tip - np.cross(omega, position)])
    
    # Compute required joint velocities
    theta_dot_required = robot.joint_velocity(theta, V_desired, frame="space")
@@ -668,8 +682,8 @@ Complete Workflow Example
        print(f"   End-effector position: {T[:3, 3]}")
        
        # 2. Inverse Kinematics
-       T_target = np.eye(4)
-       T_target[:3, 3] = [0.4, 0.2, 0.0]
+       # Reachable target: the pose at known joint angles
+       T_target = robot.forward_kinematics(np.array([0.2, 0.4, -0.1]))
        
        solution, success, iterations = robot.iterative_inverse_kinematics(
            T_desired=T_target,
@@ -697,8 +711,9 @@ Complete Workflow Example
        
        print(f"\n4. Velocity Kinematics:")
        print(f"   Joint velocities: {theta_dot} rad/s")
-       print(f"   EE linear velocity: {V_ee[:3]} m/s")
-       print(f"   EE angular velocity: {V_ee[3:]} rad/s")
+       p_ee = robot.forward_kinematics(theta)[:3, 3]
+       print(f"   EE angular velocity: {V_ee[:3]} rad/s")
+       print(f"   EE linear velocity: {V_ee[3:] + np.cross(V_ee[:3], p_ee)} m/s")
        
        return robot
    
@@ -767,7 +782,7 @@ Best Practices
 
 2. **Forward Kinematics**
 
-   - Both space and body frames give identical results
+   - Space and body frames give identical poses when ``B_list`` matches ``S_list``
    - Choose the frame that makes your calculations easier
 
 3. **Inverse Kinematics**

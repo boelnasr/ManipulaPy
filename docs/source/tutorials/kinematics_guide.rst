@@ -18,7 +18,7 @@ calculations in this tutorial.
 Before you begin
 ----------------
 
-Use Python 3.9+ and follow the :doc:`installation guide
+Use Python 3.11+ and follow the :doc:`installation guide
 <../getting_started/index>` to install ManipulaPy. The examples load the URDF
 from the installed package, so no robot download or repository-relative
 ``resources/`` path is needed. Joint angles are in radians and distances are in

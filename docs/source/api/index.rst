@@ -4,25 +4,16 @@
 API Reference Guide
 ===================
 
-Welcome to the low-level API reference for **ManipulaPy**.
-
-This section contains auto-generated documentation for all key modules, classes, and functions in the library, based on the actual Python source code using **Sphinx autodoc**.
-
-.. note::
-
-   - This section is **not a tutorial** – it’s for precise function/class definitions.
-
-   - For interactive examples and walkthroughs, see :ref:`tutorial-index`.
-   - For explanations, workflows, and configuration, see the :ref:`user_guide_index`.
+Look up class constructors, method signatures, parameters, and return values.
+For runnable examples, see the :doc:`tutorials <../tutorials/index>`.
+For implementation details, browse the :ref:`user_guide_index`.
 
 ---------------
 Module Overview
 ---------------
 
-.. rubric:: Core Manipulator Stack
-
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Core Modules
 
    kinematics
@@ -36,29 +27,23 @@ Module Overview
    urdf
    urdf_processor
 
-.. rubric:: Planning, Simulation & Optimization
-
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Planning & Simulation
 
    simulation
    potential_field
    cuda_kernels
 
-.. rubric:: Perception & Vision
-
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Perception Modules
 
    perception
    vision
 
-.. rubric:: Advanced Analysis
-
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Analysis Tools
 
    singularity

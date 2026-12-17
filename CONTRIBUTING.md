@@ -29,8 +29,9 @@ Thank you for your interest in contributing to ManipulaPy! We welcome contributi
 # Install in dev mode
 pip install -e ".[dev]"
 
-# Run all tests
-python -m pytest tests/ -v
+# Run all tests (the TPU contract needs a real TPU and fails closed anywhere
+# else, so CI excludes it; so do the commands here)
+python -m pytest tests/ -v --ignore=tests/test_tpu_contract.py -m "not tpu"
 
 # Run a single test file
 python -m pytest tests/test_kinematics.py -v
@@ -39,10 +40,10 @@ python -m pytest tests/test_kinematics.py -v
 python -m pytest tests/test_control.py::TestManipulatorController::test_pid_control -v
 
 # Run tests by marker
-python -m pytest tests/ -v -m "not (cuda or vision or simulation)"
+python -m pytest tests/ -v --ignore=tests/test_tpu_contract.py -m "not (tpu or cuda or gpu or vision or simulation)"
 
 # Run with coverage
-python -m pytest tests/ --cov=ManipulaPy --cov-report=term-missing
+python -m pytest tests/ --ignore=tests/test_tpu_contract.py -m "not tpu" --cov=ManipulaPy --cov-report=term-missing
 
 # Lint (check only)
 python -m black --check ManipulaPy/ tests/
@@ -59,30 +60,50 @@ python -m sphinx -b html docs/source docs/build/html
 
 ### CI/CD
 
-- **test.yml** (*CI Tests*): hosted NumPy, Torch-CPU, and JAX-CPU contracts plus
+- **test.yml** (*CI Tests*): runs on pushes and pull requests to `main`,
+  `develop` and `release/v1.4`, and on `v*.*.*` tags. Hosted NumPy, Torch-CPU, and
+  JAX-CPU contracts, the full non-TPU regression suite on Python 3.11–3.14, plus
   CuPy, Torch-CUDA, and JAX-CUDA contracts on the self-hosted GPU runner. Every
   axis runs the public-API freeze; Torch/JAX axes also run gradient contracts.
 - **gpu-release-gate.yml** (*GPU Release Gate*): reusable job that requires a
-  successful `gpu-axes-passed` check-run for the exact release SHA. Called by
+  successful `gpu-axes-passed` check-run from the GitHub Actions app for the
+  exact release SHA. Called by
   both `publish.yml` and `tpu-release.yml` so they read the same evidence.
 - **tpu-release.yml** (*TPU Release Contract*): reviewer-approved Google Cloud
   TPU validation for the exact commit. It runs the GPU release gate first, then
   provisions one `v5litepod-1`, uploads JUnit evidence, and always tears the TPU
   down. **Not yet wired into `publish.yml`** — the `v5litepod-1` quota is not
   granted, so it runs on `workflow_dispatch` only.
+- **tpu-colab.yml** (*TPU Colab Contract*): runs
+  `scripts/run_tpu_contract_colab.py` on a Colab TPU v5e through the colab CLI
+  from the self-hosted `colab-tpu` runner. It runs on `workflow_dispatch`,
+  `workflow_call`, pushes to `release/**`, and same-repository PRs labelled
+  `tpu`, and, like the GPU jobs, only while the repository variable
+  `TPU_RUNNER_ENABLED` is `true`. Its check-run `tpu-axes-passed` is evidence
+  only; see
+  [Self-hosted Colab TPU runner](#self-hosted-colab-tpu-runner).
 - **lint.yml** (*Lint with flake8 and black*): `flake8 ManipulaPy tests --max-line-length=88` + `black --check`; auto-commits formatting fixes (`contents: write`).
 - **publish.yml** (*Publish to PyPI*): triggered when a GitHub **Release** is published; builds the sdist/wheel, waits for the GPU release gate, and uploads via PyPI **Trusted Publishing** (OIDC `id-token: write`, `pypi` environment) — no API token.
 - **draft-pdf.yml**: builds the JOSS `paper.pdf` on `v*` tags and attaches it to the release.
 - **codeql.yml** (*CodeQL Advanced*) and **scorecard.yml** (*Scorecard supply-chain security*): security analysis on push/PR plus weekly schedules.
+
+Workflow `pip install`s are hash-locked (`pip install --require-hashes -r
+.github/requirements/<name>.txt`, then the project with `--no-deps
+--no-build-isolation -e .`), with one exception: `scripts/run_tpu_contract_colab.py`,
+which `tpu-colab.yml` and `tpu-release.yml` run on a Colab or TPU VM, installs
+`.[dev,jax-tpu]` there with a plain `pip install -e`. After changing dependencies in `pyproject.toml` or a
+pin in `.github/requirements/*.in`, regenerate the locks with
+`bash .github/requirements/gen.sh` (needs `uv`) and commit the `*.txt` files.
+Dependabot also opens update PRs for them.
 
 ### Code Review & Branch Protection
 
 - All changes to `main` land through a pull request. Direct pushes are disabled by
   branch protection.
 - A PR is mergeable only once its required checks are green: `numpy-cpu`,
-  `torch-cpu`, `jax-cpu`, `non-tpu-regression (3.9)`,
-  `non-tpu-regression (3.10)`, `non-tpu-regression (3.11)`,
-  `non-tpu-regression (3.12)`, `build-check`, and
+  `torch-cpu`, `jax-cpu`, `non-tpu-regression (3.11)`,
+  `non-tpu-regression (3.12)`, `non-tpu-regression (3.13)`,
+  `non-tpu-regression (3.14)`, `build-check`, and
   `Code Linting and Autoformat`. The
   self-hosted GPU checks are day-to-day opt-in checks and become mandatory
   exact-SHA evidence through the release gate described below.
@@ -104,11 +125,13 @@ JUnit no-skips check is fail-closed.
 
 The runner host must provide:
 
-- a supported NVIDIA driver, CUDA 12 runtime/toolkit, `nvidia-smi`, and visible
-  `/dev/nvidia*` devices;
+- an NVIDIA driver of 580 or newer (the Torch lock is built for CUDA 13.2), a GPU
+  of compute capability 7.5 or newer, a system CUDA 12 toolkit for CuPy's NVRTC
+  (12.8 or newer for Blackwell), `nvidia-smi`, and visible `/dev/nvidia*` devices;
 - Python 3.12 and the normal GitHub runner build prerequisites; and
-- enough isolated disk space for the jobs to install `.[dev,cuda]`,
-  `.[dev,pytorch]`, and `.[dev,jax-cuda]` without reusing a stale environment.
+- enough isolated disk space for the jobs to install the hash-locked
+  `gpu-cupy.txt`, `test-torch.txt`, and `gpu-jax.txt` (the `cuda`, `pytorch` and
+  `jax-cuda` extras with `dev`) without reusing a stale environment.
 
 Before enabling jobs, verify `nvidia-smi`, a CuPy allocation, both
 `torch.cuda.is_available()` and a CUDA tensor, and `jax.devices()` with
@@ -125,19 +148,58 @@ runner. Repository variable `GPU_RUNNER_ENABLED` is the assignment precondition:
    offline. GPU jobs and `gpu-axes-passed` are skipped at the job boundary.
 2. Set it to `true` only while the labeled runner is online. The three live
    CUDA jobs must pass before `gpu-axes-passed` succeeds.
-3. For a release commit or `v1.4.*` tag, keep it `true` through completion. The
+3. For a release commit or `v1.5.*` tag, keep it `true` through completion. The
    TPU release workflow looks up `gpu-axes-passed` for the exact release SHA and
    fails closed if the check is absent, skipped, pending, cancelled, or failed.
 
-Fork pull requests never receive a self-hosted runner, even when
-`GPU_RUNNER_ENABLED=true`: every GPU job also requires the pull request head
-repository to equal `boelnasr/ManipulaPy`. Run fork contributions only on the
-hosted CPU and non-TPU regression jobs until their changes have landed on a
-trusted branch.
+The GPU jobs skip fork pull requests, even when `GPU_RUNNER_ENABLED=true`:
+every GPU job also requires the pull request head repository to equal
+`boelnasr/ManipulaPy`. That guard covers only this repository's own jobs. A
+fork pull request can add a workflow of its own that targets the runner's
+labels, and what keeps it off the runner is the fork-workflow approval policy
+(Settings → Actions → General: approval for all outside collaborators). Do not
+approve a fork run whose pull request adds or changes anything under
+`.github/`. Run fork contributions only on the hosted CPU and non-TPU
+regression jobs until their changes have landed on a trusted branch.
 
 Branch protection may treat the skipped day-to-day marker as neutral, but a
 skipped marker is never release evidence. Record the live Actions URL in the
 release checklist before starting the TPU workflow.
+
+### Self-hosted Colab TPU runner
+
+`tpu-colab.yml` targets exactly `runs-on: [self-hosted, colab-tpu]`: a second
+runner on the maintainer's machine that drives the colab CLI, while the TPU
+work runs on Colab. Its job, `tpu-axes-passed`, passes only when the driver
+log's last `RESULT:` line is `RESULT: PASS`, and uploads that log on every
+outcome. It is not a gate. `publish.yml` and `gpu-release-gate.yml` do not
+read it, and branch protection must not require it. Publishing stays gated on
+live GPU evidence alone.
+
+Repository variable `TPU_RUNNER_ENABLED` switches the job on and off, as
+`GPU_RUNNER_ENABLED` does the GPU jobs: set it to `true` only while the runner
+is online (`gh variable set TPU_RUNNER_ENABLED --body true`), and to `false`
+otherwise, when the job is skipped. The variable decides whether CI uses the
+runner, not whether the runner can be reached. The runner holds a Google
+credential, and the job's head-repository guard cannot keep a fork pull
+request's own workflow off it (see above). Keeping it registered is an
+accepted risk (2026-12-16) that rests on the fork-workflow approval policy, so
+never approve a fork run whose pull request changes anything under
+`.github/`, and stop the runner's service while it is not needed. For a
+release, dispatch the workflow on the tag so `tpu-axes-passed` lands on the
+released commit, and attach its log to the GitHub Release: Actions keeps logs
+for at most 90 days.
+
+The workflow uses no GitHub secret. The colab CLI signs in with Application
+Default Credentials that live only on the runner and carry the
+`cloud-platform` scope. A dedicated Google account with no Cloud projects or
+billing is the safer choice, but a fresh one timed out in TPU allocation
+here (cause unconfirmed); this repository's runner uses the owner's own
+account, an accepted risk
+(2026-12-14). Either way the runner runs as its own Linux user so other
+runners' jobs cannot read the credential. Setup and checks:
+[`docs/ACCELERATOR_CI_SETUP.md`](docs/ACCELERATOR_CI_SETUP.md), section
+"Colab TPU runner".
 
 ### Google Cloud TPU release gate
 
@@ -178,7 +240,7 @@ gcloud iam workload-identity-pools providers create-oidc github-manipulapy \
   --display-name="boelnasr/ManipulaPy releases" \
   --issuer-uri="https://token.actions.githubusercontent.com" \
   --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-  --attribute-condition="assertion.repository == 'boelnasr/ManipulaPy' && (assertion.ref == 'refs/heads/release/v1.4' || assertion.ref.startsWith('refs/tags/v1.4'))"
+  --attribute-condition="assertion.repository == 'boelnasr/ManipulaPy' && (assertion.ref == 'refs/heads/release/v1.5.0' || assertion.ref.startsWith('refs/tags/v1.5'))"
 
 gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" \
   --project="$PROJECT_ID" \
@@ -198,7 +260,7 @@ Confirm the service account has only `roles/tpu.admin`,
 `roles/compute.viewer`, and `roles/iam.serviceAccountUser` at the project level,
 plus `roles/iam.workloadIdentityUser` on the service account. The provider
 condition must remain exactly repository `boelnasr/ManipulaPy` and either branch
-`refs/heads/release/v1.4` or tag prefix `refs/tags/v1.4`.
+`refs/heads/release/v1.5.0` or tag prefix `refs/tags/v1.5`.
 
 Create these GitHub repository variables (Settings → Secrets and variables →
 Actions → Variables):
@@ -210,8 +272,8 @@ Actions → Variables):
 - `GCP_TPU_ZONE`: exactly `europe-west4-b`.
 
 Create the protected GitHub environment `tpu-release`. Require maintainer
-reviewer approval and restrict deployments to branch `release/v1.4` and tags
-matching `v1.4.*`. The workflow has concurrency group
+reviewer approval and restrict deployments to branch `release/v1.5.0` and tags
+matching `v1.5.*`. The workflow has concurrency group
 `manipulapy-tpu-release`, does not cancel an in-progress run, and times out after
 60 minutes.
 

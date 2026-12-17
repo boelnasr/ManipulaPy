@@ -10,7 +10,7 @@ Copyright (c) 2025 Mohamed Aboelnasr
 
 import logging
 import re
-import subprocess
+import subprocess  # nosec B404  # xacro CLI only; list argv, no shell
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -130,7 +130,9 @@ class XacroProcessor:
                     )
                 cmd.append(f"{key_str}:={value_str}")
 
-        result = subprocess.run(
+        # list argv, no shell; keys are regex-validated and values are
+        # rejected for shell metacharacters and flag-like prefixes above.
+        result = subprocess.run(  # nosec B603
             cmd,
             capture_output=True,
             text=True,
@@ -211,7 +213,6 @@ class XacroProcessor:
             stripped rather than expanded.
         """
         import re
-        import xml.etree.ElementTree as ET
 
         content = filename.read_text(encoding="utf-8")
 

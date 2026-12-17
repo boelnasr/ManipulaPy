@@ -980,7 +980,7 @@ class Vision:
             if hasattr(self, "release"):
                 self.release()
 
-        except Exception:
+        except Exception:  # nosec B110  # destructor must not raise
             # Silently ignore ALL exceptions during destruction
             # The destructor should never raise exceptions
             pass

@@ -29,7 +29,7 @@ The fastest way to get started:
 .. note::
    As of v1.3.2, the default install is intentionally lightweight — it
    pulls only the core numerical/plotting stack (NumPy, SciPy, matplotlib,
-   numba, pillow). Heavier or platform-specific dependencies such as
+   numba, pillow, defusedxml). Heavier or platform-specific dependencies such as
    ``pybullet``, ``opencv-python``, ``torch``, ``scikit-learn``, and ``trimesh``
    now live in optional extras (see below) so that the base
    install succeeds on minimal images and platforms without prebuilt wheels
@@ -67,18 +67,20 @@ If you want to contribute or modify the library:
 .. note::
    **System Requirements:**
 
-   - Python 3.9 or higher
-   - Core (auto-installed): NumPy, SciPy, matplotlib, numba, pillow
+   - Python 3.11 or higher
+   - Core (auto-installed): NumPy, SciPy, matplotlib, numba, pillow, defusedxml
    - Optional extras (install on demand):
 
      - ``[simulation]`` — PyBullet physics simulation
      - ``[urdf]`` — trimesh-based URDF mesh loading
      - ``[vision]`` — OpenCV, Ultralytics/YOLO, PyTorch
      - ``[ml]`` — PyTorch + scikit-learn for learning-based components
-     - ``[cuda]`` — CuPy (CUDA 12.x) for GPU acceleration
+     - ``[cuda]`` — CuPy 13.x (CUDA 12.x) for GPU acceleration
      - ``[pytorch]`` — PyTorch compute backend (new in v1.4)
      - ``[jax-cpu]`` / ``[jax-cuda]`` — JAX compute backend (new in v1.4)
-     - ``[all]`` — everything above except ``[jax-cuda]``
+     - ``[jax-tpu]`` — JAX compute backend on TPU, Linux and Python 3.12+ only
+       (new in v1.5)
+     - ``[all]`` — everything above except ``[jax-cuda]`` and ``[jax-tpu]``
 
 .. tip::
    The ``[pytorch]`` and ``[jax-cpu]`` / ``[jax-cuda]`` extras select an
@@ -163,7 +165,10 @@ Your First Trajectory
 GPU-accelerated planning
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-Plan smooth robot motions with CUDA acceleration:
+Plan smooth robot motions with CUDA acceleration. The CUDA kernels launch
+only when the CuPy backend is active (``from ManipulaPy.backend import
+set_backend; set_backend("cupy")``); with the default NumPy backend the same
+code runs on the CPU:
 
 .. code-block:: python
 

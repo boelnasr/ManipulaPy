@@ -1,0 +1,131 @@
+{
+  "meta": {
+    "backend": "numpy",
+    "device_arg": "cpu",
+    "device": {
+      "platform": "cpu",
+      "device_kind": "cpu"
+    },
+    "robot": "panda",
+    "dof": 8,
+    "dtype": "float64",
+    "manipulapy": "1.5.0",
+    "numpy": "2.5.5",
+    "python": "3.12.15",
+    "host_cpu_count": 16,
+    "pip": null,
+    "min_reps": 5,
+    "min_time_s": 0.5,
+    "date_utc": "2026-12-16T22:43:54Z"
+  },
+  "results": [
+    {
+      "op": "forward_kinematics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.0002507439930923283,
+      "median_s": 0.00018513298709876835,
+      "reps": 2455,
+      "per_item_s": 0.00018513298709876835
+    },
+    {
+      "op": "jacobian",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.00036476601962931454,
+      "median_s": 0.0003215999895473942,
+      "reps": 1488,
+      "per_item_s": 0.0003215999895473942
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.0030192020058166236,
+      "median_s": 0.0025060689949896187,
+      "reps": 199,
+      "per_item_s": 0.0025060689949896187
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.0014378729974851012,
+      "median_s": 0.0011343279911670834,
+      "reps": 432,
+      "per_item_s": 0.0011343279911670834
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "eager_loop",
+      "n": 100,
+      "first_s": 0.01951006698072888,
+      "median_s": 0.020101893504033796,
+      "reps": 26,
+      "per_item_s": 0.00020101893504033796
+    },
+    {
+      "op": "jacobian",
+      "mode": "eager_loop",
+      "n": 100,
+      "first_s": 0.033207364002009854,
+      "median_s": 0.03486343100667,
+      "reps": 15,
+      "per_item_s": 0.0003486343100667
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "eager_loop",
+      "n": 100,
+      "first_s": 0.24926982299075462,
+      "median_s": 0.2521139569871593,
+      "reps": 5,
+      "per_item_s": 0.0025211395698715934
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "eager_loop",
+      "n": 100,
+      "first_s": 0.1213612059946172,
+      "median_s": 0.1170943220204208,
+      "reps": 5,
+      "per_item_s": 0.001170943220204208
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "eager_loop",
+      "n": 1000,
+      "first_s": 0.21957717099576257,
+      "median_s": 0.2517708050145302,
+      "reps": 5,
+      "per_item_s": 0.0002517708050145302
+    },
+    {
+      "op": "jacobian",
+      "mode": "eager_loop",
+      "n": 1000,
+      "first_s": 0.34959917498053983,
+      "median_s": 0.34069919600733556,
+      "reps": 5,
+      "per_item_s": 0.00034069919600733555
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "eager_loop",
+      "n": 1000,
+      "first_s": 2.5321278480114415,
+      "median_s": 2.761771162011428,
+      "reps": 5,
+      "per_item_s": 0.002761771162011428
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "eager_loop",
+      "n": 1000,
+      "first_s": 1.138258594990475,
+      "median_s": 1.1467188649985474,
+      "reps": 5,
+      "per_item_s": 0.0011467188649985473
+    }
+  ]
+}

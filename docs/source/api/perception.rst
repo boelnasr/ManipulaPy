@@ -11,9 +11,6 @@ This page documents **ManipulaPy.perception**, the module for higher-level perce
 
 ---
 
-Quick Navigation
-================
-
 .. contents::
    :local:
    :depth: 2
@@ -36,11 +33,6 @@ Perception Class
 
    .. automethod:: __init__
 
-   **Parameters:**
-   
-   - **vision_instance** (*Vision*) -- Required Vision instance for camera operations and low-level processing
-   - **logger_name** (*str, optional*) -- Logger identifier (default: "PerceptionLogger")
-
    **Validation:**
    
    - Raises ValueError if vision_instance is None
@@ -58,19 +50,6 @@ Obstacle Detection Pipeline
 .. automethod:: Perception.detect_and_cluster_obstacles
 
    Complete environmental analysis pipeline combining vision-based detection with machine learning clustering.
-
-   **Parameters:**
-   
-   - **camera_index** (*int, optional*) -- Camera identifier for image capture (default: 0)
-   - **depth_threshold** (*float, optional*) -- Maximum depth for obstacle consideration in meters (default: 5.0)
-   - **step** (*int, optional*) -- Depth image downsampling stride (default: 2)
-   - **eps** (*float, optional*) -- DBSCAN neighbor distance threshold (default: 0.1)
-   - **min_samples** (*int, optional*) -- DBSCAN minimum cluster size (default: 3)
-
-   **Returns:**
-   
-   - **obstacle_points** (*np.ndarray*) -- Shape (N, 3) array of 3D obstacle coordinates
-   - **labels** (*np.ndarray*) -- Shape (N,) cluster labels with -1 indicating noise
 
    **Processing Pipeline:**
    
@@ -98,15 +77,6 @@ Disparity Computation
 
    Wrapper for stereo disparity computation with error handling and logging.
 
-   **Parameters:**
-   
-   - **left_img** (*np.ndarray*) -- Left camera image array
-   - **right_img** (*np.ndarray*) -- Right camera image array
-
-   **Returns:**
-   
-   - **disparity** (*np.ndarray*) -- Float32 disparity map
-
    **Dependencies:**
    
    - Requires vision.stereo_enabled = True
@@ -119,15 +89,6 @@ Point Cloud Generation
 .. automethod:: Perception.get_stereo_point_cloud
 
    3D point cloud generation from stereo image pairs with comprehensive error handling.
-
-   **Parameters:**
-   
-   - **left_img** (*np.ndarray*) -- Left camera image array
-   - **right_img** (*np.ndarray*) -- Right camera image array
-
-   **Returns:**
-   
-   - **point_cloud** (*np.ndarray*) -- Shape (N, 3) 3D point coordinates
 
    **Error Handling:**
    
@@ -146,17 +107,6 @@ Clustering Analysis
 .. automethod:: Perception.cluster_obstacles
 
    DBSCAN-based clustering of 3D obstacle points for spatial grouping and noise filtering.
-
-   **Parameters:**
-   
-   - **points** (*np.ndarray*) -- Shape (N, 3) array of 3D coordinates
-   - **eps** (*float, optional*) -- Maximum neighbor distance (default: 0.1)
-   - **min_samples** (*int, optional*) -- Minimum cluster density (default: 3)
-
-   **Returns:**
-   
-   - **labels** (*np.ndarray*) -- Shape (N,) cluster assignments
-   - **num_clusters** (*int*) -- Count of identified clusters excluding noise
 
    :raises ImportError: if scikit-learn is not installed. Install the
        optional ML extra with ``pip install "ManipulaPy[ml]"``.

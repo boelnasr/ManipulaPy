@@ -6,7 +6,9 @@ from __future__ import annotations
 
 from typing import Any, Optional, Tuple
 
+from .._joint_limits import _stop_velocity
 from . import manipulator_controller as _runtime
+from .pid import _gain, _integral_candidate
 
 BackendArray = Any
 
@@ -27,6 +29,8 @@ class _ComputedTorqueConcern:
         Ki: BackendArray,
         Kd: BackendArray,
         i_clamp: Optional[float] = None,
+        *,
+        Ftip: Optional[BackendArray] = None,
     ) -> BackendArray:
         """
         Computed Torque Control.
@@ -44,6 +48,8 @@ class _ComputedTorqueConcern:
             Kp: Proportional gain.
             Ki: Integral gain.
             Kd: Derivative gain.
+            Ftip: Optional space wrench, moment about the space origin
+                followed by force, as in inverse_dynamics. Defaults to zero.
 
         Returns:
             NDArray: Torque command (NumPy array under the default backend).
@@ -57,38 +63,33 @@ class _ComputedTorqueConcern:
         Kp = _runtime._as_backend_array(Kp)
         Ki = _runtime._as_backend_array(Ki)
         Kd = _runtime._as_backend_array(Kd)
-
         backend = _runtime.get_backend()
-        self._normalize_state("eint")
-        if self.eint is None or self.eint.shape != thetalist.shape:
-            if self.eint is not None and self.eint.shape != thetalist.shape:
-                _runtime.logger.debug(
-                    "Controller state shape mismatch (%s vs %s); resetting integral.",
-                    self.eint.shape,
-                    thetalist.shape,
-                )
-            self._set_state(
-                "eint", backend.zeros(thetalist.shape, dtype=backend.float64)
-            )
+        if Ftip is None:
+            Ftip = backend.zeros((6,), dtype=backend.float64)
+        else:
+            Ftip = _runtime._as_backend_array(Ftip)
+            if Ftip.shape != (6,):
+                raise ValueError("Ftip must have shape (6,)")
 
         e = thetalistd - thetalist
-        self._set_state("eint", self.eint + e * dt)
-        i_clamp = _runtime._validate_i_clamp(i_clamp)
-        if i_clamp is not None:
-            self._set_state("eint", backend.clip(self.eint, -i_clamp, i_clamp))
-
+        integral = _integral_candidate(self, "computed_torque", e, dt, i_clamp)
         M = _runtime._as_backend_array(self.dynamics.mass_matrix(thetalist))
-        tau = M @ (Kp * e + Ki * self.eint + Kd * (dthetalistd - dthetalist))
+        feedback = (
+            _gain(Kp, e) + _gain(Ki, integral) + _gain(Kd, dthetalistd - dthetalist)
+        )
+        tau = backend.matmul(M, feedback)
         tau = tau + _runtime._as_backend_array(
             self.dynamics.inverse_dynamics(
                 thetalist,
                 dthetalist,
                 ddthetalistd,
                 g,
-                [0, 0, 0, 0, 0, 0],
+                Ftip,
             )
         )
 
+        self._set_state("eint", integral)
+        self._integral_mode = "computed_torque"
         return tau
 
     def feedforward_control(
@@ -198,7 +199,8 @@ class _ComputedTorqueConcern:
             torque_limits: Torque limits.
 
         Returns:
-            tuple: Clipped joint angles, velocities, and torques (NumPy by default).
+            tuple: Clipped angles, velocities with outward motion removed at
+                joint stops, and clipped torques (NumPy by default).
         """
         thetalist = _runtime._as_backend_array(thetalist)
         dthetalist = _runtime._as_backend_array(dthetalist)
@@ -208,6 +210,9 @@ class _ComputedTorqueConcern:
 
         backend = _runtime.get_backend()
         thetalist = backend.clip(thetalist, joint_limits[:, 0], joint_limits[:, 1])
+        dthetalist = _stop_velocity(
+            backend, thetalist, dthetalist, joint_limits[:, 0], joint_limits[:, 1]
+        )
         tau = backend.clip(tau, torque_limits[:, 0], torque_limits[:, 1])
         return thetalist, dthetalist, tau
 
@@ -242,7 +247,7 @@ class _ComputedTorqueConcern:
 
         e = desired_joint_angles - current_joint_angles
         edot = 0 - current_joint_velocities
-        tau = Kp * e + Kd * edot
+        tau = _gain(Kp, e) + _gain(Kd, edot)
         return tau
 
     def cartesian_space_control(
@@ -255,6 +260,10 @@ class _ComputedTorqueConcern:
     ) -> BackendArray:
         """
         Cartesian Space Control.
+
+        Computes ``tau = J_v^T (Kp e - Kd J_v qdot)``, where ``e`` is the
+        end-effector position error in the space frame (m) and ``J_v`` maps
+        joint rates to the velocity of the end-effector point (m/s).
 
         Inputs follow the active backend selected by the caller.
 
@@ -278,10 +287,12 @@ class _ComputedTorqueConcern:
             self.dynamics.forward_kinematics(current_joint_angles)
         )[:3, 3]
         e = desired_position - current_position
-        # Position-only control: use linear (3xN) part of Jacobian
-        J_v = _runtime._as_backend_array(self.dynamics.jacobian(current_joint_angles))[
-            :3, :
-        ]
+        # Position-only control needs the end-effector point's linear Jacobian.
+        # The space Jacobian is [omega; v], and its v rows move the point at the
+        # space origin; the end effector moves at v + omega x p.
+        J = _runtime._as_backend_array(self.dynamics.jacobian(current_joint_angles))
+        backend = _runtime.get_backend()
+        J_v = J[3:, :] + backend.cross(J[:3, :].T, current_position[None, :]).T
         cartesian_velocity = J_v @ current_joint_velocities
         Kp_term = Kp @ e if Kp.ndim == 2 else Kp * e
         Kd_term = Kd @ cartesian_velocity if Kd.ndim == 2 else Kd * cartesian_velocity

@@ -1,0 +1,3 @@
+pip==26.1.2
+build==1.5.0
+-r torch-cpu-deps.in

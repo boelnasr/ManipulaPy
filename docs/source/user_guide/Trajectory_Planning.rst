@@ -12,6 +12,9 @@ This guide covers the trajectory planning capabilities in ManipulaPy, including 
    for ``utils``/``kinematics``/``dynamics``/``singularity`` — see the
    :doc:`Compute Backends guide <Backends>`.
 
+   The Numba CUDA kernels launch only while the ``cupy`` backend is active;
+   under any other backend trajectories take the CPU path.
+
    Note also that this module's ``ManipulatorDynamics`` calls *are* autodiff-safe;
    it is the kernel and collision stages that break the chain.
 
@@ -91,10 +94,11 @@ with twist :math:`\Xi\in\mathfrak{se}(3)` given by the matrix logarithm.  Then
    X(t)
      = X_{0}\,\exp\!\bigl([\Xi]\;\sigma_{m}(s)\bigr).
 
-Extract :
+``cartesian_trajectory()`` builds the pose from its two parts separately rather than
+as a single screw motion:
 
-- position:  the translational part of :math:`X(t)`  
-- orientation:  the rotational part via Rodrigues’ formula on :math:`[\Xi]`  
+- position:  linear interpolation, :math:`\mathbf p(t) = \sigma_{m}(s)\,\mathbf p_{f} + (1-\sigma_{m}(s))\,\mathbf p_{0}`
+- orientation:  :math:`R(t) = R_{0}\exp\bigl(\log(R_{0}^{T}R_{f})\,\sigma_{m}(s)\bigr)` on SO(3), using Rodrigues’ formula
 
 Dynamics-Aware Torque Computation
 ---------------------------------
@@ -211,7 +215,7 @@ Simple Joint Trajectory
    
    print(f"Generated trajectory with {N} points")
    print(f"Position shape: {trajectory['positions'].shape}")
-   # Note: CPU and GPU paths both enforce joint limits; collision hooks run when a checker is available.
+   # Both endpoints must lie within the configured joint limits.
    print(f"Velocity shape: {trajectory['velocities'].shape}")
    print(f"Acceleration shape: {trajectory['accelerations'].shape}")
    
@@ -252,7 +256,10 @@ Core Methods
 joint_trajectory()
 ~~~~~~~~~~~~~~~~~~~~~
 
-Generates smooth joint-space trajectories with CUDA acceleration:
+Both ``joint_trajectory`` and ``batch_joint_trajectory`` raise ``ValueError``
+before CPU or GPU generation if any start or end angle is nonfinite or
+outside its inclusive bounds. One invalid endpoint rejects the entire
+batch. Cubic and quintic scaling interpolate between the endpoints.
 
 .. code-block:: python
 
@@ -481,7 +488,13 @@ Computes required joint torques along a trajectory:
 forward_dynamics_trajectory()
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Simulates robot motion given applied torques:
+Simulates robot motion given applied torques. At a joint stop the planner
+zeros outward velocity initially and after each integration substep.
+Inward velocity is preserved. The returned accelerations describe the
+unconstrained dynamics before the stop impulse, with two exceptions. The
+first row is always zero, because no dynamics are evaluated at the initial
+state. A step whose last substep fails (the dynamics call raises, or an
+integer state refuses the update) also records a zero row.
 
 .. code-block:: python
 

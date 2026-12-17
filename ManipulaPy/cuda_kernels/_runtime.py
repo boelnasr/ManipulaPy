@@ -49,7 +49,7 @@ def _cuda_safe_to_probe() -> bool:
         return False
     if os.getenv("MANIPULAPY_SKIP_CUDA_PROBE", "0") == "1":
         return True
-    import subprocess
+    import subprocess  # nosec B404  # runs only the constant CUDA probe below
     import sys
 
     probe = (
@@ -62,7 +62,8 @@ def _cuda_safe_to_probe() -> bool:
         "cuda.synchronize()\n"
     )
     try:
-        proc = subprocess.run(
+        # argv is [sys.executable, '-c', constant probe]; no shell, no input.
+        proc = subprocess.run(  # nosec B603
             [sys.executable, "-c", probe],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -195,7 +196,7 @@ if not CUDA_AVAILABLE:
                 """Raise because no CUDA device is available to run the kernel."""
                 raise RuntimeError(
                     f"CUDA not available: {_cuda_error}\n"
-                    "For 40x+ speedups, install CUDA support:\n"
+                    "To run the CUDA kernels, install CUDA support:\n"
                     "1. Install NVIDIA drivers: nvidia-smi\n"
                     "2. Install CUDA toolkit (11.8+ or 12.0+)\n"
                     "3. Install ManipulaPy with GPU support:\n"

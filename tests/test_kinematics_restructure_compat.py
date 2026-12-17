@@ -13,6 +13,7 @@ import numpy as np
 import ManipulaPy
 import ManipulaPy.kinematics as kinematics
 import ManipulaPy.kinematics.serial_manipulator as implementation
+from tests._class_namespace import class_namespace
 from tests._signature_norm import canonical_signature
 
 
@@ -80,7 +81,7 @@ EXPECTED_AST_HASHES = {
         "d7b8b9cd907dd83950f2794f61b044395e42b74212e5b8a3c9cded64cdbdcdc1"
     ),
     "iterative_inverse_kinematics": (
-        "c85cc69c3d262561c9c3412e02d937e9a60384e555d95e74952d1ccc0159b346"
+        "9b388a6b42b372272630ff621af76be8093fc2d809455c19bf58d8cc9b0e8509"
     ),
     "_pose_error": "579cfe7d41fa2bc2f725381405db17abd08d28d3f38e9e2b6ab48eeeabb232de",
     "smart_inverse_kinematics": (
@@ -221,7 +222,7 @@ def test_serial_manipulator_identity_surface_and_mro_are_preserved():
     assert ManipulaPy.SerialManipulator is cls
     assert cls.__bases__ == (object,)
     assert cls.__mro__ == (cls, object)
-    assert set(vars(cls)) == EXPECTED_CLASS_NAMESPACE
+    assert class_namespace(cls) == EXPECTED_CLASS_NAMESPACE
 
 
 def test_moved_method_owners_descriptors_and_signatures_are_preserved():

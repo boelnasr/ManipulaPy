@@ -11,22 +11,18 @@ import pytest
 
 import ManipulaPy.control as control
 import ManipulaPy.control.manipulator_controller as implementation
+from tests._class_namespace import class_namespace
 
-
-PACKAGE_NAMES = frozenset(
-    """
-    Any Dict List ManipulatorController NDArray Optional Tuple Union
+PACKAGE_NAMES = frozenset("""
+    Any Dict List ManipulatorController MPCController MPCResult mpc NDArray Optional Tuple Union
     _as_backend_array _to_host_array _validate_i_clamp annotations get_backend
     logger logging manipulator_controller np plt
-    """.split()
-)
-IMPLEMENTATION_NAMES = frozenset(
-    """
+    """.split())
+IMPLEMENTATION_NAMES = frozenset("""
     Any BackendArray Dict List ManipulatorController NDArray Optional _StateOwner
     Tuple Union _as_backend_array _to_host_array _validate_i_clamp annotations
     dataclass get_backend logger logging np plt use_backend
-    """.split()
-)
+    """.split())
 METHOD_OWNERS = {
     "computed_torque_control": "computed_torque",
     "feedforward_control": "computed_torque",
@@ -62,28 +58,30 @@ CLASS_NAMES = frozenset(
         *METHOD_OWNERS,
     }
 )
+# Refresh only the laws changed for gain handling, integral state,
+# adaptation, Kalman propagation, signed step metrics and tuning.
 AST_HASHES = {
-    "computed_torque_control": "49501b9fdf61cc4cbb699f1e16c8953e663e0dcd64a5b5328f0099f5cae526d8",  # noqa: E501
-    "pd_control": "5d19525d4e6f9b66c74624148c0ee84aadd4ca26db9b765aaad9dbf7731bd8c7",
-    "pid_control": "ed9c1d933c9bb156c351f8e076652d4d647c0139f0f0c7afdebb5922b66b3cb5",
-    "robust_control": "3dd850d4e095f3167acdc124a696f40c623dd72fc7404380bcbd79709a9cb047",  # noqa: E501
-    "adaptive_control": "c2ee8da5c8eb1b7becc34967f8067d94eb76cdc10ca7ac1e9b12a61762f4f1b4",  # noqa: E501
-    "kalman_filter_predict": "c7b40249d8026cfc9e92d08bda8c1bb5a00d6c31e260f7e06475617bfb31eb94",  # noqa: E501
-    "kalman_filter_update": "e29bce5a960fb03b5a4bd6fed7eba14e5434244c65b5c1ffeda7fcd36f3acc27",  # noqa: E501
+    "computed_torque_control": "5f0f39ffeb0ec349815275c81ab7742bf9628b459eeeb01e6fcffa85a9f2f987",  # noqa: E501
+    "pd_control": "1bf20610b2d7ede3eb1518b69537e65ea17fe92ecc57daac4119d59c9081c5e9",
+    "pid_control": "053a70396e55c36ca000ce6c1c05ce3f89de91dc109253e6e94dfa9824473a5b",
+    "robust_control": "61633ce9981f5ab3f18d8771dfdac79b3f2f7fff3505f14b40b9c83279b2e171",  # noqa: E501
+    "adaptive_control": "9c7881aa13cbda7d0ceaa5d25b887c901f19a8caa7c4df3e23ddbf4c97f5aec4",  # noqa: E501
+    "kalman_filter_predict": "6c88b2987078525b3040475f97179ca6e9af9bd00e09cf0eba8a623cb2c6d444",  # noqa: E501
+    "kalman_filter_update": "7da262e622a77978cfc72145e129bd644517dbda26eba78b9df1057021184ffd",  # noqa: E501
     "kalman_filter_control": "90d5e71315c2e9084a62a4b5f219411f5ea2825bac896a12fc5cf3889e3dac96",  # noqa: E501
     "feedforward_control": "dedafb51e923949518f103009961f8b459d0b475cdef9863b83af285d221338f",  # noqa: E501
     "pd_feedforward_control": "d0a1d119b6f4a87c363da33e289062d8f00216f639b20eb8174e73fff2269813",  # noqa: E501
-    "enforce_limits": "8abe9e424ae89252be7fa428507545208043586dd3b1fb68146fb8ffe88881a8",  # noqa: E501
-    "plot_steady_state_response": "4ac8350e0f582eb79b924e7a571badc501fc82e1a8c8235fd1f4168164e823da",  # noqa: E501
-    "calculate_rise_time": "8c7f01a1d0f842f5a29210681388867e5846e91ff69bcdb899215cbc60e34043",  # noqa: E501
-    "calculate_percent_overshoot": "170f64d478c12694e48e92c0edae2f698c5646ba660afcd9be2db9cc1eae67b0",  # noqa: E501
-    "calculate_settling_time": "9c3911311f99842d0fce16306434ecdf7e6337b3974aa932c3616955fc325868",  # noqa: E501
+    "enforce_limits": "58b2fdddba93a29409a59eafb2075b55a5414a2a8928ee3f1e2dd2a212d24b0d",  # noqa: E501
+    "plot_steady_state_response": "a99d5caca42acc358047fab452e9b7d6f9681da4cef06d7515e8cf1388088507",  # noqa: E501
+    "calculate_rise_time": "04ef67b84f190d15b4f5419d04db40b1baf477e494ee9f6f9b8d82659dc7c8dd",  # noqa: E501
+    "calculate_percent_overshoot": "b4d63d9354fc0181366bb5c392e6a8140d248e8cc8095c1884884ef47760c6b5",  # noqa: E501
+    "calculate_settling_time": "e20e958ef7dd6a1fe003092c3561e8b1112d955662003e25410aba19984c5164",  # noqa: E501
     "calculate_steady_state_error": "aa5f1c304c35f850f2d595eb1ea6eb4d5a143ab6d50a0296ff1e0bbfc7c2e3cf",  # noqa: E501
-    "joint_space_control": "17426c4265e1726effa204a5a2e84e0ecebbce60bab4f85cc2bcead6c2ebfb98",  # noqa: E501
-    "cartesian_space_control": "06c7214324b1050267aa48c9b7860e63300f6b7ca9baed66890c2313cc4447b1",  # noqa: E501
-    "ziegler_nichols_tuning": "3785f71019a8b233d012b9bc0eef95d8049783ed2d8eb143ddfa14632f29bf46",  # noqa: E501
+    "joint_space_control": "9bbff900040345d232386b85204b0b460f96df45d2985e4e5131ea0602b52d1f",  # noqa: E501
+    "cartesian_space_control": "8b3fdd7ec2e637e8810a1968fecd8a621e4c0c005b896a2b07ee75ace7585c7e",  # noqa: E501
+    "ziegler_nichols_tuning": "c2130a3136fda927be64bc2822d4bb7c42263b703a5751873a9babdca6ad132a",  # noqa: E501
     "tune_controller": "517a36c4bb55bc37a4ba8cfbe174c7665673797c9483b95d1d9a2bb893f065e3",  # noqa: E501
-    "find_ultimate_gain_and_period": "2c23306bb54c7f53bc0b359950bc2fca69e2bbc3b3ecf37bd78cc3b822139720",  # noqa: E501
+    "find_ultimate_gain_and_period": "e7e5b75e55473dc40938943d9419e858636d9c7f36d6c104ef002d5ad32537be",  # noqa: E501
 }
 
 
@@ -141,7 +139,7 @@ def test_historical_module_package_and_class_surfaces_are_exact():
     cls = implementation.ManipulatorController
     assert _names(control) == PACKAGE_NAMES
     assert _names(implementation) == IMPLEMENTATION_NAMES
-    assert frozenset(cls.__dict__) == CLASS_NAMES
+    assert class_namespace(cls) == CLASS_NAMES
     assert cls.__bases__ == (object,)
     assert cls.__mro__ == (cls, object)
 

@@ -82,8 +82,11 @@ follows:
 Only the actuated, non-mimic joints on the chain from the root to the tip
 become columns, in chain order. ``S_list``, ``B_list``, ``omega_list``,
 ``r_list``, ``G_list``, ``Mlist_per_link`` and ``joint_limits`` have one
-entry per chain joint. ``params["joint_names"]`` lists those joints in
-column order::
+entry per chain joint. A joint's ``G_list`` entry and its CoM frame in
+``Mlist_per_link`` describe its child link together with every link fixed
+below it (a flange, tool or payload), merged by the parallel-axis theorem;
+links behind another moving joint, such as gripper fingers, are not included.
+``params["joint_names"]`` lists those joints in column order::
 
    panda = URDF.load(get_robot_urdf("panda"))
    params = panda.extract_screw_axes(tip_link="panda_hand")

@@ -104,153 +104,37 @@ Comprehensive evaluation of all ManipulaPy components with detailed profiling:
 - Scalability characteristics
 - CPU vs GPU speedup factors
 
-**Output Example:**
-```
-Performance Benchmark Results
-============================
-Trajectory Planning (N=1000, joints=6):
-  CPU Time: 45.2ms ± 2.1ms
-  GPU Time: 3.8ms ± 0.3ms
-  Speedup: 11.9x
-  Memory: 156MB peak
-  
-Inverse Dynamics (N=5000, joints=6):
-  CPU Time: 182.4ms ± 8.2ms
-  GPU Time: 8.1ms ± 0.5ms
-  Speedup: 22.5x
-  Accuracy: 1e-12 relative error
-```
+**Output:** results as JSON and CSV (per row: workload, `cpu` or `gpu`, problem
+size, median time in seconds, and the `path` that actually ran), plots, and a
+Markdown report, under `benchmark_results_<timestamp>/`. Measured figures are
+under Sample Results below.
+
 ## 📊 Sample Results
 
-### Actual ManipulaPy Performance Benchmark Results
-```
-=== ManipulaPy Performance Benchmark Results ===
-Hardware: 16-core CPU, 31.1GB RAM, NVIDIA GPU (30 SMs, 1024 threads/block)
-Robot: Real manipulator configurations (3-DOF and 6-DOF)
-Test Configuration: Large-scale problems (10K-100K trajectory points)
+### Planner performance (measured 2026-12-17)
 
-╔═══════════════════════════════════════════════════════════════╗
-║                  PRODUCTION-SCALE PERFORMANCE                 ║
-╚═══════════════════════════════════════════════════════════════╝
+ManipulaPy 1.5.0 (35825a3) on an NVIDIA RTX 5070 Ti with an AMD Ryzen 7 7800X3D;
+median of 3 calls after an untimed warm-up call. Method, the comparison with
+1.1.3 and the raw data: [docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md](../docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md).
+These rows come from `planner_version_sweep.py` (`--skip-inverse-dynamics` for fast
+reruns) and `planner_merge_runs.py` (median of reruns); the doc gives the commands.
 
-Overall System Performance:
-  Total Tests Executed:   36 benchmark scenarios
-  Success Rate:          91.7% (33/36 successful)
-  CPU Mean Time:         6.88 seconds per operation
-  GPU Mean Time:         0.53 seconds per operation  
-  Overall Speedup:       13.02× average acceleration
-  
-GPU Success Rate:        100.0% (21/21 tests)
-CPU Success Rate:        100.0% (12/12 tests)
+| Workload | N | Joints | CPU | GPU (CuPy backend) | GPU speedup |
+|---|---:|---:|---:|---:|---:|
+| Joint trajectory | 10,000 | 6 | 0.51 ms | 2.14 ms | 0.24× |
+| Joint trajectory | 100,000 | 6 | 1.76 ms | 23.9 ms | 0.07× |
+| Cartesian trajectory | 10,000 | 6 | 0.147 s | 0.128 s | 1.15× |
+| Cartesian trajectory | 100,000 | 6 | 1.50 s | 1.28 s | 1.17× |
+| Inverse dynamics | 100,000 | 6 | 89.5 s | runs on the CPU | – |
+| Batch trajectories | 3 × 500 | 6 | – | 1.80 ms | – |
 
-╔═══════════════════════════════════════════════════════════════╗
-║                    TRAJECTORY PLANNING                        ║
-╚═══════════════════════════════════════════════════════════════╝
-
-Joint Trajectory Generation (10K-100K points):
-  Average GPU Speedup:    2.29×
-  Best Case Performance:  7.96× speedup
-  Worst Case:            0.10× (small problems - GPU overhead)
-  Performance Variance:   ±2.65 standard deviation
-  
-Scaling Analysis (Joint Trajectories):
-  • Small Problems:  CPU competitive due to GPU overhead
-  • Medium Problems: 2-8× GPU speedup achieved
-  • Large Problems:  Consistent GPU acceleration benefits
-  
-Memory Efficiency:
-  • Large trajectory support: 100K+ points successfully processed
-  • Batch processing: Up to 3 simultaneous trajectories
-  • Memory scaling: Linear with problem size
-
-╔═══════════════════════════════════════════════════════════════╗
-║                     DYNAMICS COMPUTATION                      ║
-╚═══════════════════════════════════════════════════════════════╝
-
-Inverse Dynamics (CUDA Accelerated):
-  🚀 EXCEPTIONAL PERFORMANCE:
-  Average GPU Speedup:    3,624× (3.6K times faster!)
-  Peak Performance:       5,563× speedup achieved
-  Minimum Speedup:       393× (still extremely fast)
-  Performance Range:      ±2,300 standard deviation
-  
-Real-World Impact:
-  • CPU Computation:    ~7 seconds for complex dynamics
-  • GPU Computation:    ~0.002 seconds for same operation
-  • Enables real-time control at kHz frequencies
-  • Makes previously impossible computations practical
-
-╔═══════════════════════════════════════════════════════════════╗
-║                  CARTESIAN SPACE PLANNING                    ║
-╚═══════════════════════════════════════════════════════════════╝
-
-Cartesian Trajectory Generation:
-  Average GPU Speedup:    1.02× (CPU competitive)
-  Performance Range:      0.97× - 1.05×
-  Stability:             ±0.04 variance (highly consistent)
-  
-Analysis:
-  • SE(3) interpolation benefits less from GPU parallelization
-  • Complex matrix operations remain CPU-competitive  
-  • Consistent performance across different problem sizes
-  • Recommendation: Use CPU for Cartesian trajectories < 50K points
-
-╔═══════════════════════════════════════════════════════════════╗
-║                    SCALABILITY ANALYSIS                      ║
-╚═══════════════════════════════════════════════════════════════╝
-
-Problem Size Impact (Trajectory Points):
-  10,000 points:    Moderate GPU benefit (2-5× speedup)
-  50,000 points:    Strong GPU advantage (5-20× speedup)  
-  100,000 points:   Excellent GPU performance (10-40× speedup)
-  
-Joint Configuration Impact:
-  3-DOF systems:    Good GPU utilization
-  6-DOF systems:    Optimal GPU utilization
-  Higher DOF:       Expected excellent scaling
-  
-Batch Processing Efficiency:
-  Single trajectory:     Baseline performance
-  2 trajectories:       ~1.8× throughput improvement
-  3 trajectories:       ~2.5× throughput improvement
-  
-Memory Scaling:
-  ✅ Successfully handles 100K+ point trajectories
-  ✅ Linear memory scaling with problem size
-  ✅ No memory leaks detected in extended testing
-  ✅ Efficient GPU memory management
-
-╔═══════════════════════════════════════════════════════════════╗
-║                  PERFORMANCE RECOMMENDATIONS                  ║
-╚═══════════════════════════════════════════════════════════════╝
-
-🎯 OPTIMAL GPU USE CASES:
-  ✅ Inverse dynamics computation (1000× - 5000× speedup)
-  ✅ Large trajectory generation (>10K points)
-  ✅ Batch processing multiple trajectories
-  ✅ Real-time control applications
-  ✅ Research requiring extensive computation
-
-⚠️ CPU-OPTIMAL SCENARIOS:
-  • Small trajectories (<1K points)
-  • Cartesian space interpolation
-  • Single-shot computations
-  • Development and debugging
-  • Memory-constrained environments
-
-🚀 PERFORMANCE OPTIMIZATION TIPS:
-  1. Prioritize inverse dynamics on GPU (massive speedup)
-  2. Use CPU for Cartesian trajectories (equivalent performance)
-  3. Batch multiple trajectories for maximum throughput
-  4. Scale problem size to >10K points for best GPU utilization
-  5. Consider hybrid CPU/GPU approach for mixed workloads
-
-📈 EXPECTED PERFORMANCE SCALING:
-  • Trajectory Planning: 2-8× speedup for large problems
-  • Inverse Dynamics: 500-5000× speedup (game-changing)
-  • Batch Processing: Linear scaling with batch size
-  • Memory Usage: Efficient scaling to 100K+ points
-```
+The CPU path is faster for joint trajectories; the GPU is at most 1.2 times
+faster for Cartesian trajectories. The GPU inverse-dynamics
+kernel is a simplified placeholder that does not compile with Numba 0.67, so
+that workload always falls back to the CPU. The figures that stood here before
+(13.02× overall, 3,624× inverse dynamics) came from a 2025 run on another GPU.
+They were means that included the first call, and the inverse-dynamics figure
+timed the placeholder kernel.
 
 ### Comprehensive Accuracy Validation Results
 ```
@@ -416,26 +300,10 @@ Ready for Production Deployment: ✅ CONFIRMED
 ```
 
 ### Performance Comparison
-```
-=== ManipulaPy Performance Benchmark ===
-Hardware: NVIDIA GeForce RTX 4090, Intel i9-13900K
-CUDA Version: 12.1
 
-Trajectory Planning (1000 points, 6 joints):
-  CPU (NumPy):     45.2 ms
-  GPU (CUDA):      1.2 ms
-  Speedup:         37.7x
+Measured CPU and GPU timings are in [Sample Results](#planner-performance-measured-2026-12-16)
+and, with the method and raw data, in [docs/benchmarks](../docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md).
 
-Inverse Dynamics (5000 points, 6 joints):
-  CPU (NumPy):     123.5 ms
-  GPU (CUDA):      3.1 ms
-  Speedup:         39.8x
-
-Memory Usage:
-  Peak GPU:        127 MB
-  Peak CPU:        89 MB
-  Transfer:        12 MB/s
-```
 ### 3. Inverse Kinematics Benchmark (`ik_benchmark.py`)
 
 Comprehensive evaluation of inverse kinematics algorithms with detailed convergence analysis:
@@ -618,10 +486,10 @@ Benchmarks automatically generate plots showing:
 ### Example Results Interpretation
 
 ```python
-# Typical performance characteristics:
-Small Problems (N < 100):     CPU often faster (less overhead)
-Medium Problems (N = 100-1000): GPU shows 5-15x speedup
-Large Problems (N > 1000):     GPU shows 20-50x speedup
+# Typical performance characteristics (RTX 5070 Ti, 1.5.0; see Sample Results):
+Joint trajectories:           CPU 3-9x faster than the GPU kernel (10k-100k points)
+Cartesian trajectories:       GPU (CuPy backend) path 1.1-1.2x faster than the CPU
+Inverse dynamics:             CPU only; the GPU kernel falls back to the CPU
 
 # Memory considerations:
 CPU Implementation:           Minimal memory overhead
@@ -850,7 +718,7 @@ jobs:
     - name: Setup Python
       uses: actions/setup-python@v4
       with:
-        python-version: '3.9'
+        python-version: '3.11'
     - name: Install dependencies
       run: |
         pip install ManipulaPy[gpu-cuda12]
@@ -1096,26 +964,9 @@ Options:
 ## 📊 Sample Results
 
 ### Performance Comparison
-```
-=== ManipulaPy Performance Benchmark ===
-Hardware: NVIDIA GeForce RTX 4090, Intel i9-13900K
-CUDA Version: 12.1
 
-Trajectory Planning (1000 points, 6 joints):
-  CPU (NumPy):     45.2 ms
-  GPU (CUDA):      1.2 ms
-  Speedup:         37.7x
-
-Inverse Dynamics (5000 points, 6 joints):
-  CPU (NumPy):     123.5 ms
-  GPU (CUDA):      3.1 ms
-  Speedup:         39.8x
-
-Memory Usage:
-  Peak GPU:        127 MB
-  Peak CPU:        89 MB
-  Transfer:        12 MB/s
-```
+Measured CPU and GPU timings, the method, the comparison with 1.1.3 and the raw
+data are in [docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md](../docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md).
 
 ### Accuracy Validation
 ```
@@ -1159,32 +1010,24 @@ Benchmark/
 - **Environment**: Software version tracking
 
 ### Result Storage
+
+`performance_benchmark.py` writes `data/benchmark_results_<timestamp>.json`. One
+row from the 2026-12-15 run (times in seconds):
+
 ```json
 {
-  "benchmark_info": {
-    "timestamp": "2025-07-18T00:41:42",
-    "manipulapy_version": "1.1.0",
-    "hardware": {
-      "cpu": "Intel i9-13900K",
-      "gpu": "NVIDIA GeForce RTX 4090",
-      "cuda_version": "12.1",
-      "memory_gb": 32
-    }
-  },
-  "performance_results": {
-    "trajectory_planning": {
-      "cpu_time_ms": 45.2,
-      "gpu_time_ms": 1.2,
-      "speedup": 37.7
-    }
-  },
-  "accuracy_results": {
-    "forward_kinematics": {
-      "max_error": 2.3e-8,
-      "mean_error": 1.1e-9,
-      "status": "PASS"
-    }
-  }
+  "metadata": {"benchmark_version": "1.0.0", "total_tests": 30,
+               "successful_tests": 30, "failed_tests": 0},
+  "system_info": {"cpu_count": 16, "memory_gb": 15.2, "cuda_available": true,
+                  "gpu_multiprocessors": 70, "gpu_max_threads_per_block": 1024},
+  "config": {"trajectory_points": [10000, 50000, 100000], "joint_counts": [3, 6],
+             "batch_sizes": [1, 2, 3], "num_runs": 3},
+  "results": [
+    {"test_name": "joint_trajectory", "implementation": "gpu",
+     "n_points": 100000, "n_joints": 6, "batch_size": 1,
+     "execution_time": 0.0205, "memory_usage_mb": 12.0,
+     "success": true, "error_message": null, "path": "gpu"}
+  ]
 }
 ```
 

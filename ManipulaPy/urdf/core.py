@@ -99,6 +99,8 @@ class URDF:
         self._cfg: Dict[str, float] = {}
         self._fk_cache: Dict[str, np.ndarray] = {}
 
+        self._validate_link_graph()
+
         # Build kinematic structure
         self._build_kinematic_structure()
 
@@ -480,6 +482,70 @@ class URDF:
             )
         return actuated
 
+    def _fixed_descendants(self, link_name: str) -> List[str]:
+        """Links below ``link_name`` that only fixed joints connect to it."""
+        found: List[str] = []
+        stack = [link_name]
+        while stack:
+            parent = stack.pop()
+            for joint in self._joints.values():
+                if joint.parent == parent and joint.joint_type == JointType.FIXED:
+                    if joint.child == link_name or joint.child in found:
+                        raise ValueError(
+                            f"Fixed joints form a cycle below '{link_name}': "
+                            f"link '{joint.child}' is reached twice "
+                            f"(via '{parent}')"
+                        )
+                    found.append(joint.child)
+                    stack.append(joint.child)
+        return found
+
+    @staticmethod
+    def _merged_inertia(
+        child: Link, attached: List[Link], fk: Dict[str, np.ndarray]
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """CoM frame and spatial inertia of a link with links fixed to it.
+
+        The rigid body is ``child`` plus the ``attached`` links. Its CoM frame
+        sits at the combined centre of mass with the orientation of
+        ``child``'s inertial frame, or of its link frame when it has no
+        inertial. Each part's inertia is rotated into that frame and moved to
+        the combined CoM by the parallel-axis theorem.
+
+        Args:
+            child: The joint's child link.
+            attached: Links with an inertial, fixed (directly or through
+                other fixed joints) below ``child``.
+            fk: Zero-configuration link transforms in the space frame.
+
+        Returns:
+            ``(com_T, G)``: the 4x4 CoM transform in the space frame at zero
+            configuration, and the 6x6 ``[[I, 0], [0, m I_3]]`` in that frame
+            (kg m^2, kg).
+        """
+        parts = attached if child.inertial is None else [child, *attached]
+        frames = [fk[link.name] @ link.inertial.origin.matrix for link in parts]
+        masses = np.array([link.inertial.mass for link in parts], dtype=np.float64)
+        positions = np.array([frame[:3, 3] for frame in frames])
+        total = float(masses.sum())
+        com = masses @ positions / total if total > 0 else positions[0]
+        R0 = fk[child.name][:3, :3] if child.inertial is None else frames[0][:3, :3]
+
+        inertia = np.zeros((3, 3), dtype=np.float64)
+        for link, frame, mass in zip(parts, frames, masses):
+            R = R0.T @ frame[:3, :3]
+            d = R0.T @ (frame[:3, 3] - com)
+            inertia += R @ link.inertial.inertia @ R.T
+            inertia += mass * (d @ d * np.eye(3) - np.outer(d, d))
+
+        com_T = np.eye(4, dtype=np.float64)
+        com_T[:3, :3] = R0
+        com_T[:3, 3] = com
+        G = np.zeros((6, 6), dtype=np.float64)
+        G[:3, :3] = inertia
+        G[3:, 3:] = total * np.eye(3)
+        return com_T, G
+
     @property
     def kinematic_chain(self) -> List[Joint]:
         """Ordered list of joints from root to leaves."""
@@ -494,8 +560,13 @@ class URDF:
 
     @staticmethod
     def _joint_limit(joint: Joint) -> Tuple[float, float]:
-        if joint.limit:
-            return (joint.limit.lower, joint.limit.upper)
+        limit = joint.limit
+        # A continuous joint's <limit> often gives only effort and velocity;
+        # the parser's 0 defaults for the missing bounds would lock it at 0.
+        if limit and (
+            joint.joint_type != JointType.CONTINUOUS or limit.lower < limit.upper
+        ):
+            return (limit.lower, limit.upper)
         # Default for continuous joints
         return (-np.pi, np.pi)
 
@@ -513,6 +584,50 @@ class URDF:
         self.update_cfg(value)
 
     # ==================== Kinematic Structure ====================
+
+    def _validate_link_graph(self) -> None:
+        """Reject joint graphs that are not a forest of trees.
+
+        Every walk over the joints assumes each link has at most one parent
+        joint and no cycles. Several roots are still accepted.
+
+        Raises:
+            ValueError: A joint names a link that is not defined, a link is the
+                child of two joints, or joints form a cycle.
+        """
+        parent_joint: Dict[str, Joint] = {}
+        for joint in self._joints.values():
+            for role, link in (("parent", joint.parent), ("child", joint.child)):
+                if link not in self._links:
+                    raise ValueError(
+                        f"Joint '{joint.name}' has {role} link '{link}' "
+                        "which is not defined"
+                    )
+            first = parent_joint.setdefault(joint.child, joint)
+            if first is not joint:
+                raise ValueError(
+                    f"Link '{joint.child}' is the child of more than one "
+                    f"joint ('{first.name}' and '{joint.name}'); a URDF "
+                    "link graph must be a tree"
+                )
+
+        # Each link has at most one parent joint, so walking up from any link
+        # either reaches a root or revisits a link, which is a cycle.
+        done: set = set()
+        for start in parent_joint:
+            path: List[Joint] = []
+            on_path: Dict[str, int] = {}
+            link = start
+            while link in parent_joint and link not in done:
+                if link in on_path:
+                    names = ", ".join(f"'{j.name}'" for j in path[on_path[link] :])
+                    raise ValueError(
+                        f"Joints form a cycle through link '{link}': {names}"
+                    )
+                on_path[link] = len(path)
+                path.append(parent_joint[link])
+                link = parent_joint[link].parent
+            done.update(on_path)
 
     def _build_kinematic_structure(self) -> None:
         """Build kinematic tree structure."""
@@ -864,6 +979,18 @@ class URDF:
             # Per-link CoM transform in Zero config (for mass matrix)
             child_link = self._links[joint.child]
             child_link_T = fk[joint.child]  # link frame in zero config
+            # Links fixed below the child (a tool, a flange, a payload) move
+            # with it, so their inertia belongs to this joint's body.
+            attached = [
+                self._links[name]
+                for name in self._fixed_descendants(joint.child)
+                if self._links[name].inertial is not None
+            ]
+            if attached:
+                com_T, G = self._merged_inertia(child_link, attached, fk)
+                Mlist_per_link.append(com_T)
+                G_list.append(G)
+                continue
             if child_link.inertial and child_link.inertial.origin is not None:
                 # CoM offset within link frame
                 com_local = child_link.inertial.origin.matrix
@@ -871,8 +998,11 @@ class URDF:
             else:
                 Mlist_per_link.append(child_link_T.copy())
 
+            # The dynamics evaluate G_k in the CoM frame Mlist_per_link[k]
+            # (inertial origin xyz + rpy), so use the URDF tensor as given
+            # there, not the parallel-axis shift to the link origin.
             if child_link.inertial:
-                G_list.append(child_link.inertial.spatial_inertia)
+                G_list.append(child_link.inertial.spatial_inertia_at_com)
             else:
                 G_list.append(np.eye(6, dtype=np.float64))
 
@@ -940,6 +1070,10 @@ class URDF:
             S_list=params["S_list"],
             B_list=params["B_list"],
             Glist=params["G_list"],
+            # G_list holds each inertia in its CoM frame; without these frames
+            # the dynamics fall back to the link-origin path and lose the
+            # CoM offsets.
+            Mlist_per_link=params["Mlist_per_link"],
         )
 
     # ==================== Visualization ====================

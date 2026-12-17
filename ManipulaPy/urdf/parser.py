@@ -9,11 +9,16 @@ Copyright (c) 2025 Mohamed Aboelnasr
 """
 
 import logging
-import xml.etree.ElementTree as ET
+
+# Stdlib ET is kept only for the ``ET.Element`` annotations; all parsing goes
+# through defusedxml (see _safe_fromstring).
+import xml.etree.ElementTree as ET  # nosec B405  # types only, never parses
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Union
 
 import numpy as np
+from defusedxml import ElementTree as DefusedET
+from defusedxml.common import DefusedXmlException
 
 from .types import (
     Actuator,
@@ -137,7 +142,7 @@ class URDFParser:
 
         # Try parsing XML
         try:
-            root = ET.fromstring(xml_string)
+            root = cls._safe_fromstring(xml_string)
         except ET.ParseError as e:
             logger.warning(f"XML parse error, attempting recovery: {e}")
             root = cls._parse_with_recovery(xml_string)
@@ -185,6 +190,22 @@ class URDFParser:
             filename_handler=filename_handler,
         )
 
+    @staticmethod
+    def _safe_fromstring(xml_string: str) -> ET.Element:
+        """Parse XML with defusedxml, refusing DTD-borne entity attacks.
+
+        Entity declarations (billion laughs, external entities) are rejected
+        outright and are never routed into the recovery path.
+
+        Raises:
+            ET.ParseError: If the XML is malformed (recoverable).
+            ValueError: If defusedxml refuses the document as unsafe.
+        """
+        try:
+            return DefusedET.fromstring(xml_string)
+        except DefusedXmlException as e:
+            raise ValueError(f"Refusing unsafe URDF XML: {e}") from e
+
     @classmethod
     def _parse_with_recovery(cls, xml_string: str) -> ET.Element:
         """
@@ -210,7 +231,7 @@ class URDFParser:
         recovered = "\n".join(lines)
 
         try:
-            return ET.fromstring(recovered)
+            return cls._safe_fromstring(recovered)
         except ET.ParseError:
             pass
 
@@ -218,7 +239,7 @@ class URDFParser:
         if "<robot" not in xml_string.lower():
             wrapped = f'<robot name="recovered">{xml_string}</robot>'
             try:
-                return ET.fromstring(wrapped)
+                return cls._safe_fromstring(wrapped)
             except ET.ParseError:
                 pass
 

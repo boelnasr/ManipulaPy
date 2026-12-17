@@ -35,6 +35,13 @@ class _InverseForwardDynamicsConcern:
             Required joint torques.
         """
         backend = _runtime.get_backend()
+        if self.Mlist_per_link is not None:
+            # Recursive Newton-Euler replaces 2n mass-matrix evaluations of the
+            # finite-difference Coriolis term with one O(n) pass.
+            J_transpose = self.jacobian(thetalist).T
+            return self._rnea(thetalist, dthetalist, ddthetalist, g) + backend.matmul(
+                J_transpose, backend.asarray(Ftip)
+            )
         M = self.mass_matrix(thetalist)
         c = self.velocity_quadratic_forces(thetalist, dthetalist)
         g_forces = self.gravity_forces(thetalist, g)
@@ -70,6 +77,21 @@ class _InverseForwardDynamicsConcern:
         """
         backend = _runtime.get_backend()
         M = self.mass_matrix(thetalist)
+        if self.Mlist_per_link is not None:
+            # c + g in one recursive Newton-Euler pass with zero acceleration.
+            bias = self._rnea(
+                thetalist,
+                dthetalist,
+                backend.zeros((len(thetalist),), dtype=backend.float64),
+                g,
+            )
+            J_transpose = self.jacobian(thetalist).T
+            rhs = (
+                backend.asarray(taulist)
+                - bias
+                - backend.matmul(J_transpose, backend.asarray(Ftip))
+            )
+            return backend.solve(M, rhs)
         c = self.velocity_quadratic_forces(thetalist, dthetalist)
         g_forces = self.gravity_forces(thetalist, g)
         J_transpose = self.jacobian(thetalist).T

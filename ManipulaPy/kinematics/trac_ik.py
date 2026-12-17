@@ -59,19 +59,13 @@ class TracIKSolver:
     solution. Achieves high success rates through diverse initial guesses,
     SVD-robust Jacobian solving, and perturbation-based stagnation recovery.
 
+    ``jacobian_func`` must return the end-effector point's Jacobian (linear
+    rows ``v + omega x p``), not ``robot.jacobian``: the default error's linear
+    part is that point's position error. ``trac_ik_solve`` builds it.
+
     Example:
-        >>> from ManipulaPy.trac_ik import TracIKSolver
-        >>>
-        >>> # Create solver
-        >>> trac_ik = TracIKSolver(
-        ...     fk_func=robot.forward_kinematics,
-        ...     jacobian_func=robot.jacobian,
-        ...     joint_limits=robot.joint_limits,
-        ...     n_joints=6
-        ... )
-        >>>
-        >>> # Solve IK
-        >>> theta, success, solve_time = trac_ik.solve(T_desired)
+        >>> from ManipulaPy.kinematics.trac_ik import trac_ik_solve
+        >>> theta, success, solve_time = trac_ik_solve(robot, T_desired)
         >>> if success:
         ...     print(f"Solution found in {solve_time*1000:.1f}ms")
     """
@@ -89,7 +83,11 @@ class TracIKSolver:
 
         Args:
             fk_func: Forward kinematics function (theta -> T)
-            jacobian_func: Jacobian function (theta -> J)
+            jacobian_func: Jacobian function (theta -> J). With the default
+                error function, whose linear part is the end-effector point's
+                position error, J's linear rows must give that point's
+                velocity in space-frame axes, not the space Jacobian's
+                origin velocity; trac_ik_solve builds such a function.
             joint_limits: List of (min, max) tuples for each joint
             n_joints: Number of joints
             error_func: Optional custom error function (T_current, T_desired) -> error_vector
@@ -211,9 +209,9 @@ class TracIKSolver:
                             if best_result["success"]:
                                 stop_event.set()
                                 break
-                        except Exception:
+                        except Exception:  # nosec B112  # failed seed skipped
                             continue
-                except Exception:
+                except Exception:  # nosec B110  # timeout ends DLS phase
                     pass
 
                 # Phase 2: SQP fallback if DLS didn't solve it
@@ -233,7 +231,7 @@ class TracIKSolver:
                             stop_event,
                         )
                         update_result(theta, success, error)
-                    except Exception:
+                    except Exception:  # nosec B110  # best-effort SQP
                         pass
 
                 stop_event.set()
@@ -744,9 +742,19 @@ def trac_ik_solve(
         >>> from ManipulaPy.trac_ik import trac_ik_solve
         >>> theta, success, time = trac_ik_solve(robot, T_target)
     """
+    from . import ik_helpers
+
+    def tip_jacobian(theta: NDArray[np.float64]) -> NDArray[np.float64]:
+        # The default error's linear part is the end-effector point's error,
+        # so the rows must move that point, not the space-frame origin.
+        position = get_backend().asarray(
+            robot.forward_kinematics(theta, frame="space")
+        )[:3, 3]
+        return ik_helpers._tip_jacobian(robot.jacobian(theta, frame="space"), position)
+
     solver = TracIKSolver(
         fk_func=lambda th: robot.forward_kinematics(th, frame="space"),
-        jacobian_func=lambda th: robot.jacobian(th, frame="space"),
+        jacobian_func=tip_jacobian,
         joint_limits=robot.joint_limits,
         n_joints=len(robot.joint_limits),
     )

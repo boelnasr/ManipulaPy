@@ -52,9 +52,9 @@ _BASE_CLASS_METHOD_NAMES = frozenset(
     """
     _apply_collision_avoidance_cpu _apply_collision_avoidance_gpu
     _batch_joint_trajectory_cpu _cartesian_trajectory_cpu
-    _cartesian_trajectory_gpu _forward_dynamics_cpu _forward_dynamics_gpu
+    _cartesian_trajectory_gpu _forward_dynamics_cpu
     _get_optimal_kernel_config _get_or_resize_gpu_array _inverse_dynamics_cpu
-    _inverse_dynamics_gpu _joint_trajectory_cpu _joint_trajectory_gpu
+    _joint_trajectory_cpu _joint_trajectory_gpu
     _should_use_gpu batch_joint_trajectory benchmark_all_kernels
     benchmark_performance calculate_derivatives cartesian_trajectory
     cleanup_gpu_memory forward_dynamics_trajectory get_performance_stats
@@ -63,27 +63,38 @@ _BASE_CLASS_METHOD_NAMES = frozenset(
     plot_trajectory reset_performance_stats
     """.split()
 )
+# Deliberately re-baselined for the planner's CPU paths (_joint_trajectory_cpu,
+# _batch_joint_trajectory_cpu, _cartesian_trajectory_cpu, cartesian_trajectory,
+# _inverse_dynamics_cpu, _forward_dynamics_cpu): they now run on NumPy under a
+# GPU backend (@on_host / host_compute) instead of on many small device arrays.
+# Also re-baselined for the GPU routing: batch_joint_trajectory applies the
+# cuda_threshold rule, and inverse/forward_dynamics_trajectory always take the
+# CPU path (_inverse_dynamics_gpu and _forward_dynamics_gpu are removed).
+# Updated joint generation and forward integration for endpoint rejection,
+# explicit output precision and outward velocity removal at joint stops.
+# cartesian_trajectory passes its captured backend to host_compute, and
+# _forward_dynamics_cpu also removes outward velocity when an integer state
+# refuses the position update. _joint_trajectory_cpu clips the kernel's host
+# output in place before re-entering the backend (no full-size temporaries).
 _BASE_MOVED_METHOD_HASHES = {
-    "_batch_joint_trajectory_cpu": "88a5ab47b8ae9b75a8efb3c6ebe8370fb7e65aea47709b878d9c68cbeec7a976",
-    "_cartesian_trajectory_cpu": "0a346cd0c12386ecd27596ddc887c18c3136e6be83ad556dffd5d1732c66373e",
+    "_batch_joint_trajectory_cpu": "0c6638d8a9413828208d49224a1577322e147d35be0c4f2a3d7b254eae54c2a4",
+    "_cartesian_trajectory_cpu": "35afa72dd28a5f07acc866d09e0307504764587bf0e073c9ba98d71deddf3171",
     "_cartesian_trajectory_gpu": "cfe253ac0c567780e7de2ad2dc48f02c1af029c98ee15f1b19f2a16f2873ac6e",
-    "_joint_trajectory_cpu": "832e4ec5ccef73fc5145ea7b4fc367e4640e3425a10dcb9c35ae2c3d7a63a7e6",
+    "_joint_trajectory_cpu": "d3f1372043830f1c1325bf03a6b504a59c10bac69c7a27a35d4a93c2f33220b2",
     "_joint_trajectory_gpu": "70b95df213ae58820de1ccf0ea3def7a1625f0a3e723af31c3aec2012256d364",
     # Deliberately re-baselined: the GPU batch path was missing the host
     # boundary that joint_trajectory already had, so backend-native inputs fell
     # through np.ascontiguousarray into a silent CPU rerun and the success path
     # returned host arrays under a non-default backend. Everything else in this
     # map is still byte-identical to the pre-restructure body.
-    "batch_joint_trajectory": "9b4bc5c9d52f2f48b7818832bab4abe9bf0d6226b53ab3967ea1512789930dce",
-    "cartesian_trajectory": "711dc4bb4c343e779bfc0259d3b06a0cf1d464c05ea24afc3e48ef87ee28dcd8",
-    "joint_trajectory": "58b2685013876277df3c73f27a7e8167191e6219e9937c3e7233301c94163681",
-    "_forward_dynamics_cpu": "003c4a60f2fa408cea21f3a0c6a4261c5d9082641b362ea34cafd9c7c1aab45a",
-    "_forward_dynamics_gpu": "362b9aee44dd89821e036d8dd6dcbce3529d31fe8240b0af88fb4df7c069cd1e",
-    "_inverse_dynamics_cpu": "78861e7bb709b2050957c19bf9a0bb4ead009a605182074d680460bd01ef6a4b",
-    "_inverse_dynamics_gpu": "ec677c9880b260a6d593118e143503f4b04faf6903acdceebc2f325b5464e9e7",
+    "batch_joint_trajectory": "67abc19809b75082cc8a4466319834518d4bb91b79ffcd5b19f6dcdb013617a9",
+    "cartesian_trajectory": "e239b92886b18c16dd058186d8e4b5baa65e299baab75ad2917ee0b26a7a845a",
+    "joint_trajectory": "4bf9e0a191ac5d7e4582fb286d932e96d1c1bf5b19059193863c75f4d770e8e4",
+    "_forward_dynamics_cpu": "97f2b7484e3f980be0ffcd262b6f637ca5859fd682746f94b8c43bb876b24a89",
+    "_inverse_dynamics_cpu": "09df49a46d984b18ff291c9fe9d1fcd36dcb196421e187a25756060c991e946d",
     "calculate_derivatives": "5850b1c775a5675e3e1d513d2348574ff2dd6cd82790084ef9ab63599b6ac516",
-    "forward_dynamics_trajectory": "11af305bd9ef9bcff92666db3f43646492eb04a75f8f3cdb42a3c946ecb437ec",
-    "inverse_dynamics_trajectory": "b6aaaa0efc0eb1e8d2c3c51c2599e56bb275f454f5b6ec2182ab6cd83dcad31e",
+    "forward_dynamics_trajectory": "0d5f6c7e9c1f1dfe29712f322a87a0ef7339aedbd191ed36adfa041df3a2b135",
+    "inverse_dynamics_trajectory": "4eb8bc6e1fa3b7a7226df1ccf2d6f9b65babcc9a061a26d2dfaaca9f5f2aced0",
     "_apply_collision_avoidance_cpu": "20873ee00320943622ad8c403937f104bb4db1fd4cbbe2c6660f6efafd5f739c",
     "_apply_collision_avoidance_gpu": "636cac21eeda604736bc97ee0c0cf2d2b6d53e680884ec469986f6042d50056e",
     "plan_trajectory": "6ff8739f484e73e4ae305e28d3cb883fa9b4cebd56255dfe17a831577d48ab12",

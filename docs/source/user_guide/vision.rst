@@ -411,7 +411,8 @@ Debugging Tips
    # Create vision with detailed logging
    vision = Vision(camera_configs=configs, logger_name="DebugVision")
 
-   # Check YOLO model status
+   # Check YOLO model status (the model loads lazily, so load it first)
+   vision._ensure_yolo_loaded()
    if vision.yolo_model is None:
        print("⚠️ YOLO model not loaded - object detection disabled")
    else:
@@ -432,7 +433,8 @@ Common Issues and Solutions
 .. code-block:: python
 
    # Solutions:
-   # 1. Check if YOLO model loaded properly
+   # 1. Check if YOLO model loaded properly (it loads lazily on first use)
+   vision._ensure_yolo_loaded()
    if vision.yolo_model is None:
        print("Install ultralytics: pip install ultralytics")
 

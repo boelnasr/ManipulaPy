@@ -11,6 +11,7 @@ from typing import Any, Tuple
 from numpy.typing import NDArray
 
 from ManipulaPy.backend import get_backend
+from ManipulaPy.backend._platform import _is_jax_on_tpu
 from ManipulaPy.backend.numpy_backend import NumpyBackend
 
 
@@ -30,7 +31,7 @@ def skew_symmetric(v) -> NDArray:
     )
 
 
-def _pi_axis(R: Any) -> Any:
+def _pi_axis(R: Any, *, vee_sign: bool = True) -> Any:
     """Extract a stable half-turn axis without value-dependent Python branches.
 
     ``B = (R + R.T)/2 - cos(theta) I`` equals ``(1 - cos theta) n n^T`` *exactly*
@@ -49,6 +50,11 @@ def _pi_axis(R: Any) -> Any:
     ``>= 0`` convention reproduces the column's own sign at exactly ``theta = pi``
     (where ``vee = 0``), matching the historical half-turn value. The sign is a
     locally constant multiplier, so it does not perturb the gradient.
+
+    ``vee_sign=False`` skips that correction and returns the column's own sign,
+    ``sign(n_k) n``. Use it only where ``theta`` is within a rounding-noise band
+    of pi, where ``n`` and ``-n`` are the same rotation and ``vee`` carries no
+    sign information, only backend-dependent noise.
     """
     b = get_backend()
     eps_sq = b.asarray(1e-24)
@@ -69,6 +75,8 @@ def _pi_axis(R: Any) -> Any:
     # derivative finite while ``d(c.c)/dc = 2c`` vanishes honestly. Same
     # masking trap, and the same remedy, as ``_log_angle``.
     axis = candidate / b.sqrt(b.maximum(b.sum(candidate * candidate), eps_sq))
+    if not vee_sign:
+        return axis
     sign_ref = b.where(use2, vee[2], b.where(use1, vee[1], vee[0]))
     sign = b.where(sign_ref >= 0, b.asarray(1.0), b.asarray(-1.0))
     return sign * axis
@@ -113,7 +121,7 @@ def skew_symmetric_to_vector(matrix) -> NDArray:
     return b.stack((matrix[2, 1], matrix[0, 2], matrix[1, 0]))
 
 
-def _theta_over_sin_theta(b: Any, cos_theta: Any) -> Any:
+def _theta_over_sin_theta(b: Any, R: Any, cos_theta: Any) -> Any:
     """Return ``theta / sin(theta)`` as a locally smooth function of ``cos(theta)``.
 
     The rotation vector of a matrix logarithm is ``0.5 * (theta / sin theta) *
@@ -132,17 +140,50 @@ def _theta_over_sin_theta(b: Any, cos_theta: Any) -> Any:
     from the ``cos_theta = 1`` singularity so the inactive Taylor-region gradient
     stays finite (masking a value does not mask the gradient of a singular
     subexpression).
+
+    JAX on a TPU takes the exact form as ``atan2(s, cos_theta) / s`` with
+    ``s = |vee(R - R.T)| / 2``, the angle and sine of ``_log_angle``. A 0-d
+    ``arccos`` with a result above pi/2 is only float32-accurate there, which
+    left the log gradient 2e-5 off at theta = 3 (finding D5). A value error in
+    ``atan2`` cancels in the rotation vector's derivative instead, because
+    ``vee = 2 s n`` carries the same ``s``. Both ends stay finite without a
+    clamp: ``atan2``'s partials are bounded and ``s >= sqrt(1e-35) / 2``.
     """
     u = 1.0 - cos_theta
     near_zero = cos_theta > 1 - 5e-5
-    # Clamp BOTH endpoints: at an exact half turn about a coordinate axis
-    # cos_theta is exactly -1, so an unclamped arccos(-1) in this (inactive)
-    # generic branch has an infinite derivative, and ``where`` propagates
-    # 0 * inf = NaN into the selected half-turn branch.
-    c_safe = b.clip(cos_theta, -1.0 + 1e-7, 1.0 - 1e-7)
-    exact = b.arccos(c_safe) / b.sqrt(b.maximum(1 - c_safe * c_safe, b.asarray(1e-30)))
+    if _is_jax_on_tpu(b):
+        sin_theta = _log_sin(b, R)
+        exact = b.arctan2(sin_theta, cos_theta) / sin_theta
+    else:
+        # Clamp BOTH endpoints: at an exact half turn about a coordinate axis
+        # cos_theta is exactly -1, so an unclamped arccos(-1) in this (inactive)
+        # generic branch has an infinite derivative, and ``where`` propagates
+        # 0 * inf = NaN into the selected half-turn branch.
+        c_safe = b.clip(cos_theta, -1.0 + 1e-7, 1.0 - 1e-7)
+        exact = b.arccos(c_safe) / b.sqrt(
+            b.maximum(1 - c_safe * c_safe, b.asarray(1e-30))
+        )
     taylor = 1.0 + u / 3.0 + u * u * (4.0 / 45.0)
     return b.where(near_zero, taylor, exact)
+
+
+def _tiny_floor(b: Any) -> float:
+    """Return the floor for a log-code argument that may vanish.
+
+    1e-300 everywhere except JAX on a TPU. TPU float64 keeps float32's
+    exponent range, so 1e-300 is 0 there; a ``sqrt`` floored at 0 then has an
+    infinite partial, which reverse mode multiplies by a masked branch's zero
+    cotangent into NaN (finding D4). The TPU run measured the gradient of
+    ``sqrt(max(v * v, floor))`` at ``v = 0`` finite for floors from 1e-37 to
+    1e-12 and NaN from 1e-38 down. 1e-35 sits three decades above that flush
+    point, and ``1 / sqrt(1e-35)**2 = 1e35`` stays below float32's maximum.
+    It also sits three decades below ``|vee|^2 = 6.0e-32``, which an exp-built
+    half turn has at theta = pi: a 1e-30 floor bound there and zeroed the
+    rotation vector's and the angle's derivatives. Only where ``|vee|^2`` is
+    below 1e-35 (theta under about 1.6e-18) is the angle's derivative through
+    ``sin theta`` 0 on a TPU.
+    """
+    return 1e-35 if _is_jax_on_tpu(b) else 1e-300
 
 
 def _log_angle(b: Any, R: Any, cos_theta: Any) -> Any:
@@ -164,9 +205,13 @@ def _log_angle(b: Any, R: Any, cos_theta: Any) -> Any:
     at an exact half turn, where ``vee`` vanishes and the log is a true branch
     point.
     """
+    return b.arctan2(_log_sin(b, R), cos_theta)
+
+
+def _log_sin(b: Any, R: Any) -> Any:
+    """Return ``sin theta = |vee(R - R.T)| / 2``, with ``|vee|^2`` floored."""
     vee = b.stack((R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]))
-    sin_theta = b.sqrt(b.maximum(b.sum(vee * vee), b.asarray(1e-300))) / 2
-    return b.arctan2(sin_theta, cos_theta)
+    return b.sqrt(b.maximum(b.sum(vee * vee), b.asarray(_tiny_floor(b)))) / 2
 
 
 def MatrixLog3(R) -> NDArray:
@@ -179,7 +224,7 @@ def MatrixLog3(R) -> NDArray:
     # 0.5 * (theta/sin theta) * (R - R.T): the small-angle branch is folded into
     # the Taylor-safe coefficient so the rotation vector is locally smooth (finite
     # gradient) through the identity, not just finite in value.
-    generic = 0.5 * _theta_over_sin_theta(b, cos_theta) * skew_part
+    generic = 0.5 * _theta_over_sin_theta(b, R, cos_theta) * skew_part
     # The generic 0.5 * (theta/sin theta) * (R - R.T) form is smooth in value but
     # numerically unstable in the backward pass as theta -> pi: the coefficient
     # theta/sin theta diverges while vee(R - R.T) -> 0, so the gradient is a large
@@ -241,7 +286,9 @@ def rotation_matrix_to_euler_angles(R) -> NDArray:
     """Convert a rotation matrix to ZYX roll, pitch, and yaw angles."""
     b = get_backend()
     R = b.asarray(R)
-    assert R.shape == (3, 3), f"Expected 3x3 rotation matrix, got shape {R.shape}"
+    # Shapes are static under jax tracing, so this check is jit-safe.
+    if R.shape != (3, 3):
+        raise ValueError(f"Expected 3x3 rotation matrix, got shape {R.shape}")
     sy = b.sqrt(R[0, 0] ** 2 + R[1, 0] ** 2)
     regular = b.stack((b.arctan2(R[2, 1], R[2, 2]),
                        b.arctan2(-R[2, 0], sy),

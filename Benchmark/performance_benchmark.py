@@ -19,6 +19,7 @@ Copyright (c) 2025 Mohamed Aboelnasr
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
 """
 
+import contextlib
 import time
 import numpy as np
 import matplotlib.pyplot as plt
@@ -49,6 +50,13 @@ except ImportError as e:
     print(f"Error importing ManipulaPy: {e}")
     print("Please ensure ManipulaPy is properly installed")
     exit(1)
+
+try:
+    # Since 1.4 the CUDA kernels launch only under a GPU backend (CuPy).
+    from ManipulaPy.backend import use_backend
+except ImportError:
+    # Earlier versions route on CUDA availability alone.
+    use_backend = None
 
 # Set up logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -82,6 +90,8 @@ class BenchmarkResult:
     memory_usage_mb: float
     success: bool
     error_message: Optional[str] = None
+    # Where the planner actually ran: 'gpu', 'cpu', 'mixed' or 'unknown'.
+    path: Optional[str] = None
 
 class PathPlanningBenchmark:
     """
@@ -287,7 +297,88 @@ class PathPlanningBenchmark:
             
         except Exception as e:
             return 0.0, False, str(e)
-    
+
+    @staticmethod
+    def _backend(use_cuda: bool):
+        """Return the backend context a CPU or GPU row needs."""
+        if use_backend is None:
+            return contextlib.nullcontext()
+        return use_backend("cupy" if use_cuda else "numpy")
+
+    @staticmethod
+    def _to_host(value):
+        """Copy CuPy results to NumPy; the copy also waits for queued GPU work."""
+        if isinstance(value, dict):
+            return {k: PathPlanningBenchmark._to_host(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return type(value)(PathPlanningBenchmark._to_host(v) for v in value)
+        if type(value).__module__.startswith("cupy"):
+            return value.get()
+        return value
+
+    @staticmethod
+    def _spy_paths(planner) -> Dict[str, int]:
+        """Count calls to the planner's private ``*_gpu`` and ``*_cpu`` methods."""
+        calls = {"gpu": 0, "cpu": 0}
+        for name in dir(type(planner)):
+            if not name.startswith("_") or name.startswith(("__", "_should")):
+                continue
+            if name.endswith("_gpu"):
+                kind = "gpu"
+            elif name.endswith("_cpu"):
+                kind = "cpu"
+            else:
+                continue
+
+            def spy(*args, _method=getattr(planner, name), _kind=kind, **kwargs):
+                calls[_kind] += 1
+                return _method(*args, **kwargs)
+
+            setattr(planner, name, spy)
+        return calls
+
+    def _timed_runs(self, planner, use_cuda: bool, func, *args):
+        """Warm up once, then time ``num_runs`` calls under the row's backend.
+
+        The untimed warm-up call absorbs kernel compilation. Results are copied
+        to the host inside the timed region. A row that ran on the other path
+        (or on both) is marked failed, so it cannot be reported as CPU or GPU.
+
+        Returns:
+            Tuple of (times, successes, memory_diff_mb, path, error_message)
+        """
+        stats = planner.performance_stats
+        gpu_before, cpu_before = stats["gpu_calls"], stats["cpu_calls"]
+
+        def run():
+            return self._to_host(func(*args))
+
+        times, successes, memory_diff, error = [], [], 0.0, None
+        with self._backend(use_cuda):
+            self._measure_execution_time(run)
+            for run_index in range(self.config.num_runs):
+                gc.collect()
+                start_memory = self._measure_memory_usage()
+                exec_time, success, error = self._measure_execution_time(run)
+                memory_diff = self._measure_memory_usage() - start_memory
+                times.append(exec_time)
+                successes.append(success)
+                if not success:
+                    logger.warning(
+                        f"Failed run {run_index + 1}/{self.config.num_runs}: {error}"
+                    )
+
+        calls = planner._bench_calls
+        gpu = calls["gpu"] > 0 or stats["gpu_calls"] > gpu_before
+        cpu = calls["cpu"] > 0 or stats["cpu_calls"] > cpu_before
+        path = "mixed" if gpu and cpu else "gpu" if gpu else "cpu" if cpu else "unknown"
+        expected = "gpu" if use_cuda else "cpu"
+        if path != expected:
+            successes = [False] * len(successes)
+            error = f"{expected} row ran on the {path} path"
+            logger.warning(error)
+        return times, successes, memory_diff, path, error
+
     def _create_safe_planner(
         self, 
         robot, 
@@ -352,6 +443,7 @@ class PathPlanningBenchmark:
             if planner.enable_profiling and planner.cuda_available:
                 profile_start()
 
+            planner._bench_calls = self._spy_paths(planner)
             return planner
 
         except Exception as e:
@@ -389,32 +481,14 @@ class PathPlanningBenchmark:
                     use_cuda = (impl == 'gpu')
                     planner = self._create_safe_planner(robot, dynamics, joint_limits, use_cuda)
                     
-                    # Run multiple tests for statistical accuracy
-                    times = []
-                    successes = []
-                    
-                    for run in range(self.config.num_runs):
-                        gc.collect()  # Clean memory before measurement
-                        
-                        start_memory = self._measure_memory_usage()
-                        
-                        exec_time, success, error = self._measure_execution_time(
-                            planner.joint_trajectory,
-                            thetastart, thetaend, Tf, n_points, method
-                        )
-                        
-                        end_memory = self._measure_memory_usage()
-                        memory_diff = end_memory - start_memory
-                        
-                        times.append(exec_time)
-                        successes.append(success)
-                        
-                        if not success:
-                            logger.warning(f"Failed run {run+1}/{self.config.num_runs}: {error}")
-                    
+                    times, successes, memory_diff, path, error = self._timed_runs(
+                        planner, use_cuda, planner.joint_trajectory,
+                        thetastart, thetaend, Tf, n_points, method,
+                    )
+
                     # Store result
                     if any(successes):
-                        avg_time = np.mean([t for t, s in zip(times, successes) if s])
+                        avg_time = np.median([t for t, s in zip(times, successes) if s])
                         result = BenchmarkResult(
                             test_name="joint_trajectory",
                             implementation=impl,
@@ -423,7 +497,8 @@ class PathPlanningBenchmark:
                             batch_size=1,
                             execution_time=avg_time,
                             memory_usage_mb=memory_diff,
-                            success=True
+                            success=True,
+                            path=path,
                         )
                     else:
                         result = BenchmarkResult(
@@ -435,7 +510,8 @@ class PathPlanningBenchmark:
                             execution_time=0.0,
                             memory_usage_mb=0.0,
                             success=False,
-                            error_message="All runs failed"
+                            error_message=error or "All runs failed",
+                            path=path,
                         )
                     
                     self.results.append(result)
@@ -467,28 +543,14 @@ class PathPlanningBenchmark:
                     use_cuda = (impl == 'gpu')
                     planner = self._create_safe_planner(robot, dynamics, joint_limits, use_cuda)
                     
-                    # Multiple runs for accuracy
-                    times = []
-                    successes = []
-                    
-                    for run in range(self.config.num_runs):
-                        gc.collect()
-                        start_memory = self._measure_memory_usage()
-                        
-                        exec_time, success, error = self._measure_execution_time(
-                            planner.inverse_dynamics_trajectory,
-                            thetalist_traj, dthetalist_traj, ddthetalist_traj
-                        )
-                        
-                        end_memory = self._measure_memory_usage()
-                        memory_diff = end_memory - start_memory
-                        
-                        times.append(exec_time)
-                        successes.append(success)
-                    
+                    times, successes, memory_diff, path, error = self._timed_runs(
+                        planner, use_cuda, planner.inverse_dynamics_trajectory,
+                        thetalist_traj, dthetalist_traj, ddthetalist_traj,
+                    )
+
                     # Store result
                     if any(successes):
-                        avg_time = np.mean([t for t, s in zip(times, successes) if s])
+                        avg_time = np.median([t for t, s in zip(times, successes) if s])
                         result = BenchmarkResult(
                             test_name="inverse_dynamics",
                             implementation=impl,
@@ -497,7 +559,8 @@ class PathPlanningBenchmark:
                             batch_size=1,
                             execution_time=avg_time,
                             memory_usage_mb=memory_diff,
-                            success=True
+                            success=True,
+                            path=path,
                         )
                     else:
                         result = BenchmarkResult(
@@ -509,7 +572,8 @@ class PathPlanningBenchmark:
                             execution_time=0.0,
                             memory_usage_mb=0.0,
                             success=False,
-                            error_message="All runs failed"
+                            error_message=error or "All runs failed",
+                            path=path,
                         )
                     
                     self.results.append(result)
@@ -542,27 +606,14 @@ class PathPlanningBenchmark:
                 # Create planner with specific implementation
                 planner = self._create_safe_planner(robot, dynamics, joint_limits, True)
                 
-                times = []
-                successes = []
-                
-                for run in range(self.config.num_runs):
-                    gc.collect()
-                    start_memory = self._measure_memory_usage()
-                    
-                    exec_time, success, error = self._measure_execution_time(
-                        planner.batch_joint_trajectory,
-                        thetastart_batch, thetaend_batch, Tf, n_points, method
-                    )
-                    
-                    end_memory = self._measure_memory_usage()
-                    memory_diff = end_memory - start_memory
-                    
-                    times.append(exec_time)
-                    successes.append(success)
-                
+                times, successes, memory_diff, path, error = self._timed_runs(
+                    planner, True, planner.batch_joint_trajectory,
+                    thetastart_batch, thetaend_batch, Tf, n_points, method,
+                )
+
                 # Store result
                 if any(successes):
-                    avg_time = np.mean([t for t, s in zip(times, successes) if s])
+                    avg_time = np.median([t for t, s in zip(times, successes) if s])
                     result = BenchmarkResult(
                         test_name="batch_processing",
                         implementation="gpu",
@@ -571,7 +622,8 @@ class PathPlanningBenchmark:
                         batch_size=batch_size,
                         execution_time=avg_time,
                         memory_usage_mb=memory_diff,
-                        success=True
+                        success=True,
+                        path=path,
                     )
                 else:
                     result = BenchmarkResult(
@@ -583,7 +635,8 @@ class PathPlanningBenchmark:
                         execution_time=0.0,
                         memory_usage_mb=0.0,
                         success=False,
-                        error_message="All runs failed"
+                        error_message=error or "All runs failed",
+                        path=path,
                     )
                 
                 self.results.append(result)
@@ -617,27 +670,14 @@ class PathPlanningBenchmark:
                 use_cuda = (impl == 'gpu')
                 planner = self._create_safe_planner(robot, dynamics, joint_limits, use_cuda)
                 
-                times = []
-                successes = []
-                
-                for run in range(self.config.num_runs):
-                    gc.collect()
-                    start_memory = self._measure_memory_usage()
-                    
-                    exec_time, success, error = self._measure_execution_time(
-                        planner.cartesian_trajectory,
-                        Xstart, Xend, Tf, n_points, method
-                    )
-                    
-                    end_memory = self._measure_memory_usage()
-                    memory_diff = end_memory - start_memory
-                    
-                    times.append(exec_time)
-                    successes.append(success)
-                
+                times, successes, memory_diff, path, error = self._timed_runs(
+                    planner, use_cuda, planner.cartesian_trajectory,
+                    Xstart, Xend, Tf, n_points, method,
+                )
+
                 # Store result
                 if any(successes):
-                    avg_time = np.mean([t for t, s in zip(times, successes) if s])
+                    avg_time = np.median([t for t, s in zip(times, successes) if s])
                     result = BenchmarkResult(
                         test_name="cartesian_trajectory",
                         implementation=impl,
@@ -646,7 +686,8 @@ class PathPlanningBenchmark:
                         batch_size=1,
                         execution_time=avg_time,
                         memory_usage_mb=memory_diff,
-                        success=True
+                        success=True,
+                        path=path,
                     )
                 else:
                     result = BenchmarkResult(
@@ -658,7 +699,8 @@ class PathPlanningBenchmark:
                         execution_time=0.0,
                         memory_usage_mb=0.0,
                         success=False,
-                        error_message="All runs failed"
+                        error_message=error or "All runs failed",
+                        path=path,
                     )
                 
                 self.results.append(result)
@@ -668,7 +710,9 @@ class PathPlanningBenchmark:
     def run_all_benchmarks(self) -> None:
         """Execute all benchmark tests"""
         logger.info("Starting comprehensive benchmark suite...")
-        
+        # Fixed inputs, so runs against different versions see the same data.
+        np.random.seed(1234)
+
         if self.config.enable_profiling and CUDA_AVAILABLE:
             profile_start()
         
@@ -1165,7 +1209,8 @@ class PathPlanningBenchmark:
                     'execution_time': r.execution_time,
                     'memory_usage_mb': r.memory_usage_mb,
                     'success': r.success,
-                    'error_message': r.error_message
+                    'error_message': r.error_message,
+                    'path': r.path,
                 }
                 for r in self.results
             ]

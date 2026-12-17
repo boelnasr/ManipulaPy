@@ -3,6 +3,7 @@
 """Joint- and Cartesian-space trajectory generation mixin - ManipulaPy"""
 
 from . import _kernels as _runtime
+from ._host import host_compute, host_scope_needed, on_host
 from ._kernels import (
     Dict,
     Tuple,
@@ -99,6 +100,33 @@ def _traj_cpu_njit(
     return _trajectory_cpu_fallback(thetastart, thetaend, Tf, N, method)
 
 
+def _validate_endpoints(start, end, limits, *, batch=False):
+    """Validate host inputs before dispatch so CUDA fallback cannot hide errors."""
+    ndim = 2 if batch else 1
+    if start.ndim != ndim or start.shape != end.shape:
+        raise ValueError("Expected matching start and end joint vectors")
+    if not batch:
+        # A single trajectory may cover the first N joints of a larger model.
+        limits = limits[: len(start)]
+    if start.shape[-1] != len(limits):
+        raise ValueError("Endpoint joint count does not match joint limits")
+    for name, angles in (("thetastart", start), ("thetaend", end)):
+        # Float32 callers can supply the nearest representable boundary.
+        bounds = limits.astype(np.float32) if angles.dtype == np.float32 else limits
+        valid = (
+            np.isfinite(angles) & (angles >= bounds[:, 0]) & (angles <= bounds[:, 1])
+        )
+        if not valid.all():
+            index = np.unravel_index(valid.argmin(), valid.shape)
+            joint = index[-1]
+            row = f" batch {index[0]}" if batch else ""
+            lo, hi = limits[joint]
+            raise ValueError(
+                f"{name}{row} joint {joint} angle {angles[index]} "
+                f"outside joint limits [{lo}, {hi}]"
+            )
+
+
 class _GenerationMixin:
     def joint_trajectory(
         self,
@@ -124,6 +152,9 @@ class _GenerationMixin:
 
         Returns:
             dict: A dictionary containing positions, velocities, and accelerations.
+
+        Raises:
+            ValueError: For nonfinite or out-of-range start or end angles.
         """
         # Use instance defaults if not specified, with safety checks
         if kernel_type is None:
@@ -145,12 +176,11 @@ class _GenerationMixin:
         # _joint_trajectory_cpu; entering it before _should_use_gpu would feed
         # device arrays to the GPU path and force a silent CPU fallback.
         backend = _runtime.get_backend()
-        thetastart = _runtime.np.array(
-            backend.to_numpy(backend.asarray(thetastart)), dtype=_runtime.np.float32
-        )
-        thetaend = _runtime.np.array(
-            backend.to_numpy(backend.asarray(thetaend)), dtype=_runtime.np.float32
-        )
+        thetastart = backend.to_numpy(backend.asarray(thetastart))
+        thetaend = backend.to_numpy(backend.asarray(thetaend))
+        _validate_endpoints(thetastart, thetaend, self.joint_limits)
+        thetastart = thetastart.astype(np.float32)
+        thetaend = thetaend.astype(np.float32)
         num_joints = len(thetastart)
 
         # Print performance recommendations if beneficial
@@ -209,7 +239,7 @@ class _GenerationMixin:
                 )
             )
 
-            # Apply joint limits
+            # Guard only against roundoff at a valid boundary.
             num_joints = len(thetastart)
             for i in range(num_joints):
                 traj_pos_host[:, i] = _runtime.np.clip(
@@ -273,6 +303,7 @@ class _GenerationMixin:
             )
             return self._joint_trajectory_cpu(thetastart, thetaend, Tf, N, method)
 
+    @on_host
     def _joint_trajectory_cpu(
         self, thetastart, thetaend, Tf, N, method
     ) -> Dict[str, np.ndarray]:
@@ -303,14 +334,20 @@ class _GenerationMixin:
         traj_pos, traj_vel, traj_acc = _runtime._traj_cpu_njit(
             backend.to_numpy(thetastart), backend.to_numpy(thetaend), Tf, N, method
         )
+
+        # Guard against float32 roundoff before re-entering the backend. The
+        # kernel's outputs are fresh host arrays this function owns, so clip
+        # each column in place: no full-size temporary, which at 100k points
+        # costs page faults on every call. Clipping one column at a time is
+        # faster than broadcasting a per-column bound over the short inner axis.
+        limits = self.joint_limits.astype(np.float32)
+        for j in range(traj_pos.shape[1]):
+            column = traj_pos[:, j]
+            np.clip(column, limits[j, 0], limits[j, 1], out=column)
+
         traj_pos = backend.asarray(traj_pos)
         traj_vel = backend.asarray(traj_vel)
         traj_acc = backend.asarray(traj_acc)
-
-        # Apply joint limits column-wise (broadcast, no in-place writes)
-        lower = backend.asarray(self.joint_limits[:, 0])
-        upper = backend.asarray(self.joint_limits[:, 1])
-        traj_pos = backend.clip(traj_pos, lower, upper)
 
         # Apply collision avoidance if available
         if self.collision_checker and self.potential_field:
@@ -348,6 +385,9 @@ class _GenerationMixin:
 
         Returns:
             dict: Batch trajectory data with shape (batch_size, N, num_joints)
+
+        Raises:
+            ValueError: For nonfinite or out-of-range start or end angles.
         """
         if kernel_type is None:
             kernel_type = getattr(self, "kernel_type", "auto")
@@ -360,6 +400,9 @@ class _GenerationMixin:
         backend = _runtime.get_backend()
         thetastart_batch = backend.to_numpy(backend.asarray(thetastart_batch))
         thetaend_batch = backend.to_numpy(backend.asarray(thetaend_batch))
+        _validate_endpoints(
+            thetastart_batch, thetaend_batch, self.joint_limits, batch=True
+        )
 
         batch_size, num_joints = thetastart_batch.shape
         _runtime.logger.info(
@@ -371,6 +414,12 @@ class _GenerationMixin:
             _runtime.logger.warning(
                 "Batch processing requires CUDA. Falling back to sequential processing."
             )
+            return self._batch_joint_trajectory_cpu(
+                thetastart_batch, thetaend_batch, Tf, N, method
+            )
+
+        # Same routing rule as joint_trajectory, over every point of the batch.
+        if not self._should_use_gpu(batch_size * N, num_joints):
             return self._batch_joint_trajectory_cpu(
                 thetastart_batch, thetaend_batch, Tf, N, method
             )
@@ -428,6 +477,7 @@ class _GenerationMixin:
                 thetastart_batch, thetaend_batch, Tf, N, method
             )
 
+    @on_host
     def _batch_joint_trajectory_cpu(
         self, thetastart_batch, thetaend_batch, Tf, N, method
     ) -> Dict[str, np.ndarray]:
@@ -476,8 +526,8 @@ class _GenerationMixin:
             traj_acc_batch = backend.stack(acc_rows)
 
             # Enforce joint limits column-wise (broadcast, parity with GPU path)
-            lower = backend.asarray(self.joint_limits[:, 0])
-            upper = backend.asarray(self.joint_limits[:, 1])
+            lower = backend.asarray(self.joint_limits[:, 0], dtype=traj_pos_batch.dtype)
+            upper = backend.asarray(self.joint_limits[:, 1], dtype=traj_pos_batch.dtype)
             traj_pos_batch = backend.clip(traj_pos_batch, lower, upper)
         else:
             # Base preallocated (0, N, num_joints) zeros and skipped the per-row
@@ -526,7 +576,8 @@ class _GenerationMixin:
         # slices,
         # so force pstart/pend to host NumPy for the unchanged GPU velocity path
         # (see _cartesian_trajectory_gpu). This is a no-op for NumPy inputs. The
-        # assembly below runs on the backend copies (``*_b``).
+        # assembly below runs on the backend copies (``*_b``), or on NumPy
+        # copies under CuPy (see below).
         Rstart, pstart = _runtime.TransToRp(Xstart)
         Rend, pend = _runtime.TransToRp(Xend)
         pstart = backend.to_numpy(backend.asarray(pstart))
@@ -535,41 +586,50 @@ class _GenerationMixin:
         Rend_b = backend.asarray(Rend)
         pstart_b = backend.asarray(pstart)
         pend_b = backend.asarray(pend)
+        if host_scope_needed(backend):
+            Rstart_b = backend.to_numpy(Rstart_b)
+            Rend_b = backend.to_numpy(Rend_b)
+            pstart_b = pstart
+            pend_b = pend
 
         # Compute orientation interpolation on the host (complex matrix ops).
         # The straight-line position at step i is the SE(3) translation column,
         # so it is assembled directly instead of building the full 4x4 pose.
+        # The loop is N small 3x3 operations: under CuPy each would be a device
+        # launch, so there it runs on NumPy and converts once afterwards.
         orientation_rows = []
         position_rows = []
-        for i in range(N):
-            if method == 3:
-                s = _runtime.CubicTimeScaling(Tf, timegap * i)
-            else:
-                s = _runtime.QuinticTimeScaling(Tf, timegap * i)
+        with host_compute(backend):
+            host = _runtime.get_backend()
+            # The relative rotation's log is the same at every point: only the
+            # scale s changes, so take it once instead of N times.
+            rotation_log = _runtime.MatrixLog3(host.matmul(Rstart_b.T, Rend_b))
+            for i in range(N):
+                if method == 3:
+                    s = _runtime.CubicTimeScaling(Tf, timegap * i)
+                else:
+                    s = _runtime.QuinticTimeScaling(Tf, timegap * i)
 
-            orientation_rows.append(
-                backend.matmul(
-                    Rstart_b,
-                    _runtime.MatrixExp3(
-                        _runtime.MatrixLog3(backend.matmul(Rstart_b.T, Rend_b)) * s
-                    ),
+                orientation_rows.append(
+                    host.matmul(
+                        Rstart_b,
+                        _runtime.MatrixExp3(rotation_log * s),
+                    )
                 )
-            )
-            position_rows.append(s * pend_b + (1 - s) * pstart_b)
+                position_rows.append(s * pend_b + (1 - s) * pstart_b)
 
-        if position_rows:
-            orientations = backend.asarray(
-                backend.stack(orientation_rows), dtype=backend.float32
-            )
-            traj_pos = backend.asarray(
-                backend.stack(position_rows), dtype=backend.float32
-            )
-        else:
-            # N <= 0: base built np.zeros((N, 3, 3)) and np.array([]) (shape
-            # (0,)). Route N through the orientation preallocation so N == 0
-            # yields (0, 3, 3) while N < 0 raises ValueError exactly as base did.
-            orientations = backend.zeros((N, 3, 3), dtype=backend.float32)
-            traj_pos = backend.zeros((0,), dtype=backend.float32)
+            if position_rows:
+                orientations = host.asarray(
+                    host.stack(orientation_rows), dtype=host.float32
+                )
+                traj_pos = host.asarray(host.stack(position_rows), dtype=host.float32)
+            else:
+                # N <= 0: base built np.zeros((N, 3, 3)) and np.array([]) (shape
+                # (0,)). Route N through the orientation preallocation so N == 0
+                # yields (0, 3, 3) while N < 0 raises ValueError exactly as base
+                # did.
+                orientations = host.zeros((N, 3, 3), dtype=host.float32)
+                traj_pos = host.zeros((0,), dtype=host.float32)
 
         # Use GPU for position/velocity/acceleration computation if beneficial
         use_gpu = self._should_use_gpu(N, 3)  # 3 coordinates (x,y,z)
@@ -673,6 +733,7 @@ class _GenerationMixin:
             if "traj_pos_dummy" in locals():
                 _runtime.return_cuda_array(traj_pos_dummy)
 
+    @on_host
     def _cartesian_trajectory_cpu(
         self, pstart, pend, Tf, N, method
     ) -> Tuple[np.ndarray, np.ndarray]:

@@ -1,0 +1,234 @@
+{
+  "meta": {
+    "backend": "torch",
+    "device_arg": "cpu",
+    "device": {
+      "platform": "cpu",
+      "device_kind": "cpu",
+      "torch": "2.15.0+cu132"
+    },
+    "robot": "panda",
+    "dof": 8,
+    "dtype": "float64",
+    "manipulapy": "1.5.0",
+    "numpy": "2.5.5",
+    "python": "3.12.15",
+    "host_cpu_count": 16,
+    "pip": null,
+    "min_reps": 3,
+    "min_time_s": 0.5,
+    "date_utc": "2026-12-15T21:08:05Z"
+  },
+  "results": [
+    {
+      "op": "forward_kinematics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.0026288210065104067,
+      "median_s": 0.0008743040016270243,
+      "reps": 558,
+      "per_item_s": 0.0008743040016270243
+    },
+    {
+      "op": "jacobian",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.001682556001469493,
+      "median_s": 0.0014347670003189705,
+      "reps": 336,
+      "per_item_s": 0.0014347670003189705
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.012998543999856338,
+      "median_s": 0.010591243000817485,
+      "reps": 47,
+      "per_item_s": 0.010591243000817485
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.19753253900125856,
+      "median_s": 0.1961042399998405,
+      "reps": 3,
+      "per_item_s": 0.1961042399998405
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "eager_loop",
+      "n": 100,
+      "first_s": 0.08490488799725426,
+      "median_s": 0.08725572749972343,
+      "reps": 6,
+      "per_item_s": 0.0008725572749972343
+    },
+    {
+      "op": "jacobian",
+      "mode": "eager_loop",
+      "n": 100,
+      "first_s": 0.14697086699743522,
+      "median_s": 0.14443592750103562,
+      "reps": 4,
+      "per_item_s": 0.0014443592750103562
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "eager_loop",
+      "n": 100,
+      "first_s": 1.082279649002885,
+      "median_s": 1.1451852259997395,
+      "reps": 3,
+      "per_item_s": 0.011451852259997395
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "eager_loop",
+      "n": 100,
+      "first_s": 21.476990619004937,
+      "median_s": 19.703622360997542,
+      "reps": 3,
+      "per_item_s": 0.1970362236099754
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "compile",
+      "n": 1,
+      "first_s": 3.0241866599972127,
+      "median_s": 0.00275732199952472,
+      "reps": 178,
+      "per_item_s": 0.00275732199952472
+    },
+    {
+      "op": "jacobian",
+      "mode": "compile",
+      "n": 1,
+      "first_s": 1.4806844609993277,
+      "median_s": 0.007617611001478508,
+      "reps": 65,
+      "per_item_s": 0.007617611001478508
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "compile",
+      "n": 1,
+      "error": "AttributeError: 'torch.dtype' object has no attribute 'byteorder'"
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "compile",
+      "n": 1,
+      "error": "AttributeError: 'torch.dtype' object has no attribute 'byteorder'"
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "vmap",
+      "n": 100,
+      "first_s": 0.0030663959987577982,
+      "median_s": 0.0018825289989763405,
+      "reps": 192,
+      "per_item_s": 1.8825289989763404e-05
+    },
+    {
+      "op": "jacobian",
+      "mode": "vmap",
+      "n": 100,
+      "first_s": 0.004947305998939555,
+      "median_s": 0.003218769998056814,
+      "reps": 151,
+      "per_item_s": 3.218769998056814e-05
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "vmap",
+      "n": 100,
+      "first_s": 0.024309018001076765,
+      "median_s": 0.02310669849975966,
+      "reps": 20,
+      "per_item_s": 0.0002310669849975966
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "vmap",
+      "n": 100,
+      "first_s": 0.44000498200330185,
+      "median_s": 0.4430231000005733,
+      "reps": 3,
+      "per_item_s": 0.004430231000005733
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "vmap",
+      "n": 1000,
+      "first_s": 0.0036523259987006895,
+      "median_s": 0.0030311940026876982,
+      "reps": 140,
+      "per_item_s": 3.0311940026876984e-06
+    },
+    {
+      "op": "jacobian",
+      "mode": "vmap",
+      "n": 1000,
+      "first_s": 0.004814644002181012,
+      "median_s": 0.005195539997657761,
+      "reps": 81,
+      "per_item_s": 5.195539997657761e-06
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "vmap",
+      "n": 1000,
+      "first_s": 0.04582413200114388,
+      "median_s": 0.03375730749758077,
+      "reps": 14,
+      "per_item_s": 3.3757307497580766e-05
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "vmap",
+      "n": 1000,
+      "first_s": 0.6931557040006737,
+      "median_s": 0.6825113639933988,
+      "reps": 3,
+      "per_item_s": 0.0006825113639933988
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "vmap",
+      "n": 10000,
+      "first_s": 0.006993034003244247,
+      "median_s": 0.006081334002374206,
+      "reps": 79,
+      "per_item_s": 6.081334002374206e-07
+    },
+    {
+      "op": "jacobian",
+      "mode": "vmap",
+      "n": 10000,
+      "first_s": 0.014141311003186274,
+      "median_s": 0.01680417299940018,
+      "reps": 29,
+      "per_item_s": 1.680417299940018e-06
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "vmap",
+      "n": 10000,
+      "first_s": 0.09039407100499375,
+      "median_s": 0.09735283449845156,
+      "reps": 6,
+      "per_item_s": 9.735283449845156e-06
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "vmap",
+      "n": 10000,
+      "first_s": 1.643535344999691,
+      "median_s": 1.7164610139952856,
+      "reps": 3,
+      "per_item_s": 0.00017164610139952857
+    }
+  ]
+}

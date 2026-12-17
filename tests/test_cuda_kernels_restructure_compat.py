@@ -11,6 +11,7 @@ import sys
 import numpy as np
 import pytest
 
+from tests._cpu_mode import run_in_cpu_mode
 from tests._kernel_digest import cuda_kernel_digests
 from ManipulaPy import cuda_kernels
 from ManipulaPy.cuda_kernels import (
@@ -206,6 +207,17 @@ OWNERS = {
     ],
 }
 
+# The facade imports these in one mode only (cuda_kernels/__init__.py): the CPU
+# stand-ins without CUDA, and the real implementations' helpers with a live
+# device. CPU_NAMESPACE and OWNERS describe the CPU mode.
+CPU_ONLY = {"MockCuda": _runtime, "_MockMemoryPool": memory}
+GPU_ONLY = {
+    "_GlobalCudaMemoryPool": memory,
+    "_auto_tune_kernel_config": trajectory_kernels,
+    "jit_kwargs": trajectory_kernels,
+    "matrix_vector_multiply_6x6": trajectory_kernels,
+}
+
 # Module-qualified keys: a bare function name is not unique across the package,
 # so a same-named kernel in the later module would overwrite the earlier entry
 # and hide a real edit to it. See tests/_kernel_digest.py.
@@ -213,8 +225,10 @@ EXPECTED_HASHES = {
     "field_kernels.fused_potential_gradient_kernel": "afebfa8639fd3153a714f009b51fc046ddefe937d90351e77855e76c2fa4022a",  # noqa: E501
     "trajectory_kernels.batch_trajectory_kernel": "d12d4571b9a9a1a8f25a16c1eb415b70e0f4a75e10eecb4e8d156da4267838ac",  # noqa: E501
     "trajectory_kernels.cartesian_trajectory_kernel": "741a048b733cfdeeb6525971c6bc6810388049fd585b876c3cd1c05d434b3b4b",  # noqa: E501
-    "trajectory_kernels.forward_dynamics_kernel": "b68c1f0ba7fdf4e4f5ef6fd2d53b58d85e527b18b524ed4158c497ea77cac21b",  # noqa: E501
-    "trajectory_kernels.inverse_dynamics_kernel": "2f8a21b2ff128c3cdca9e5b4fe7dc72aadac8a4bd3ecd62162f75123420e6f3e",  # noqa: E501
+    # Re-baselined: both dynamics kernels' docstrings now mark them as
+    # deprecated placeholders; their code is unchanged.
+    "trajectory_kernels.forward_dynamics_kernel": "26606a98e81d699fd4d8dbaa210c3a722eac950b4ba1508e354efdf9cccd5889",  # noqa: E501
+    "trajectory_kernels.inverse_dynamics_kernel": "125eb7fe062e3ea31c9da732e53f1cce30bcf9dfe9bfb58dd1edde967c02b06e",  # noqa: E501
     "trajectory_kernels.matrix_vector_multiply_6x6": "00086faf13936989888986e40d576514fe8e3856d557892001951199d34b688e",  # noqa: E501
     "trajectory_kernels.trajectory_kernel": "df1e6b8d4ca2c7490f4d67e497ba59dc41d5aac195c7c4a81066a20c2e2c164c",  # noqa: E501
     "trajectory_kernels.trajectory_kernel_cache_friendly": "9302986ee8dc5596264e5a6665758ff4215cc436dcd4b328bdbb3b620cf8ca95",  # noqa: E501
@@ -228,10 +242,14 @@ def test_exact_all_list_and_order():
     assert cuda_kernels.__all__ == EXPECTED_ALL
 
 
-def test_complete_cpu_namespace_manifest():
-    assert not cuda_kernels.CUDA_AVAILABLE
+def test_complete_namespace_manifest():
+    """The facade's namespace is pinned in both modes: CPU_NAMESPACE without
+    CUDA, and with a live device the CPU stand-ins swapped for GPU_ONLY."""
+    expected = CPU_NAMESPACE
+    if cuda_kernels.CUDA_AVAILABLE:
+        expected = (CPU_NAMESPACE - set(CPU_ONLY)) | set(GPU_ONLY)
     actual = {name for name in vars(cuda_kernels) if not name.startswith("__")}
-    assert actual == CPU_NAMESPACE | {
+    assert actual == expected | {
         "_runtime",
         "memory",
         "trajectory_kernels",
@@ -241,9 +259,16 @@ def test_complete_cpu_namespace_manifest():
 
 
 @pytest.mark.parametrize(
-    "owner,name", [(owner, name) for owner, names in OWNERS.items() for name in names]
+    "owner,name",
+    [(owner, name) for owner, names in OWNERS.items() for name in names]
+    + [(owner, name) for name, owner in GPU_ONLY.items()],
 )
 def test_symbol_destination_and_package_identity(owner, name):
+    absent = GPU_ONLY if not cuda_kernels.CUDA_AVAILABLE else CPU_ONLY
+    if name in absent:
+        # The other mode's name: neither its owner nor the facade defines it.
+        assert not hasattr(owner, name) and not hasattr(cuda_kernels, name)
+        return
     assert getattr(cuda_kernels, name) is getattr(owner, name)
 
 
@@ -438,6 +463,10 @@ def test_numba_initialization_order():
 
 
 def test_cpu_mirror_surface(capsys):
+    if cuda_kernels.CUDA_AVAILABLE:
+        # The CPU stand-ins exist only without CUDA.
+        run_in_cpu_mode(__file__, "test_cpu_mirror_surface")
+        return
     messages = {
         "trajectory_kernel": "CUDA trajectory kernel not available",
         "trajectory_kernel_vectorized": "CUDA vectorized trajectory kernel not available",

@@ -11,7 +11,7 @@ Copyright (c) 2025 Mohamed Aboelnasr
 
 import json
 import logging
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # nosec B405  # build only
 from copy import deepcopy
 from pathlib import Path
 from typing import Dict, List, Optional, Union
@@ -518,7 +518,7 @@ class URDFModifier:
         Returns:
             URDF XML string
         """
-        import xml.etree.ElementTree as ET
+        import xml.etree.ElementTree as ET  # nosec B405  # build only
 
         root = ET.Element("robot", name=self._urdf.name)
 
@@ -629,7 +629,7 @@ class URDFModifier:
 
     def _export_origin(self, parent: ET.Element, origin: Origin) -> None:
         """Export origin element."""
-        import xml.etree.ElementTree as ET
+        import xml.etree.ElementTree as ET  # nosec B405  # build only
 
         xyz = " ".join(f"{x:.6g}" for x in origin.xyz)
         rpy = " ".join(f"{x:.6g}" for x in origin.rpy)
@@ -637,7 +637,7 @@ class URDFModifier:
 
     def _export_visual(self, parent: ET.Element, visual: Visual) -> None:
         """Export visual element."""
-        import xml.etree.ElementTree as ET
+        import xml.etree.ElementTree as ET  # nosec B405  # build only
 
         from .types import Box, Cylinder, Mesh, Sphere
 
@@ -657,7 +657,7 @@ class URDFModifier:
 
     def _export_collision(self, parent: ET.Element, collision: Collision) -> None:
         """Export collision element."""
-        import xml.etree.ElementTree as ET
+        import xml.etree.ElementTree as ET  # nosec B405  # build only
 
         col_elem = ET.SubElement(parent, "collision")
         if collision.name:
@@ -671,7 +671,7 @@ class URDFModifier:
 
     def _export_geometry(self, parent: ET.Element, geometry: Geometry) -> None:
         """Export geometry element."""
-        import xml.etree.ElementTree as ET
+        import xml.etree.ElementTree as ET  # nosec B405  # build only
 
         from .types import Box, Cylinder, Mesh, Sphere
 

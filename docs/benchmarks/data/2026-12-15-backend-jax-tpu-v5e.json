@@ -1,0 +1,248 @@
+{
+  "meta": {
+    "backend": "jax",
+    "device_arg": "cpu",
+    "device": {
+      "platform": "tpu",
+      "device_kind": "TPU v5 lite",
+      "device_count": 1,
+      "jax": "0.11.2",
+      "jaxlib": "0.11.2"
+    },
+    "robot": "panda",
+    "dof": 8,
+    "dtype": "float64",
+    "manipulapy": "1.5.0",
+    "numpy": "2.4.6",
+    "python": "3.13.18",
+    "host_cpu_count": 24,
+    "pip": "ManipulaPy[jax-tpu] @ git+https://github.com/boelnasr/ManipulaPy@dc08fc5d4b418accced04f522a38a9f1052f1bd3",
+    "min_reps": 5,
+    "min_time_s": 0.5,
+    "date_utc": "2026-12-15T23:29:15Z"
+  },
+  "results": [
+    {
+      "op": "forward_kinematics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 1.8788812640000288,
+      "median_s": 0.0536457544999962,
+      "reps": 10,
+      "per_item_s": 0.0536457544999962
+    },
+    {
+      "op": "jacobian",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.49810152300000254,
+      "median_s": 0.1075247290000334,
+      "reps": 5,
+      "per_item_s": 0.1075247290000334
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 4.6922275840000225,
+      "median_s": 0.7280576080000287,
+      "reps": 5,
+      "per_item_s": 0.7280576080000287
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 19.85536841000004,
+      "median_s": 3.400329164000027,
+      "reps": 5,
+      "per_item_s": 3.400329164000027
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 7.268436588999975,
+      "median_s": 0.0007701499999939188,
+      "reps": 651,
+      "per_item_s": 0.0007701499999939188
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 9.914524283999981,
+      "median_s": 0.0010276200000021163,
+      "reps": 485,
+      "per_item_s": 0.0010276200000021163
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 55.49502429199998,
+      "median_s": 0.0046761589999846365,
+      "reps": 107,
+      "per_item_s": 0.0046761589999846365
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 149.193632729,
+      "median_s": 0.013319724000041333,
+      "reps": 38,
+      "per_item_s": 0.013319724000041333
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_jacrev",
+      "n": 1,
+      "first_s": 14.493677450000064,
+      "median_s": 0.0010812499999701686,
+      "reps": 462,
+      "per_item_s": 0.0010812499999701686
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 10.968539836000105,
+      "median_s": 0.000766450000014629,
+      "reps": 649,
+      "per_item_s": 7.66450000014629e-06
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 13.792295018999994,
+      "median_s": 0.0011488390000522486,
+      "reps": 435,
+      "per_item_s": 1.1488390000522486e-05
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 64.96157181700005,
+      "median_s": 0.008535020000067561,
+      "reps": 59,
+      "per_item_s": 8.535020000067561e-05
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 261.220917739,
+      "median_s": 0.026569329000039943,
+      "reps": 19,
+      "per_item_s": 0.0002656932900003994
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 14.610902047000081,
+      "median_s": 0.0025875699999460267,
+      "reps": 193,
+      "per_item_s": 2.5875699999460267e-06
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 17.493553820000102,
+      "median_s": 0.005075799999985975,
+      "reps": 99,
+      "per_item_s": 5.075799999985975e-06
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 69.0287584319999,
+      "median_s": 0.05202984900000729,
+      "reps": 10,
+      "per_item_s": 5.2029849000007286e-05
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 274.8615558739999,
+      "median_s": 0.32754512499991506,
+      "reps": 5,
+      "per_item_s": 0.00032754512499991504
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 14.768798724999897,
+      "median_s": 0.04238164949993006,
+      "reps": 12,
+      "per_item_s": 4.2381649499930065e-06
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 16.792775180000035,
+      "median_s": 0.08715775850009777,
+      "reps": 6,
+      "per_item_s": 8.715775850009777e-06
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 74.14862287300002,
+      "median_s": 0.7200284259999989,
+      "reps": 5,
+      "per_item_s": 7.20028425999999e-05
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 288.52460033500006,
+      "median_s": 4.906111438000153,
+      "reps": 5,
+      "per_item_s": 0.0004906111438000153
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "first_s": 15.698081282999965,
+      "median_s": 0.5920603920001213,
+      "reps": 5,
+      "per_item_s": 5.9206039200012125e-06
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "first_s": 21.24101041500012,
+      "median_s": 1.196040395999944,
+      "reps": 5,
+      "per_item_s": 1.1960403959999439e-05
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "first_s": 116.70586592999985,
+      "median_s": 9.11731169299992,
+      "reps": 5,
+      "per_item_s": 9.11731169299992e-05
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "error": "JaxRuntimeError: RESOURCE_EXHAUSTED: Ran out of memory on HBM, the total memory required for HLO temporaries (55.27G) exceeds available HBM (15.75G). HLO module: jit_call."
+    }
+  ]
+}

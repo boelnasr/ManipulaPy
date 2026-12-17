@@ -32,6 +32,35 @@ import numpy as np
 from .base import ArrayBackend
 
 
+def _cross(a: Any, b: Any) -> Any:
+    """np.cross with its pre-2.0 meaning for 2-component operands.
+
+    NumPy 2.0 deprecated and NumPy 2.5 removed 2-component vectors in
+    np.cross. Keep their old result on every NumPy version: a missing z
+    component is 0, and two 2-vectors give the scalar z-component.
+
+    The components use the old formulas, which drop every product with the
+    missing z: padding it with 0 would turn ``0 * inf`` into NaN. Ufuncs,
+    not scalar operators, keep integer wraparound silent, as it was.
+    """
+    a, b = np.asarray(a), np.asarray(b)
+    la = a.shape[-1] if a.ndim else None
+    lb = b.shape[-1] if b.ndim else None
+    if 2 not in (la, lb) or la not in (2, 3) or lb not in (2, 3):
+        return np.cross(a, b)
+    dtype = np.result_type(a, b)
+    a, b = a.astype(dtype, copy=False), b.astype(dtype, copy=False)
+    mul = np.multiply
+    z = np.subtract(mul(a[..., 0], b[..., 1]), mul(a[..., 1], b[..., 0]))
+    if la == lb:
+        return z
+    if la == 2:
+        x, y = mul(a[..., 1], b[..., 2]), np.negative(mul(a[..., 0], b[..., 2]))
+    else:
+        x, y = np.negative(mul(a[..., 2], b[..., 1])), mul(a[..., 2], b[..., 0])
+    return np.stack(np.broadcast_arrays(x, y, z), axis=-1)
+
+
 class NumpyBackend(ArrayBackend):
     """Host-CPU backend backed by NumPy."""
 
@@ -73,7 +102,27 @@ class NumpyBackend(ArrayBackend):
         return np.linalg.svd(a, full_matrices=full_matrices)
 
     def svdvals(self, a: Any) -> Any:
-        return np.linalg.svd(a, compute_uv=False)
+        try:
+            return np.linalg.svd(a, compute_uv=False)
+        except np.linalg.LinAlgError:
+            # NumPy >= 2.5.4 raises for any non-finite input. Before that, svd
+            # worked per matrix: one holding inf but no NaN gave NaN singular
+            # values, and the finite matrices of a batch kept theirs. Callers
+            # rely on that (Singularity.condition_number reports it as an
+            # infinite condition number, as np.linalg.cond still does). Keep
+            # it so it does not change with the NumPy version; a NaN anywhere
+            # raises on every version.
+            a = np.asarray(a)
+            # Below 2-D the error is about the shape, not the values: keep it.
+            if a.ndim < 2 or np.isnan(a).any() or not np.isinf(a).any():
+                raise
+            # 1x1 probe: exactly the dtype svd would have returned.
+            probe = np.linalg.svd(np.ones((1, 1), dtype=a.dtype), compute_uv=False)
+            out = np.full(a.shape[:-2] + (min(a.shape[-2:]),), np.nan, probe.dtype)
+            finite = ~np.isinf(a).any(axis=(-2, -1))
+            if finite.any():
+                out[finite] = np.linalg.svd(a[finite], compute_uv=False)
+            return out
 
     def inv(self, a: Any) -> Any:
         return np.linalg.inv(a)
@@ -124,7 +173,7 @@ class NumpyBackend(ArrayBackend):
         return np.where(condition, x, y)
 
     def cross(self, a: Any, b: Any) -> Any:
-        return np.cross(a, b)
+        return _cross(a, b)
 
     def matmul(self, a: Any, b: Any) -> Any:
         return np.matmul(a, b)

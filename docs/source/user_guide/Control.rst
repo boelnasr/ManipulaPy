@@ -2,7 +2,7 @@
 Control Module User Guide
 ==========================
 
-The ManipulaPy Control Module provides comprehensive control algorithms for robotic manipulators with GPU acceleration using CuPy. This guide covers all available control methods, their parameters, and usage examples.
+The ManipulaPy Control Module provides comprehensive control algorithms for robotic manipulators. The control laws run on the active compute backend (NumPy by default; CuPy, PyTorch or JAX when selected). This guide covers all available control methods, their parameters, and usage examples.
 
 .. note::
    **New in v1.4:** the control laws and metrics dispatch through the compute
@@ -25,15 +25,18 @@ The control module implements various control strategies:
 
 - **Computed Torque Control**: Model-based linearizing control
 
-- **Adaptive Control**: Online parameter adaptation
+- **Model Predictive Control**: Joint tracking with optional position, velocity and torque limits
+
+- **Adaptive Control**: Integrated joint torque correction
 
 - **Robust Control**: Disturbance rejection
 
 - **Feedforward Control**: Open-loop compensation
 
-- **Kalman Filter**: State estimation and control
+- **Kalman Filter**: Joint position and velocity estimation
 
-All algorithms are GPU-accelerated and designed for real-time performance.
+Control uses the active array backend (see the :doc:`Compute Backends guide <Backends>`).
+The MPC optimizer runs on the CPU and returns its predictions on the active backend.
 
 Mathematical Foundation
 =======================
@@ -48,7 +51,7 @@ Compute the required joint-torques to achieve a desired trajectory while compens
 .. math::
 
    e &= q_d - q, \quad \dot{e} = \dot{q}_d - \dot{q}, \quad \int e\,dt = \sum e\,dt \\
-   \tau_{ff} &= M(q)\,\bigl(\ddot{q}_d + K_d\,\dot{e} + K_p\,e + K_i\,\!\!\int e\,dt\bigr) + C(q,\dot{q})\,\dot{q} + G(q)
+   \tau &= M(q)\,\bigl(\ddot{q}_d + K_d\,\dot{e} + K_p\,e + K_i\,\!\!\int e\,dt\bigr) + C(q,\dot{q})\,\dot{q} + G(q) + J(q)^T F_{\rm tip}
 
 Where:
 
@@ -75,30 +78,64 @@ Combine a PD feedback term with pure feedforward dynamics:
 
 .. math::
 
-   \tau = K_p\,e + K_d\,\dot{e} + \underbrace{M(q)\,\ddot{q}_d + C(q,\dot{q})\,\dot{q}_d + G(q)}_{\text{feedforward torque}}
+   \tau = K_p\,e + K_d\,\dot{e} + \underbrace{M(q_d)\,\ddot{q}_d + C(q_d,\dot{q}_d)\,\dot{q}_d + G(q_d) + J(q_d)^T\,F_{ext}}_{\text{feedforward torque}}
 
-Adaptive Control
-----------------
+Adaptive and robust tracking
+----------------------------
 
-Adjusts internal dynamic parameters online to compensate for modelling errors:
-
-.. math::
-
-   \hat{\theta}_{k+1} &= \hat{\theta}_k + \gamma \,e \\
-   \tau &= M(q)\,\ddot{q}_d + C(q,\dot{q})\,\dot{q}_d + G(q) + Y(q,\dot{q},\ddot{q})\,\hat{\theta}
-
-Where :math:`\hat{\theta}` is the estimated parameter vector and :math:`\gamma` the adaptation gain.
-
-Robust Control
---------------
-
-Adds a disturbance-rejection term to a computed-torque core:
+Use desired minus measured position and velocity for both tracking modes.
+Write :math:`e=q_d-q` and let :math:`\lambda>0` be ``tracking_rate`` in
+inverse seconds. Both laws use a filtered error and a reference acceleration.
 
 .. math::
 
-   \tau = M(q)\,\ddot{q} + C(q,\dot{q})\,\dot{q} + G(q) + J(q)^T\,F_{ext} + \alpha\,\hat{d}
+   s = \dot e + \lambda e,\qquad
+   a_r = \ddot q_d + \lambda\dot e + \lambda s
 
-With :math:`\hat{d}` the estimated disturbance and :math:`\alpha` its gain.
+Let :math:`h` include the modeled velocity, gravity and tip-wrench terms.
+An unknown opposing joint load :math:`d` enters the plant as
+:math:`M\ddot q+h+d=\tau`.
+
+**Adaptive tracking** estimates a constant load. Supply ``velocity_error``
+and ``dt`` and choose a constant positive definite gain :math:`\Gamma`.
+The implementation updates the estimate once per sample.
+
+.. math::
+
+   \hat d_{k+1} = \hat d_k + \Delta t\,\Gamma M^{-T}s,\qquad
+   \tau = M a_r + h + \hat d_{k+1}
+
+For the continuous-time law with exact nominal dynamics, the cross terms
+cancel in the derivative of the following energy function.
+
+.. math::
+
+   V = \tfrac12 s^Ts + \tfrac12(d-\hat d)^T\Gamma^{-1}(d-\hat d),
+   \qquad \dot V = -\lambda s^Ts
+
+Omitting ``velocity_error`` retains the original integral correction.
+Switching between modes resets the stored estimate. The estimate has
+joint torque units and does not identify the robot's inertial parameters.
+Tracking checks the adaptation gain on the host.
+
+**Robust tracking** adds a bounded correction. Supply both errors, a
+positive acceleration bound :math:`\rho` and a positive filtered velocity
+width :math:`\phi`. The estimated compensation torque :math:`u_d` is the
+disturbance estimate multiplied by its gain.
+
+.. math::
+
+   \tau = M\left[a_r + \rho\,\operatorname{clip}(s/\phi,-1,1)\right]+h+u_d
+
+If every component of :math:`M^{-1}(d-u_d)` is bounded by :math:`\rho`
+in magnitude, the continuous-time dynamics drive each component of
+:math:`s` toward the boundary layer. A persistent load can leave a
+residual tracking error inside it. Omitting the tracking inputs retains
+feedforward compensation only.
+
+Both arguments assume continuous feedback and unconstrained actuators.
+Check the sampled response at the intended period, gains and torque limits.
+A large sample period or actuator saturation can invalidate these results.
 
 Kalman-Filter State Estimation
 -------------------------------
@@ -109,18 +146,23 @@ Predict-update loop for joint state :math:`x = [q;\dot{q}]`:
    
    .. math::
    
-      \hat{x}^- = F\,\hat{x} + B\,u, \quad P^- = F\,P\,F^T + Q
+      f(x,u) &= x + \Delta t\,[\dot q;\ddot q(x,u)] \\
+      \hat{x}^- &= f(\hat{x},u), \quad F = \frac{\partial f}{\partial x},
+      \quad P^- = F\,P\,F^T + Q
 
 2. **Update**  
    
    .. math::
    
       K &= P^-\,H^T(H\,P^-\,H^T + R)^{-1} \\
-      \hat{x} &= \hat{x}^- + K(y - H\,\hat{x}^-), \quad P = (I - K\,H)P^-
+      \hat{x} &= \hat{x}^- + K(y - H\,\hat{x}^-) \\
+      P &= (I - KH)P^-(I - KH)^T + KRK^T
 
-Where :math:`Q,R` are process/measurement covariances.
-
-These formulas correspond exactly to the methods in :class:`~ManipulaPy.control.ManipulatorController`.
+The extended Kalman filter observes the full state, so :math:`H=I`.
+Use per-step process covariance :math:`Q` and measurement covariance :math:`R`.
+Central differences of acceleration require four extra forward dynamics
+evaluations per joint at each prediction. ``kalman_filter_control`` returns
+estimates. Pass them to a tracking controller to compute torque.
 
 Installation and Setup
 =======================
@@ -130,8 +172,9 @@ Prerequisites
 
 .. code-block:: bash
 
-   pip install cupy-cuda11x  # or cupy-cuda12x for CUDA 12
    pip install numpy matplotlib
+   # Optional, only for the CuPy backend:
+   pip install cupy-cuda11x  # or cupy-cuda12x for CUDA 12
 
 Basic Import
 ------------
@@ -139,7 +182,6 @@ Basic Import
 .. code-block:: python
 
    import numpy as np
-   import cupy as cp
    from ManipulaPy.control import ManipulatorController
    from ManipulaPy.dynamics import ManipulatorDynamics
 
@@ -185,12 +227,14 @@ PID Control
 .. note::
 
    Both ``pid_control`` and ``computed_torque_control`` accept an optional ``i_clamp``
-   keyword argument (default: ``None``, behavior identical to v1.3.1) that caps the
+   keyword argument (default ``None``) that caps the
    integral error term to prevent windup during sustained tracking error. When
    provided, it must be a **positive scalar** — every joint's integral term is
    independently clamped to ``[-i_clamp, +i_clamp]``. Passing an array raises
    ``ValueError`` ("i_clamp must be a scalar"), as do negative, zero, ``nan``, or
-   otherwise non-finite values.
+   otherwise non-finite values. Rejected calls do not advance the integral.
+   Switching between these two laws resets it. Gains can be scalars,
+   joint vectors or square matrices that couple the joints.
 
 **Example**:
 
@@ -245,7 +289,7 @@ Computed Torque Control
 
 .. code-block:: python
 
-   # Higher gains can be used due to linearization
+   # Supply the space wrench as moment about the world origin, then force.
    Kp = np.array([50.0, 40.0, 30.0, 20.0, 15.0, 10.0])
    Ki = np.array([1.0, 0.8, 0.6, 0.4, 0.3, 0.2])
    Kd = np.array([8.0, 6.0, 4.0, 3.0, 2.0, 1.0])
@@ -260,7 +304,8 @@ Computed Torque Control
        dthetalist=current_velocities,
        g=gravity,
        dt=0.01,
-       Kp=Kp, Ki=Ki, Kd=Kd
+       Kp=Kp, Ki=Ki, Kd=Kd,
+       Ftip=np.zeros(6),
    )
 
 The following experiment applies one Panda joint target under identical plant,
@@ -353,7 +398,13 @@ PD + Feedforward Control
 Robust Control
 --------------
 
-**Description**: Control with disturbance rejection capabilities.
+Use ``disturbance_bound`` to bound the residual joint acceleration after
+load compensation. The ``boundary_layer`` sets the width of the linear
+region in filtered velocity units. Each accepts a positive finite scalar
+for all joints or a vector of shape ``(n,)`` with one positive finite
+value per joint. For example, on a two-joint arm you can combine
+``disturbance_bound=[0.6, 0.8]`` with a shared ``boundary_layer=0.02``.
+Column vectors of shape ``(n, 1)`` raise ``ValueError``.
 
 .. automethod:: ManipulaPy.control.ManipulatorController.robust_control
    :no-index:
@@ -372,13 +423,31 @@ Robust Control
        g=gravity,
        Ftip=external_forces,
        disturbance_estimate=disturbance_estimate,
-       adaptation_gain=adaptation_gain
+       adaptation_gain=adaptation_gain,
+       position_error=desired_angles - current_angles,
+       velocity_error=desired_velocities - current_velocities,
+       tracking_rate=4.0,
+       disturbance_bound=1.0,
+       boundary_layer=0.02,
    )
 
 Adaptive Control
 ----------------
 
-**Description**: Control with online parameter adaptation.
+Estimate a constant opposing torque from the filtered tracking error.
+Supply both ``velocity_error`` and ``dt`` to enable tracking. Use a positive
+adaptation gain for each joint or a symmetric positive definite gain matrix.
+Switching between tracking and legacy modes clears the stored load estimate.
+
+.. warning::
+
+   Omitting ``velocity_error`` selects legacy integral compensation, even
+   when you pass ``dt``. It adds no position or velocity feedback beyond
+   the integral term. Used alone on an undamped unit-inertia joint with
+   positive integral gain :math:`\gamma`, the continuous-time error obeys
+   :math:`e^{(3)} + \gamma e = 0`. Two roots have positive real parts,
+   so the joint is unstable. Use this mode only with an independently
+   stabilizing feedback loop and check stability with the added integral term.
 
 .. automethod:: ManipulaPy.control.ManipulatorController.adaptive_control
    :no-index:
@@ -387,7 +456,7 @@ Adaptive Control
 
 .. code-block:: python
 
-   measurement_error = current_angles - estimated_angles
+   measurement_error = desired_angles - current_angles
    adaptation_gain = 0.1
 
    tau = controller.adaptive_control(
@@ -397,7 +466,10 @@ Adaptive Control
        g=gravity,
        Ftip=external_forces,
        measurement_error=measurement_error,
-       adaptation_gain=adaptation_gain
+       velocity_error=desired_velocities - current_velocities,
+       tracking_rate=4.0,
+       adaptation_gain=adaptation_gain,
+       dt=0.01
    )
 
 Advanced Features
@@ -432,7 +504,7 @@ Joint and Torque Limit Enforcement
        [-10, 10]   # Joint 6
    ])
 
-   # Apply limits
+   # At a stop, keep only velocities directed back into the allowed range.
    safe_angles, safe_velocities, safe_torques = controller.enforce_limits(
        thetalist=current_angles,
        dthetalist=current_velocities,
@@ -440,6 +512,63 @@ Joint and Torque Limit Enforcement
        joint_limits=joint_limits,
        torque_limits=torque_limits
    )
+
+Joint-space model predictive control
+-------------------------------------
+
+Use ``MPCController`` to track a joint target or preview a trajectory. At each
+sample, the controller evaluates the inertia :math:`M` and the inverse
+dynamics at zero acceleration :math:`h` at the measured state. It holds
+both fixed over the horizon. For each interval of duration :math:`T`,
+it predicts the next state under constant joint acceleration.
+
+.. math::
+
+   q_{k+1} = q_k + T v_k + \tfrac12 T^2 a_k, \qquad
+   v_{k+1} = v_k + T a_k, \qquad
+   \tau_k = M a_k + h
+
+The objective sums the squared position and velocity tracking errors at
+the end of each interval and the squared acceleration during it. Tune
+``position_weight``, ``velocity_weight`` and ``acceleration_weight`` to trade
+tracking accuracy against acceleration. Each reference can be a joint
+vector or a ``(horizon, joints)`` array beginning one sample ahead.
+Desired velocity defaults to zero.
+
+.. code-block:: python
+
+   import numpy as np
+   from ManipulaPy.control import MPCController
+   from ManipulaPy.ManipulaPy_data import get_robot_urdf
+   from ManipulaPy.urdf_processor import URDFToSerialManipulator
+
+   robot = URDFToSerialManipulator(get_robot_urdf("ur5"), load_meshes=False)
+   mpc = MPCController(
+       robot.dynamics, dt=0.04, horizon=10,
+       velocity_limits=[(-0.5, 0.5)] * 6,
+   )
+   q = np.array([0.1, -0.5, 0.7, -0.9, 0.3, -0.1])
+   v = np.zeros(6)
+   goal = q + np.array([0.1, -0.1, 0.2, 0.1, 0.1, -0.1])
+   plan = mpc.solve(q, v, goal)
+   torque = plan.torque  # First interval only
+
+Call ``solve`` again with fresh measurements after each interval.
+``plan.positions``, ``plan.velocities``, ``plan.accelerations`` and ``plan.torques``
+contain the full prediction. Supply ``joint_limits``, ``velocity_limits`` and
+``torque_limits`` explicitly as one finite lower/upper pair per joint.
+Omitted limits are unconstrained. A failed or infeasible solve raises
+``RuntimeError``.
+The NumPy/SciPy solve requires host transfers for device arrays and
+does not support differentiation or JIT compilation.
+
+.. warning::
+   Bounds apply only to predicted samples. Holding a torque while the
+   robot moves changes the acceleration as inertia and load change.
+   Under a tip load, even a small change in the moment at a low-inertia
+   wrist can produce a large velocity excursion within one interval.
+   Check the nonlinear response at the intended sample period and load.
+   Use independent limit enforcement for hardware.
 
 Kalman Filter State Estimation
 -------------------------------
@@ -483,35 +612,13 @@ Ziegler-Nichols Tuning
 .. automethod:: ManipulaPy.control.ManipulatorController.ziegler_nichols_tuning
    :no-index:
 
-.. note::
+The parallel PI gains are :math:`K_p=0.45K_u` and
+:math:`K_i=K_p/(T_u/1.2)=0.54K_u/T_u`.
+Use independently established gains and periods when available. PI and
+PID require a positive finite period. The P-only branch ignores it.
 
-   Since v1.3.2, passing ``Tu=0`` to the PI or PID branches raises ``ValueError``
-   with a descriptive message instead of silently producing ``inf`` gains. The
-   P-only branch ignores ``Tu``, so ``Tu=0`` remains valid there.
-
-**Example**:
-
-.. code-block:: python
-
-   # Find ultimate gain and period first
-   ultimate_gain, ultimate_period, gain_history, error_history = controller.find_ultimate_gain_and_period(
-       thetalist=initial_angles,
-       desired_joint_angles=target_angles,
-       dt=0.01,
-       max_steps=1000
-   )
-
-   # Tune controller gains
-   Kp, Ki, Kd = controller.ziegler_nichols_tuning(
-       Ku=ultimate_gain,
-       Tu=ultimate_period,
-       kind="PID"
-   )
-
-   print(f"Tuned gains - Kp: {Kp}, Ki: {Ki}, Kd: {Kd}")
-
-Automatic Ultimate Gain Finding
--------------------------------
+Estimating the ultimate gain from trials
+----------------------------------------
 
 .. automethod:: ManipulaPy.control.ManipulatorController.find_ultimate_gain_and_period
    :no-index:
@@ -519,22 +626,43 @@ Automatic Ultimate Gain Finding
 .. automethod:: ManipulaPy.control.ManipulatorController.tune_controller
    :no-index:
 
-**Example**:
+An undamped rigid joint under proportional feedback can oscillate for
+every positive gain. Its period alone cannot identify a unique limiting
+gain. Supply recorded proportional-only position traces from the same
+plant under the same step. Use one array per gain with shape
+``(samples, joints)``. By default, ``max_steps=None`` uses the full recording.
+An explicit positive integer limits both the analysis and returned error
+norms to the first ``max_steps`` samples of each trial. A short window
+can miss slow cycles or hide later decay or growth.
+
+The estimator checks the last three cycles of signed error on each
+excited joint. It looks for a continuous group of approximately sustained
+trials with decay immediately below the group and growth immediately above
+it on the same joint. A trial qualifies as sustained when its smallest
+half-cycle swing is at least 95% of its largest. On a dense gain grid,
+the estimator selects the measured gain with the least fractional amplitude
+drift per second and returns that trial's period. If several joints qualify,
+it returns the lowest qualifying gain. If no joint has an unambiguous
+bracket, including when the best candidates tie, it raises ``RuntimeError``.
+
+This example uses synthetic traces to illustrate the input format.
 
 .. code-block:: python
 
-   # Automatically find critical parameters
-   results = controller.find_ultimate_gain_and_period(
-       thetalist=np.zeros(6),
-       desired_joint_angles=np.array([0.1, 0.1, 0.1, 0.1, 0.1, 0.1]),
-       dt=0.01,
-       max_steps=500
+   import numpy as np
+   from ManipulaPy.control import ManipulatorController
+
+   controller = ManipulatorController(None)
+   t = np.arange(600) * 0.01
+   trials = {
+       gain: (1 - np.exp(rate * t) * np.cos(2 * np.pi * t))[:, None]
+       for gain, rate in [(1, -0.2), (1.95, -0.01), (2, 0), (2.05, 0.01), (3, 0.2)]
+   }
+   Ku, Tu, gains, errors = controller.find_ultimate_gain_and_period(
+       [0.0], [1.0], dt=0.01, gain_trials=trials
    )
-
-   ultimate_gain, ultimate_period, gain_history, error_history = results
-
-   # Use results for tuning
-   Kp, Ki, Kd = controller.tune_controller(ultimate_gain, ultimate_period, kind="PID")
+   # The measured gain 2.0 has zero amplitude drift and a period of 1 second.
+   Kp, Ki, Kd = controller.tune_controller(Ku, Tu, kind="PI")
 
 Plotting and Analysis
 =====================
@@ -659,10 +787,15 @@ Complete Control Loop Example
 .. code-block:: python
 
    import numpy as np
-   import cupy as cp
+   from ManipulaPy.backend import get_backend
    from ManipulaPy.control import ManipulatorController
 
    def control_loop_example(controller, dynamics):
+       # Controllers and dynamics return arrays of the active backend (CuPy
+       # arrays under CuPy). Convert each result to NumPy once; this is a
+       # no-op under the default NumPy backend.
+       backend = get_backend()
+
        # Initialize states
        current_angles = np.zeros(6)
        current_velocities = np.zeros(6)
@@ -694,13 +827,14 @@ Complete Control Loop Example
                dt=dt,
                Kp=Kp, Ki=Ki, Kd=Kd
            )
-           
+           tau = backend.to_numpy(tau)  # host array for dynamics and history
+
            # Simulate dynamics (simplified)
-           accelerations = dynamics.forward_dynamics(
-               current_angles, current_velocities, 
-               cp.asnumpy(tau), np.array([0, 0, -9.81]), 
+           accelerations = backend.to_numpy(dynamics.forward_dynamics(
+               current_angles, current_velocities,
+               tau, np.array([0, 0, -9.81]),
                np.zeros(6)
-           )
+           ))
            
            # Update states
            current_velocities += accelerations * dt
@@ -709,7 +843,7 @@ Complete Control Loop Example
            # Store data
            time_history.append(step * dt)
            angle_history.append(current_angles.copy())
-           torque_history.append(cp.asnumpy(tau))
+           torque_history.append(tau)
        
        return np.array(time_history), np.array(angle_history), np.array(torque_history)
 
@@ -770,7 +904,7 @@ Common Issues and Solutions
 
    - **Solution**: Use Ziegler-Nichols tuning or reduce gains systematically
 
-2. **CuPy Memory Errors**
+2. **CuPy Memory Errors** (only with the CuPy backend selected)
    
    - **Cause**: GPU memory exhaustion
 
@@ -784,7 +918,7 @@ Common Issues and Solutions
 
 4. **Slow Performance**
    
-   - **Cause**: Frequent CPU-GPU transfers
+   - **Cause**: Frequent CPU-GPU transfers (with a GPU backend selected)
 
    - **Solution**: Keep computations on GPU as much as possible
 
@@ -799,7 +933,7 @@ Best Practices
 
 2. **GPU Usage**:
    
-   - Convert to CuPy arrays early in the pipeline
+   - With a GPU backend selected, convert inputs to its arrays early in the pipeline
    - Minimize data transfers between CPU and GPU
    - Use batch operations when possible
 
@@ -820,15 +954,18 @@ Error Handling
 
 .. code-block:: python
 
+   from ManipulaPy.backend import get_backend
+
    try:
-       tau = controller.computed_torque_control(...)
-       
+       # Convert the backend result (a CuPy array under CuPy) to NumPy once
+       tau = get_backend().to_numpy(controller.computed_torque_control(...))
+
        # Check for NaN or infinite values
-       if not np.all(np.isfinite(cp.asnumpy(tau))):
+       if not np.all(np.isfinite(tau)):
            raise ValueError("Control signal contains invalid values")
            
        # Enforce safety limits
-       safe_tau = cp.clip(tau, torque_limits[:, 0], torque_limits[:, 1])
+       safe_tau = np.clip(tau, torque_limits[:, 0], torque_limits[:, 1])
        
    except Exception as e:
        print(f"Control error: {e}")

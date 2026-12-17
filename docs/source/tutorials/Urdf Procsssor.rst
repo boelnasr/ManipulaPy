@@ -162,8 +162,10 @@ Simple URDF Loading
 
 .. note::
 
-   ``URDFToSerialManipulator`` defaults to ``use_pybullet_limits=True``, which
-   requires PyBullet. Install the simulation extra first:
+   ``URDFToSerialManipulator`` defaults to ``use_pybullet_limits=False`` and
+   takes joint limits from the URDF itself, so PyBullet is not needed. Only
+   ``use_pybullet_limits=True`` requires PyBullet; install the simulation extra
+   for that:
 
    .. code-block:: bash
 
@@ -176,14 +178,14 @@ Simple URDF Loading
    from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
    # Load URDF and create objects
-   processor = URDFToSerialManipulator(get_robot_urdf("xarm"))
+   processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
 
    # Access the created objects
    robot = processor.serial_manipulator      # SerialManipulator instance
    dynamics = processor.dynamics             # ManipulatorDynamics instance
 
    # Use the robot for computations
-   theta = np.array([0.1, 0.3, -0.2])
+   theta = np.array([0.1, 0.3, -0.2, 0.0, 0.5, 0.0])
    T = robot.forward_kinematics(theta)
 
    print(f"End-effector position: {T[:3, 3]}")
@@ -197,7 +199,7 @@ Using Built-in Models
    from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
    # Load built-in xArm robot
-   processor = URDFToSerialManipulator(get_robot_urdf("xarm"))
+   processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
    robot = processor.serial_manipulator
 
    print(f"Robot has {len(robot.joint_limits)} joints")
@@ -210,13 +212,24 @@ Class Constructor
 
 .. code-block:: python
 
-   URDFToSerialManipulator(urdf_name, use_pybullet_limits=True)
+   URDFToSerialManipulator(
+       urdf_name,
+       use_pybullet_limits=False,
+       backend="builtin",
+       load_meshes=False,
+       validate=False,
+   )
 
 **Parameters:**
 
 - ``urdf_name`` (str): Path to the URDF file
-- ``use_pybullet_limits`` (bool): Extract joint limits from PyBullet simulation
-  (requires ``pip install "ManipulaPy[simulation]"``)
+- ``use_pybullet_limits`` (bool, default ``False``): Override the URDF joint
+  limits with the limits PyBullet reports (requires
+  ``pip install "ManipulaPy[simulation]"``)
+- ``backend`` (str, default ``"builtin"``): URDF parser, ``"builtin"`` or
+  ``"pybullet"``
+- ``load_meshes`` (bool, default ``False``): Load mesh geometry
+- ``validate`` (bool, default ``False``): Warn about URDF structure issues
 
 **Attributes:**
 
@@ -236,7 +249,7 @@ The ``robot_data`` dictionary contains:
    from ManipulaPy.urdf_processor import URDFToSerialManipulator
    from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
-   processor = URDFToSerialManipulator(get_robot_urdf("xarm"))
+   processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
    data = processor.robot_data
 
    print(f"Degrees of freedom: {data['actuated_joints_num']}")
@@ -260,7 +273,7 @@ Extracts kinematic and dynamic parameters from the URDF file:
    from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
    def parameter_extraction_example():
-       processor = URDFToSerialManipulator(get_robot_urdf("xarm"))
+       processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
        data = processor.robot_data
 
        # Access screw axes
@@ -291,7 +304,7 @@ Creates the SerialManipulator object:
    from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
    # The processor automatically calls this during initialization
-   processor = URDFToSerialManipulator(get_robot_urdf("xarm"))
+   processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
    robot = processor.serial_manipulator
 
    # Access SerialManipulator properties
@@ -310,12 +323,12 @@ Creates the ManipulatorDynamics object:
    from ManipulaPy.urdf_processor import URDFToSerialManipulator
    from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
-   processor = URDFToSerialManipulator(get_robot_urdf("xarm"))
+   processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
    dynamics = processor.dynamics
 
    # Use dynamics for computations
-   theta = np.array([0.1, 0.3, -0.2])
-   theta_dot = np.array([0.5, -0.3, 0.8])
+   theta = np.array([0.1, 0.3, -0.2, 0.0, 0.5, 0.0])
+   theta_dot = np.array([0.5, -0.3, 0.8, 0.0, 0.2, 0.1])
 
    M = dynamics.mass_matrix(theta)
    c = dynamics.velocity_quadratic_forces(theta, theta_dot)
@@ -331,8 +344,9 @@ Joint Limit Handling
 PyBullet Integration
 ^^^^^^^^^^^^^^^^^^^^
 
-When ``use_pybullet_limits=True``, the processor extracts joint limits from
-PyBullet. This requires the simulation extra:
+By default (``use_pybullet_limits=False``) the processor uses the joint limits
+declared in the URDF. With ``use_pybullet_limits=True`` it overrides them with
+the limits PyBullet reports. This requires the simulation extra:
 
 .. code-block:: bash
 
@@ -344,12 +358,12 @@ PyBullet. This requires the simulation extra:
    from ManipulaPy.urdf_processor import URDFToSerialManipulator
    from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
-   urdf_path = get_robot_urdf("xarm")
+   urdf_path = get_robot_urdf("ur5")
 
-   # With PyBullet limits (default)
+   # With PyBullet limits (opt-in)
    processor_pyb = URDFToSerialManipulator(urdf_path, use_pybullet_limits=True)
 
-   # Without PyBullet limits (uses default ±π)
+   # Without PyBullet limits (default: uses the limits declared in the URDF)
    processor_default = URDFToSerialManipulator(urdf_path, use_pybullet_limits=False)
 
    # Compare limits
@@ -370,7 +384,7 @@ Custom Joint Limits
    from ManipulaPy.urdf_processor import URDFToSerialManipulator
    from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
-   processor = URDFToSerialManipulator(get_robot_urdf("xarm"))
+   processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
    robot = processor.serial_manipulator
 
    # Set custom limits
@@ -400,9 +414,9 @@ Static Methods
    pos = URDFToSerialManipulator.transform_to_xyz(T)
    print(f"Position: {pos}")  # [1, 2, 3]
 
-   # Find link by name
-   processor = URDFToSerialManipulator(get_robot_urdf("xarm"))
-   link = URDFToSerialManipulator.get_link(processor.robot, "link_name")
+   # Find link by name (returns None if the name is not in the URDF)
+   processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
+   link = URDFToSerialManipulator.get_link(processor.robot, processor.link_names[0])
 
    # Convert joint axes to screw axes
    joint_axes = np.array([[0, 0, 1], [0, 1, 0]]).T      # 2 joints
@@ -413,13 +427,20 @@ Static Methods
 Visualization Methods
 ^^^^^^^^^^^^^^^^^^^^^
 
+.. note::
+
+   ``visualize_robot`` and ``visualize_trajectory`` need ``trimesh`` (the
+   ``urdf`` extra: ``pip install "ManipulaPy[urdf]"``) and a display. Without
+   ``trimesh`` they raise ``NotImplementedError``, because the PyBullet
+   fallback in ``ManipulaPy.urdf.visualization`` is not implemented.
+
 .. code-block:: python
 
    import numpy as np
    from ManipulaPy.urdf_processor import URDFToSerialManipulator
    from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
-   processor = URDFToSerialManipulator(get_robot_urdf("xarm"))
+   processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
 
    # Visualize robot
    processor.visualize_robot()
@@ -455,7 +476,7 @@ Complete Robot Setup
        """Complete example of setting up a robot from URDF."""
 
        # Load URDF
-       processor = URDFToSerialManipulator(get_robot_urdf("xarm"))
+       processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
        robot = processor.serial_manipulator
        dynamics = processor.dynamics
 
@@ -500,7 +521,7 @@ Kinematics and Dynamics Usage
    def kinematics_dynamics_example():
        """Example using both kinematics and dynamics."""
 
-       processor = URDFToSerialManipulator(get_robot_urdf("xarm"))
+       processor = URDFToSerialManipulator(get_robot_urdf("ur5"))
        robot = processor.serial_manipulator
        dynamics = processor.dynamics
 
@@ -601,7 +622,7 @@ Common Issues and Solutions
        return None
 
    # Example usage
-   processor = robust_urdf_loading(get_robot_urdf("xarm"))
+   processor = robust_urdf_loading(get_robot_urdf("ur5"))
 
 Best Practices
 ~~~~~~~~~~~~~~
@@ -639,7 +660,7 @@ Performance Tips
        return _urdf_cache[urdf_path]
 
    # Use the cached version
-   processor = get_robot_processor(get_robot_urdf("xarm"))
+   processor = get_robot_processor(get_robot_urdf("ur5"))
 
 Validation Checklist
 ^^^^^^^^^^^^^^^^^^^^
@@ -695,7 +716,7 @@ ManipulaPy's analytical framework:
 
 - ``URDFToSerialManipulator(get_robot_urdf(...))`` from
   ``ManipulaPy.urdf_processor`` uses the native parser and can optionally use
-  PyBullet for joint limits.
+  PyBullet for joint limits (``use_pybullet_limits=True``, off by default).
 
 **Best Practices:**
 

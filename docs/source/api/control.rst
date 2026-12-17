@@ -1,4 +1,4 @@
-_api-control:
+.. _api-control:
 
 =========================
 Control API Reference
@@ -7,18 +7,17 @@ Control API Reference
 This page documents **ManipulaPy.control**, the module for manipulator control algorithms.
 
 .. note::
-   As of v1.3.2, the control module is **GPU-optional / backend-agnostic**: it
-   runs on NumPy by default and accepts CuPy arrays where available. Public type
-   hints no longer reference ``cp.ndarray`` — inputs are coerced to NumPy
-   internally, so callers can mix backends freely.
+   The control module is **GPU-optional / backend-agnostic**: it runs on NumPy
+   by default and dispatches through the active backend
+   (see :doc:`backend`), so inputs are converted with the active backend's
+   ``asarray`` and results come back as arrays of that backend. Public type
+   hints do not reference ``cp.ndarray``. Control is outside the differentiable
+   contract, so it carries no gradient guarantee.
 
 .. tip::
    For conceptual explanations, see :doc:`../user_guide/Control`.
 
 ---
-
-Quick Navigation
-================
 
 .. contents::
    :local:
@@ -36,17 +35,13 @@ ManipulatorController Class
    :no-members:
    :show-inheritance:
 
-   Main class for control of robotic manipulators. Backend-agnostic: works
-   with NumPy or CuPy arrays (CuPy inputs are coerced to NumPy internally
-   as of v1.3.2).
+   Main class for control of robotic manipulators. Backend-agnostic: inputs
+   follow the active backend selected with ``set_backend`` / ``use_backend``
+   (NumPy by default).
 
    .. rubric:: Constructor
 
    .. automethod:: __init__
-
-   **Parameters:**
-   
-   - **dynamics** (*ManipulatorDynamics*) -- Instance providing dynamics computations
 
 ---
 
@@ -65,6 +60,15 @@ Advanced Controllers
 .. automethod:: ManipulatorController.computed_torque_control
 .. automethod:: ManipulatorController.adaptive_control
 .. automethod:: ManipulatorController.robust_control
+
+Model Predictive Control
+------------------------
+
+.. autoclass:: MPCController
+   :members: solve
+
+.. autoclass:: MPCResult
+   :members: torque
 
 Feedforward Control
 -------------------
@@ -114,7 +118,9 @@ Performance Analysis Tools
    :type response: np.ndarray
    :param set_point: Desired set point value (may be negative).
    :type set_point: float
-   :param tolerance: Fractional tolerance band (default ``0.02`` = 2 %).
+   :param tolerance: Fraction of the initial distance to the target
+       (default ``0.02`` = 2 %). A response starting at the target uses its
+       peak excursion as the reference distance.
    :type tolerance: float
    :returns: First time at which the response enters the tolerance band
        and never leaves it again, or ``float('inf')`` if it never settles.

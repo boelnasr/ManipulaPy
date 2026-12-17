@@ -40,6 +40,10 @@ from .field_kernels import (
     potential_field_cpu_fallback,
 )
 
+# Where the measured CPU and GPU times are published. The speedup depends on
+# the problem size and the device, so messages point here, not at a figure.
+_BENCHMARKS_URL = "https://github.com/boelnasr/ManipulaPy/tree/main/docs/benchmarks"
+
 _cuda_error: Any = None
 
 
@@ -110,9 +114,10 @@ def check_cuda_availability() -> bool:
             print(f"   Max threads/block: {max_threads}")
             print(f"   Shared memory: {shared_mem//1024}KB")
 
-            # Performance recommendations
-            min_N_for_40x = sm_count * 256 * 4  # 4 blocks per SM, 256 threads each
-            print(f"💡 For 40x+ speedup, use N ≥ {min_N_for_40x:,} trajectory points")
+            # 4 blocks of 256 threads per SM fill the device.
+            fill_N = sm_count * 256 * 4
+            print(f"💡 N ≥ {fill_N:,} trajectory points fill this GPU")
+            print(f"   Measured CPU and GPU times: {_BENCHMARKS_URL}")
 
             return True
 
@@ -264,7 +269,7 @@ def make_2d_grid_optimized(
     N: int, num_joints: int, target_occupancy: float = 0.75
 ) -> Tuple[Tuple[int, int], Tuple[int, int]]:
     """
-    Create optimal 2D grid configuration targeting specific occupancy for 40x+ speedup.
+    Create a 2D grid configuration targeting a given occupancy.
 
     Args:
         N: Number of trajectory points
@@ -410,7 +415,7 @@ if CUDA_AVAILABLE:
         N: int, num_joints: int, kernel_type: str = "auto"
     ) -> Optional[Dict[str, Any]]:
         """
-        Automatically select optimal kernel and configuration for 40x+ speedup.
+        Automatically select a kernel and launch configuration for the problem size.
 
         Args:
             N: Number of trajectory points
@@ -583,8 +588,9 @@ if CUDA_AVAILABLE:
         try:
             cuda.profile_start()
             _perf_monitor.kernel_stats.clear()
-        except Exception:
-            pass
+        except Exception as exc:
+            # Profiler is optional; failure must not break callers.
+            logger.debug("CUDA profile_start skipped: %s", exc)
 
     def profile_stop() -> Dict[str, Any]:
         """Stop CUDA profiling and return statistics."""
@@ -733,7 +739,10 @@ def _cuda_routing_enabled(cuda_available: Optional[bool] = None) -> bool:
 
 
 def print_performance_recommendations(N: int, num_joints: int) -> None:
-    """Print recommendations for achieving 40x+ speedup.
+    """Print how well a problem of this size fills the GPU, and tuning tips.
+
+    No speedup figure is printed: the measured speedup depends on the problem
+    size and the device, so the output points at the published measurements.
 
     Args:
         N: Number of trajectory time steps in the target problem.
@@ -747,7 +756,7 @@ def print_performance_recommendations(N: int, num_joints: int) -> None:
 
     if not CUDA_AVAILABLE:
         print("❌ CUDA not available")
-        print("📋 To enable 40x+ speedups:")
+        print("📋 To run the CUDA kernels:")
         print("   1. Install NVIDIA GPU drivers: nvidia-smi")
         print("   2. Install CUDA toolkit (11.8+ or 12.0+)")
         print("   3. Install GPU support: pip install ManipulaPy[gpu-cuda12]")
@@ -761,17 +770,19 @@ def print_performance_recommendations(N: int, num_joints: int) -> None:
         print(f"✅ GPU detected: {sm_count} SMs")
         print(f"📊 Elements per SM: {elements_per_sm:,.0f}")
 
+        # More than 10,000 elements per SM keeps every SM busy.
+        fill_N = int(10000 * sm_count / num_joints)
         if elements_per_sm > 10000:
-            print("✅ Problem size OPTIMAL for 40x+ speedup!")
+            print("✅ Problem size fills the GPU")
         elif elements_per_sm > 1000:
-            print("⚠️  Good for 10-20x speedup. For 40x+:")
-            recommended_N = int(10000 * sm_count / num_joints)
-            print(f"   📈 Use N ≥ {recommended_N:,} trajectory points")
+            print("⚠️  Problem size partly fills the GPU. To fill it:")
+            print(f"   📈 Use N ≥ {fill_N:,} trajectory points")
         else:
-            print("⚠️  Problem too small for maximum speedup:")
-            min_N_for_40x = int(10000 * sm_count / num_joints)
-            print(f"   📈 For 40x speedup: N ≥ {min_N_for_40x:,}")
-            print(f"   📈 For 10x speedup: N ≥ {min_N_for_40x//10:,}")
+            print(
+                "⚠️  Problem size leaves most of the GPU idle; the CPU may be faster."
+            )
+            print(f"   📈 N ≥ {fill_N:,} trajectory points fill the GPU")
+        print(f"   Measured CPU and GPU times: {_BENCHMARKS_URL}")
 
         print(f"\n💡 Optimization tips:")
         print(f"   🔧 Use quintic trajectories (method=5) for more work per thread")
@@ -787,7 +798,7 @@ def setup_cuda_environment_for_40x_speedup() -> None:
     """Setup CUDA environment variables for maximum performance."""
     import os
 
-    print("🔧 Setting up CUDA environment for 40x+ speedup...")
+    print("🔧 Setting up CUDA environment defaults...")
 
     # CUDA environment optimizations — setdefault so we never clobber a
     # value the user (or a test harness) explicitly set, only fill in defaults.

@@ -1,0 +1,577 @@
+# TPU contract run, 2026-12-12: Colab TPU v5e (v5e1), JAX 0.11.2, libtpu 0.0.48.1, Python 3.13.
+# Driver: the pre-release script later cleaned up as scripts/run_tpu_contract_colab.py. Incomplete run:
+# --maxfail=10 truncated the gradient suite, the call-sites suite aborted, the op probe output was lost.
+# Colab sign-in preamble removed. Cited by docs/superpowers/specs/2026-12-12-tpu-support-design.md.
+
+Tested commit: 6ccc202d9e91d2b6da7b157688688431fa795d0c
+ERROR: pip's dependency resolver does not currently take into account all the packages that are installed. This behaviour is the source of the following dependency conflicts.
+torch-tpu 0.2.0 requires libtpu>=0.0.50, but you have libtpu 0.0.48.1 which is incompatible.
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+python 3.13.18 | jax 0.11.2 | jaxlib 0.11.2
+libtpu 0.0.48.1
+devices [TpuDevice(id=0, process_index=0, coords=(0,0,0), core_on_chip=0)]
+
+=================== suite: contract
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+benchmark: 5.3.1 (defaults: timer=time.perf_counter disable_gc=False min_rounds=5 min_time=0.000005 max_time=1.0 calibration_precision=10 warmup=False warmup_iterations=100000)
+rootdir: /content/ManipulaPy
+configfile: pyproject.toml
+plugins: xvfb-3.1.1, benchmark-5.3.1, cov-7.1.0, timeout-2.4.0, mock-3.17.0, anyio-4.16.0, platformdirs-4.14.9
+timeout: 300.0s
+timeout method: thread
+timeout func_only: False
+collected 18 items
+
+tests/test_tpu_contract.py ....F...FFF..F....                            [100%]
+
+=================================== FAILURES ===================================
+E   jax.errors.JaxRuntimeError: UNIMPLEMENTED: While rewriting computation to not contain X{64|128} element types, XLA encountered an HLO for which this rewriting is not implemented: %dot_general.1 = s64[2,2]{1,0} dot(%a.1, %b.1), lhs_contracting_dims={1}, rhs_contracting_dims={0}, operand_precision={highest,highest}, metadata={op_name="jit(matmul)/dot_general" stack_frame_id=34}
+    	
+    
+    Suspected Python Code Location:
+      /content/ManipulaPy/ManipulaPy/backend/jax_backend.py:332:15 [JaxBackend.matmul]
+      /content/ManipulaPy/tests/test_tpu_contract.py:107:19 [test_matmul_real_dtype_contract]
+      /usr/local/lib/python3.13/dist-packages/_pytest/python.py:187:13 [pytest_pyfunc_call]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_execution.py:147:26 [_multicall]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_manager.py:183:15 [PluginManager._hookexec]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_caller.py:197:15 [HookCaller.__call__]
+      /usr/local/lib/python3.13/dist-packages/_pytest/python.py:1798:8 [Function.runtest]
+      /usr/local/lib/python3.13/dist-packages/_pytest/runner.py:184:8 [pytest_runtest_call]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_execution.py:147:26 [_multicall]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_manager.py:183:15 [PluginManager._hookexec]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_caller.py:197:15 [HookCaller.__call__]
+      /usr/local/lib/python3.13/dist-packages/_pytest/runner.py:250:16 [call_and_report.<locals>.<lambda>]
+      /usr/local/lib/python3.13/dist-packages/_pytest/runner.py:361:37 [CallInfo.from_call]
+      /usr/local/lib/python3.13/dist-packages/_pytest/runner.py:249:11 [call_and_report]
+      /usr/local/lib/python3.13/dist-packages/_pytest/runner.py:139:31 [runtestprotocol]
+      /usr/local/lib/python3.13/dist-packages/_pytest/runner.py:118:4 [pytest_runtest_protocol]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_execution.py:147:26 [_multicall]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_manager.py:183:15 [PluginManager._hookexec]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_caller.py:197:15 [HookCaller.__call__]
+      /usr/local/lib/python3.13/dist-packages/_pytest/main.py:411:8 [pytest_runtestloop]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_execution.py:147:26 [_multicall]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_manager.py:183:15 [PluginManager._hookexec]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_caller.py:197:15 [HookCaller.__call__]
+      /usr/local/lib/python3.13/dist-packages/_pytest/main.py:387:4 [_main]
+      /usr/local/lib/python3.13/dist-packages/_pytest/main.py:333:33 [wrap_session]
+      /usr/local/lib/python3.13/dist-packages/_pytest/main.py:380:11 [pytest_cmdline_main]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_execution.py:147:26 [_multicall]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_manager.py:183:15 [PluginManager._hookexec]
+      /usr/local/lib/python3.13/dist-packages/pluggy/_caller.py:197:15 [HookCaller.__call__]
+      /usr/local/lib/python3.13/dist-packages/_pytest/config/__init__.py:262:34 [_main]
+      /usr/local/lib/python3.13/dist-packages/_pytest/config/__init__.py:286:15 [_console_main]
+      /usr/local/lib/python3.13/dist-packages/pytest/__main__.py:9:21 [<module>]
+      <frozen runpy>:88:4 [_run_code]
+      <frozen runpy>:203:11 [_run_module_as_main] [xla::PythonStackTrace='']
+    --------------------
+    For simplicity, JAX has removed its internal frames from the traceback of the following exception. Set JAX_TRACEBACK_FILTERING=off to include these.
+/content/ManipulaPy/ManipulaPy/backend/jax_backend.py:332: jax.errors.JaxRuntimeError: UNIMPLEMENTED: While rewriting computation to not contain X{64|128} element types, XLA encountered an HLO for which this rewriting is not implemented: %dot_general.1 = s64[2,2]{1,0} dot(%a.1, %b.1), lhs_contracting_dims={1}, rhs_contracting_dims={0}, operand_precision={highest,highest}, metadata={op_name="jit(matmul)/dot_general" stack_frame_id=34}
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-11, atol=1e-12
+    
+    Mismatched elements: 4 / 4 (100%)
+    Mismatch at indices:
+     [0, 0]: 0.30000000646954916 (ACTUAL), 0.3 (DESIRED)
+     [0, 1]: -0.10000000215651361 (ACTUAL), -0.09999999999999996 (DESIRED)
+     [1, 0]: -0.20000000431303178 (ACTUAL), -0.19999999999999998 (DESIRED)
+     [1, 1]: 0.4000000086260609 (ACTUAL), 0.4000000000000001 (DESIRED)
+    Max absolute difference among violations: 8.62606081e-09
+    Max relative difference among violations: 2.15651639e-08
+     ACTUAL: array([[ 0.3, -0.1],
+           [-0.2,  0.4]])
+     DESIRED: array([[ 0.3, -0.1],
+           [-0.2,  0.4]])
+/content/ManipulaPy/tests/test_tpu_contract.py:145: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-10, atol=1e-11
+    
+    Mismatched elements: 11 / 16 (68.8%)
+    First 5 mismatches are at indices:
+     [0, 0]: 0.9362933667745992 (ACTUAL), 0.9362933635841992 (DESIRED)
+     [0, 1]: -0.29577360746458936 (ACTUAL), -0.2957736023606357 (DESIRED)
+     [0, 2]: -0.18940094247430184 (ACTUAL), -0.18940093308851205 (DESIRED)
+     [0, 3]: 0.5668126662944424 (ACTUAL), 0.5668126629733755 (DESIRED)
+     [1, 0]: 0.1897960580182838 (ACTUAL), 0.18979606097868743 (DESIRED)
+    Max absolute difference among violations: 3.17602271e-08
+    Max relative difference among violations: 4.95551402e-08
+     ACTUAL: array([[ 0.936293, -0.295774, -0.189401,  0.566813],
+           [ 0.189796,  0.879838, -0.435732,  0.271178],
+           [ 0.29552 ,  0.372026,  0.879923,  0.668489],
+           [ 0.      ,  0.      ,  0.      ,  1.      ]])
+     DESIRED: array([[ 0.936293, -0.295774, -0.189401,  0.566813],
+           [ 0.189796,  0.879838, -0.435732,  0.271178],
+           [ 0.29552 ,  0.372026,  0.879923,  0.668489],
+           [ 0.      ,  0.      ,  0.      ,  1.      ]])
+/content/ManipulaPy/tests/test_tpu_contract.py:161: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-10, atol=1e-11
+    
+    Mismatched elements: 7 / 18 (38.9%)
+    First 5 mismatches are at indices:
+     [0, 2]: 0.9362933667745992 (ACTUAL), 0.9362933635841992 (DESIRED)
+     [1, 1]: 0.9800665964676938 (ACTUAL), 0.9800665778412416 (DESIRED)
+     [1, 2]: 0.1897960580182838 (ACTUAL), 0.18979606097868743 (DESIRED)
+     [3, 1]: -0.29401997894030796 (ACTUAL), -0.29401997335237245 (DESIRED)
+     [3, 2]: -0.03610064353013409 (ACTUAL), -0.0361006432717955 (DESIRED)
+    Max absolute difference among violations: 1.86264522e-08
+    Max relative difference among violations: 3.0871331e-08
+     ACTUAL: array([[ 0.      , -0.198669,  0.936293],
+           [ 0.      ,  0.980067,  0.189796],
+           [ 1.      ,  0.      ,  0.29552 ],...
+     DESIRED: array([[ 0.      , -0.198669,  0.936293],
+           [ 0.      ,  0.980067,  0.189796],
+           [ 1.      ,  0.      ,  0.29552 ],...
+/content/ManipulaPy/tests/test_tpu_contract.py:161: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-11, atol=1e-12
+    
+    Mismatched elements: 11 / 16 (68.8%)
+    First 5 mismatches are at indices:
+     [0, 0]: 0.9362933667745992 (ACTUAL), 0.9362933635841992 (DESIRED)
+     [0, 1]: -0.29577360746458936 (ACTUAL), -0.2957736023606357 (DESIRED)
+     [0, 2]: -0.18940094247430184 (ACTUAL), -0.18940093308851205 (DESIRED)
+     [0, 3]: 0.5668126662944424 (ACTUAL), 0.5668126629733755 (DESIRED)
+     [1, 0]: 0.1897960580182838 (ACTUAL), 0.18979606097868743 (DESIRED)
+    Max absolute difference among violations: 3.17602271e-08
+    Max relative difference among violations: 4.95551402e-08
+     ACTUAL: array([[ 0.936293, -0.295774, -0.189401,  0.566813],
+           [ 0.189796,  0.879838, -0.435732,  0.271178],
+           [ 0.29552 ,  0.372026,  0.879923,  0.668489],
+           [ 0.      ,  0.      ,  0.      ,  1.      ]])
+     DESIRED: array([[ 0.936293, -0.295774, -0.189401,  0.566813],
+           [ 0.189796,  0.879838, -0.435732,  0.271178],
+           [ 0.29552 ,  0.372026,  0.879923,  0.668489],
+           [ 0.      ,  0.      ,  0.      ,  1.      ]])
+/content/ManipulaPy/tests/test_tpu_contract.py:203: AssertionError:
+---------------- generated xml file: /content/tpu-contract.xml -----------------
+============================= slowest 10 durations =============================
+17.13s call     tests/test_tpu_contract.py::test_panda_inverse_dynamics_matches_stored_golden
+10.41s call     tests/test_tpu_contract.py::test_svd_float64_matches_numpy
+10.32s call     tests/test_tpu_contract.py::test_inverse_operations_float64_match_numpy[pinv]
+5.43s call     tests/test_tpu_contract.py::test_panda_mass_matrix_matches_stored_golden
+3.40s call     tests/test_tpu_contract.py::test_jitted_forward_kinematics_matches_numpy_reference
+3.13s call     tests/test_tpu_contract.py::test_jacrev_forward_kinematics_runs_on_tpu
+2.07s call     tests/test_tpu_contract.py::test_robot_kinematics_match_numpy[fk]
+0.90s call     tests/test_tpu_contract.py::test_solve_float64_matches_numpy
+0.88s call     tests/test_tpu_contract.py::test_inverse_operations_float64_match_numpy[inv]
+0.71s call     tests/test_tpu_contract.py::test_running_on_real_tpu
+=========================== short test summary info ============================
+FAILED tests/test_tpu_contract.py::test_matmul_real_dtype_contract[int64] - j...
+FAILED tests/test_tpu_contract.py::test_inverse_operations_float64_match_numpy[pinv]
+FAILED tests/test_tpu_contract.py::test_robot_kinematics_match_numpy[fk] - As...
+FAILED tests/test_tpu_contract.py::test_robot_kinematics_match_numpy[jacobian]
+FAILED tests/test_tpu_contract.py::test_jitted_forward_kinematics_matches_numpy_reference
+======================== 5 failed, 13 passed in 57.31s =========================
+JUnit validation passed: /content/tpu-contract.xml reports zero skipped tests
+
+=================== suite: freeze
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+benchmark: 5.3.1 (defaults: timer=time.perf_counter disable_gc=False min_rounds=5 min_time=0.000005 max_time=1.0 calibration_precision=10 warmup=False warmup_iterations=100000)
+rootdir: /content/ManipulaPy
+configfile: pyproject.toml
+plugins: xvfb-3.1.1, benchmark-5.3.1, cov-7.1.0, timeout-2.4.0, mock-3.17.0, anyio-4.16.0, platformdirs-4.14.9
+timeout: 300.0s
+timeout method: thread
+timeout func_only: False
+collected 11 items
+
+tests/test_public_api_freeze.py ...........                              [100%]
+
+----------------- generated xml file: /content/tpu-freeze.xml ------------------
+============================= slowest 10 durations =============================
+2.60s call     tests/test_public_api_freeze.py::test_public_api_return_contract
+
+(9 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 11 passed in 2.92s ==============================
+JUnit validation passed: /content/tpu-freeze.xml reports zero skipped tests
+
+=================== suite: callsites
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+benchmark: 5.3.1 (defaults: timer=time.perf_counter disable_gc=False min_rounds=5 min_time=0.000005 max_time=1.0 calibration_precision=10 warmup=False warmup_iterations=100000)
+rootdir: /content/ManipulaPy
+configfile: pyproject.toml
+plugins: xvfb-3.1.1, benchmark-5.3.1, cov-7.1.0, timeout-2.4.0, mock-3.17.0, anyio-4.16.0, platformdirs-4.14.9
+timeout: 300.0s
+timeout method: thread
+timeout func_only: False
+collected 39 items
+
+tests/test_jax_call_sites.py F........Fatal Python error: Aborted
+
+Thread 0x00007e27a46316c0 (most recent call first):
+  File "/usr/lib/python3.13/threading.py", line 363 in wait
+  File "/usr/lib/python3.13/threading.py", line 660 in wait
+  File "/usr/lib/python3.13/threading.py", line 1343 in run
+  File "/usr/lib/python3.13/threading.py", line 1044 in _bootstrap_inner
+  File "/usr/lib/python3.13/threading.py", line 1015 in _bootstrap
+
+Thread 0x00007e2898cee080 (most recent call first):
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/compiler.py", line 395 in backend_compile_and_load
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/profiler.py", line 420 in wrapper
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/compiler.py", line 774 in _compile_and_write_cache
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/compiler.py", line 509 in compile_or_get_cached
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/interpreters/pxla.py", line 1534 in _cached_compilation
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/interpreters/pxla.py", line 1754 in from_hlo
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/interpreters/pxla.py", line 1257 in compile
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/pjit.py", line 1151 in _pjit_call_impl_python
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/pjit.py", line 142 in _run_python_pjit
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/pjit.py", line 266 in cache_miss
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/traceback_util.py", line 194 in reraise_with_filtered_traceback
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/api_util.py", line 255 in _argnums_partial
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/custom_derivatives.py", line 77 in _flatten_fun_nokwargs
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/linear_util.py", line 212 in call_wrapped
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/core.py", line 1325 in process_custom_jvp_call
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/custom_derivatives.py", line 389 in bind_with_trace
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/core.py", line 731 in bind
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/custom_derivatives.py", line 299 in __call__
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/traceback_util.py", line 194 in reraise_with_filtered_traceback
+  File "/usr/local/lib/python3.13/dist-packages/jax/_src/numpy/linalg.py", line 1077 in pinv
+  File "/content/ManipulaPy/ManipulaPy/backend/jax_backend.py", line 256 in pinv
+  File "/content/ManipulaPy/tests/test_jax_call_sites.py", line 277 in test_pinv_float32_cutoff_matches_numpy
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/python.py", line 187 in pytest_pyfunc_call
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_caller.py", line 197 in __call__
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/python.py", line 1798 in runtest
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/runner.py", line 184 in pytest_runtest_call
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_caller.py", line 197 in __call__
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/runner.py", line 250 in <lambda>
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/runner.py", line 361 in from_call
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/runner.py", line 249 in call_and_report
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/runner.py", line 139 in runtestprotocol
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/runner.py", line 118 in pytest_runtest_protocol
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_caller.py", line 197 in __call__
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/main.py", line 411 in pytest_runtestloop
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_caller.py", line 197 in __call__
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/main.py", line 387 in _main
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/main.py", line 333 in wrap_session
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/main.py", line 380 in pytest_cmdline_main
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/usr/local/lib/python3.13/dist-packages/pluggy/_caller.py", line 197 in __call__
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/config/__init__.py", line 262 in _main
+  File "/usr/local/lib/python3.13/dist-packages/_pytest/config/__init__.py", line 286 in _console_main
+  File "/usr/local/lib/python3.13/dist-packages/pytest/__main__.py", line 9 in <module>
+  File "<frozen runpy>", line 88 in _run_code
+  File "<frozen runpy>", line 203 in _run_module_as_main
+
+Extension modules: numpy._core._multiarray_umath, numpy.linalg._umath_linalg, PIL._imaging, kiwisolver._cext, torch._C, torch._C._dynamo.autograd_compiler, torch._C._dynamo.eval_frame, torch._C._dynamo.guards, torch._C._dynamo.utils, torch._C._fft, torch._C._linalg, torch._C._nested, torch._C._nn, torch._C._sparse, torch._C._special, numpy.random._common, numpy.random.bit_generator, numpy.random._bounded_integers, numpy.random._pcg64, numpy.random._generator, numpy.random._mt19937, numpy.random._philox, numpy.random._sfc64, numpy.random.mtrand, markupsafe._speedups, zmq.backend.cython._zmq, sklearn.__check_build._check_build, psutil._psutil_linux, psutil._psutil_posix, scipy._lib._ccallback_c, charset_normalizer.md, charset_normalizer.cd, scipy.sparse._sparsetools, _csparsetools, _cyutility, scipy._cyutility, scipy.sparse._csparsetools, scipy.special._ufuncs_cxx, scipy.special._ellip_harm_2, scipy.special._special_ufuncs, scipy.special._gufuncs, scipy.special._ufuncs, scipy.special._specfun, scipy.special._comb, scipy.linalg._fblas, scipy.linalg._flapack, scipy.linalg.cython_lapack, scipy.linalg._cythonized_array_utils, scipy.linalg._solve_toeplitz, scipy.linalg._decomp_lu_cython, scipy.linalg._matfuncs_schur_sqrtm, scipy.linalg._matfuncs_expm, scipy.linalg._linalg_pythran, scipy.linalg.cython_blas, scipy.linalg._decomp_update, scipy.sparse.linalg._dsolve._superlu, scipy.sparse.linalg._eigen.arpack._arpack, scipy.sparse.linalg._propack._spropack, scipy.sparse.linalg._propack._dpropack, scipy.sparse.linalg._propack._cpropack, scipy.sparse.linalg._propack._zpropack, scipy.spatial._ckdtree, scipy._lib.messagestream, scipy.spatial._qhull, scipy.spatial._voronoi, scipy.spatial._hausdorff, scipy.spatial._distance_wrap, scipy.spatial.transform._rotation, scipy.spatial.transform._rigid_transform, scipy.optimize._group_columns, scipy.optimize._trlib._trlib, scipy.optimize._lbfgsb, _moduleTNC, scipy.optimize._moduleTNC, scipy.optimize._slsqplib, scipy.optimize._minpack, scipy.optimize._lsq.givens_elimination, scipy.optimize._zeros, scipy._lib._uarray._uarray, scipy.linalg._decomp_interpolative, scipy.optimize._bglu_dense, scipy.optimize._lsap, scipy.optimize._direct, scipy.integrate._odepack, scipy.integrate._quadpack, scipy.integrate._vode, scipy.integrate._dop, scipy.integrate._lsoda, scipy.interpolate._fitpack, scipy.interpolate._dfitpack, scipy.interpolate._dierckx, scipy.interpolate._ppoly, scipy.interpolate._interpnd, scipy.interpolate._rbfinterp_pythran, scipy.interpolate._rgi_cython, scipy.special.cython_special, scipy.stats._stats, scipy.stats._biasedurn, scipy.stats._stats_pythran, scipy.stats._levy_stable.levyst, scipy.stats._ansari_swilk_statistics, scipy.sparse.csgraph._tools, scipy.sparse.csgraph._shortest_path, scipy.sparse.csgraph._traversal, scipy.sparse.csgraph._min_spanning_tree, scipy.sparse.csgraph._flow, scipy.sparse.csgraph._matching, scipy.sparse.csgraph._reordering, scipy.stats._sobol, scipy.stats._qmc_cy, scipy.stats._rcont.rcont, scipy.stats._qmvnt_cy, scipy.ndimage._nd_image, scipy.ndimage._rank_filter_1d, _ni_label, scipy.ndimage._ni_label, pyarrow.lib, pandas._libs.tslibs.ccalendar, pandas._libs.tslibs.np_datetime, pandas._libs.tslibs.dtypes, pandas._libs.tslibs.base, pandas._libs.tslibs.nattype, pandas._libs.tslibs.timezones, pandas._libs.tslibs.fields, pandas._libs.tslibs.timedeltas, pandas._libs.tslibs.tzconversion, pandas._libs.tslibs.timestamps, pandas._libs.properties, pandas._libs.tslibs.offsets, pandas._libs.tslibs.strptime, pandas._libs.tslibs.parsing, pandas._libs.tslibs.conversion, pandas._libs.tslibs.period, pandas._libs.tslibs.vectorized, pandas._libs.ops_dispatch, pandas._libs.missing, pandas._libs.hashtable, pandas._libs.algos, pandas._libs.interval, pandas._libs.lib, pyarrow._compute, pandas._libs.ops, pandas._libs.hashing, pandas._libs.arrays, pandas._libs.tslib, pandas._libs.sparse, pandas._libs.internals, pandas._libs.indexing, pandas._libs.index, pandas._libs.writers, pandas._libs.join, pandas._libs.window.aggregations, pandas._libs.window.indexers, pandas._libs.reshape, pandas._libs.groupby, pandas._libs.json, pandas._libs.parsers, pandas._libs.testing, sklearn.utils._isfinite, sklearn.utils.sparsefuncs_fast, sklearn.utils.murmurhash, sklearn.utils._openmp_helpers, _loss, sklearn._loss._loss, sklearn._isotonic, sklearn.metrics.cluster._expected_mutual_info_fast, sklearn.preprocessing._csr_polynomial_expansion, sklearn.preprocessing._target_encoder_fast, sklearn.metrics._dist_metrics, sklearn.metrics._pairwise_distances_reduction._datasets_pair, sklearn.utils._cython_blas, sklearn.metrics._pairwise_distances_reduction._base, sklearn.metrics._pairwise_distances_reduction._middle_term_computer, sklearn.utils._heap, sklearn.utils._sorting, sklearn.metrics._pairwise_distances_reduction._argkmin, sklearn.metrics._pairwise_distances_reduction._argkmin_classmode, sklearn.utils._vector_sentinel, sklearn.metrics._pairwise_distances_reduction._radius_neighbors, sklearn.metrics._pairwise_distances_reduction._radius_neighbors_classmode, sklearn.metrics._pairwise_fast, sklearn.utils._random, sklearn.utils._seq_dataset, sklearn.linear_model._cd_fast, sklearn.utils.arrayfuncs, sklearn.svm._liblinear, sklearn.svm._libsvm, sklearn.svm._libsvm_sparse, sklearn.linear_model._sag_fast, sklearn.utils._weight_vector, sklearn.linear_model._sgd_fast, sklearn.utils._fast_dict, sklearn.cluster._hierarchical_fast, sklearn.cluster._k_means_common, sklearn.cluster._k_means_elkan, sklearn.cluster._k_means_lloyd, sklearn.cluster._k_means_minibatch, sklearn.neighbors._partition_nodes, sklearn.neighbors._ball_tree, sklearn.neighbors._kd_tree, sklearn.decomposition._online_lda_fast, sklearn.decomposition._cdnmf_fast, sklearn.cluster._dbscan_inner, sklearn.cluster._hdbscan._tree, sklearn.cluster._hdbscan._linkage, sklearn.cluster._hdbscan._reachability, sklearn.tree._utils, sklearn.tree._tree, sklearn.tree._partitioner, sklearn.tree._splitter, sklearn.tree._criterion, sklearn.neighbors._quad_tree, sklearn.manifold._barnes_hut_tsne, sklearn.manifold._utils, scipy.io.matlab._mio_utils, scipy.io.matlab._streams, scipy.io.matlab._mio5_utils, sklearn.datasets._svmlight_format_fast, sklearn.feature_extraction._hashing_fast, sklearn.ensemble._gradient_boosting, sklearn.ensemble._hist_gradient_boosting.common, sklearn.ensemble._hist_gradient_boosting._gradient_boosting, sklearn.ensemble._hist_gradient_boosting._binning, sklearn.ensemble._hist_gradient_boosting._bitset, sklearn.ensemble._hist_gradient_boosting.histogram, sklearn.ensemble._hist_gradient_boosting._predictor, sklearn.ensemble._hist_gradient_boosting.splitting, yaml._yaml, numba.core.typeconv._typeconv, numba._helperlib, numba._dynfunc, numba._dispatcher, numba.core.runtime._nrt_python, numba.np.ufunc._internal, numba.experimental.jitclass._box, jaxlib.cpu_feature_guard (total: 236)
+environment: line 20:  7284 Aborted                 (core dumped) python3 -m pytest "$@" -q -rfEs --tb=line -p no:cacheprovider --junitxml="/content/tpu-$name.xml"
+JUnit validation failed: [Errno 2] No such file or directory: '/content/tpu-callsites.xml'
+
+=================== suite: gradients
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+benchmark: 5.3.1 (defaults: timer=time.perf_counter disable_gc=False min_rounds=5 min_time=0.000005 max_time=1.0 calibration_precision=10 warmup=False warmup_iterations=100000)
+rootdir: /content/ManipulaPy
+configfile: pyproject.toml
+plugins: xvfb-3.1.1, benchmark-5.3.1, cov-7.1.0, timeout-2.4.0, mock-3.17.0, anyio-4.16.0, platformdirs-4.14.9
+timeout: 300.0s
+timeout method: thread
+timeout func_only: False
+collected 261 items / 135 deselected / 126 selected
+
+tests/test_gradient_contract.py ...FF....FFF................FFFFF
+
+=================================== FAILURES ===================================
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-12, atol=1e-12
+    
+    Mismatched elements: 10 / 16 (62.5%)
+    First 5 mismatches are at indices:
+     [0, 0]: 0.37155455212789235 (ACTUAL), 0.3715545463141807 (DESIRED)
+     [0, 1]: -0.4984899379911045 (ACTUAL), -0.49848993085903 (DESIRED)
+     [0, 2]: 0.7832336865288916 (ACTUAL), 0.7832336866768581 (DESIRED)
+     [0, 3]: 0.2865263346157132 (ACTUAL), 0.2865263287000255 (DESIRED)
+     [1, 1]: -0.8110921453608491 (ACTUAL), -0.8110921372791876 (DESIRED)
+    Max absolute difference among violations: 3.01080877e-08
+    Max relative difference among violations: 5.25738876e-08
+     ACTUAL: array([[ 0.371555, -0.49849 ,  0.783234,  0.286526],
+           [ 0.119019, -0.811092, -0.572681,  0.049289],
+           [ 0.920751,  0.306002, -0.242035,  0.805787],
+           [ 0.      ,  0.      ,  0.      ,  1.      ]])
+     DESIRED: array([[ 0.371555, -0.49849 ,  0.783234,  0.286526],
+           [ 0.119019, -0.811092, -0.572681,  0.049289],
+           [ 0.920751,  0.306002, -0.242035,  0.805787],
+           [ 0.      ,  0.      ,  0.      ,  1.      ]])
+/content/ManipulaPy/tests/test_gradient_contract.py:314: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-12, atol=1e-12
+    
+    Mismatched elements: 10 / 16 (62.5%)
+    First 5 mismatches are at indices:
+     [0, 0]: -0.6129900874978667 (ACTUAL), -0.6129901025825183 (DESIRED)
+     [0, 1]: 0.6552684511758997 (ACTUAL), 0.6552684564725358 (DESIRED)
+     [0, 2]: -0.4414367073605838 (ACTUAL), -0.4414367271625389 (DESIRED)
+     [0, 3]: -0.49196655535567757 (ACTUAL), -0.4919665731752338 (DESIRED)
+     [1, 1]: -0.7034877583422521 (ACTUAL), -0.7034877465984228 (DESIRED)
+    Max absolute difference among violations: 2.98023231e-08
+    Max relative difference among violations: 5.18384656e-07
+     ACTUAL: array([[-0.61299 ,  0.655268, -0.441437, -0.491967],
+           [-0.282313, -0.703488, -0.65223 , -0.482091],
+           [-0.737931, -0.275188,  0.616222,  0.032625],
+           [ 0.      ,  0.      ,  0.      ,  1.      ]])
+     DESIRED: array([[-0.61299 ,  0.655268, -0.441437, -0.491967],
+           [-0.282313, -0.703488, -0.65223 , -0.482091],
+           [-0.737931, -0.275188,  0.616222,  0.032625],
+           [ 0.      ,  0.      ,  0.      ,  1.      ]])
+/content/ManipulaPy/tests/test_gradient_contract.py:314: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-05, atol=1e-07
+    
+    Mismatched elements: 1 / 3 (33.3%)
+    Mismatch at index:
+     [0]: 1.0000000123666952 (ACTUAL), 1.000564046060859 (DESIRED)
+    Max absolute difference among violations: 0.00056403
+    Max relative difference among violations: 0.00056372
+     ACTUAL: array([1., 0., 0.])
+     DESIRED: array([1.000564, 0.      , 0.      ])
+/content/ManipulaPy/tests/test_gradient_contract.py:349: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-05, atol=1e-07
+    
+    Mismatched elements: 1 / 3 (33.3%)
+    Mismatch at index:
+     [2]: 1.0000000000000009 (ACTUAL), 0.9536743181826068 (DESIRED)
+    Max absolute difference among violations: 0.04632568
+    Max relative difference among violations: 0.048576
+     ACTUAL: array([0., 0., 1.])
+     DESIRED: array([0.      , 0.      , 0.953674])
+/content/ManipulaPy/tests/test_gradient_contract.py:349: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-05, atol=1e-07
+    
+    Mismatched elements: 3 / 3 (100%)
+    Mismatch at indices:
+     [0]: 0.408257408091913 (ACTUAL), 0.10924626181463282 (DESIRED)
+     [1]: 0.816514816183826 (ACTUAL), 0.2184925218529088 (DESIRED)
+     [2]: -0.408257408091913 (ACTUAL), -0.10924626181463282 (DESIRED)
+    Max absolute difference among violations: 0.59802229
+    Max relative difference among violations: 2.73703781
+     ACTUAL: array([ 0.408257,  0.816515, -0.408257])
+     DESIRED: array([ 0.109246,  0.218493, -0.109246])
+/content/ManipulaPy/tests/test_gradient_contract.py:349: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-09, atol=1e-12
+    
+    Mismatched elements: 2 / 16 (12.5%)
+    Mismatch at indices:
+     [0, 3]: 0.3396669836270938 (ACTUAL), 0.3396666110978802 (DESIRED)
+     [1, 3]: -1.219000950881286 (ACTUAL), -1.2189998332936405 (DESIRED)
+    Max absolute difference among violations: 1.11758765e-06
+    Max relative difference among violations: 1.09674958e-06
+     ACTUAL: array([[ 0.      , -0.1     ,  0.      ,  0.339667],
+           [ 0.1     ,  0.      ,  0.      , -1.219001],
+           [ 0.      ,  0.      ,  0.      ,  2.3     ],
+           [ 0.      ,  0.      ,  0.      ,  0.      ]])
+     DESIRED: array([[-5.879994e-17, -1.000000e-01,  0.000000e+00,  3.396666e-01],
+           [ 1.000000e-01, -5.879994e-17,  0.000000e+00, -1.219000e+00],
+           [ 0.000000e+00,  0.000000e+00,  0.000000e+00,  2.300000e+00],
+           [ 0.000000e+00,  0.000000e+00,  0.000000e+00,  0.000000e+00]])
+/content/ManipulaPy/tests/test_gradient_contract.py:788: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-09, atol=1e-12
+    
+    Mismatched elements: 2 / 6 (33.3%)
+    Mismatch at indices:
+     [3]: 0.3396669836270938 (ACTUAL), 0.3396666110978802 (DESIRED)
+     [4]: -1.219000950881286 (ACTUAL), -1.2189998332936405 (DESIRED)
+    Max absolute difference among violations: 1.11758765e-06
+    Max relative difference among violations: 1.09674958e-06
+     ACTUAL: array([ 0.      ,  0.      ,  0.1     ,  0.339667, -1.219001,  2.3     ])
+     DESIRED: array([ 0.      ,  0.      ,  0.1     ,  0.339667, -1.219   ,  2.3     ])
+/content/ManipulaPy/tests/test_gradient_contract.py:788: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-09, atol=1e-12
+    
+    Mismatched elements: 2 / 16 (12.5%)
+    Mismatch at indices:
+     [0, 3]: 0.3396056464474846 (ACTUAL), 0.339605943875245 (DESIRED)
+     [1, 3]: -1.2190169393424846 (ACTUAL), -1.2190178316257345 (DESIRED)
+    Max absolute difference among violations: 8.9228325e-07
+    Max relative difference among violations: 8.75802576e-07
+     ACTUAL: array([[ 0.      , -0.1001  ,  0.      ,  0.339606],
+           [ 0.1001  ,  0.      ,  0.      , -1.219017],
+           [ 0.      ,  0.      ,  0.      ,  2.3     ],
+           [ 0.      ,  0.      ,  0.      ,  0.      ]])
+     DESIRED: array([[-6.615726e-17, -1.001000e-01,  0.000000e+00,  3.396059e-01],
+           [ 1.001000e-01,  3.786745e-16,  0.000000e+00, -1.219018e+00],
+           [ 0.000000e+00,  0.000000e+00,  0.000000e+00,  2.300000e+00],
+           [ 0.000000e+00,  0.000000e+00,  0.000000e+00,  0.000000e+00]])
+/content/ManipulaPy/tests/test_gradient_contract.py:788: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-09, atol=1e-12
+    
+    Mismatched elements: 2 / 6 (33.3%)
+    Mismatch at indices:
+     [3]: 0.3396056464474846 (ACTUAL), 0.339605943875245 (DESIRED)
+     [4]: -1.2190169393424846 (ACTUAL), -1.2190178316257345 (DESIRED)
+    Max absolute difference among violations: 8.9228325e-07
+    Max relative difference among violations: 8.75802576e-07
+     ACTUAL: array([ 0.      ,  0.      ,  0.1001  ,  0.339606, -1.219017,  2.3     ])
+     DESIRED: array([ 0.      ,  0.      ,  0.1001  ,  0.339606, -1.219018,  2.3     ])
+/content/ManipulaPy/tests/test_gradient_contract.py:788: AssertionError:
+E   AssertionError: 
+    Not equal to tolerance rtol=1e-09, atol=1e-12
+    
+    Mismatched elements: 4 / 16 (25%)
+    Mismatch at indices:
+     [0, 1]: -0.9999999850988388 (ACTUAL), -0.9999999999999998 (DESIRED)
+     [0, 3]: -0.23390245865511794 (ACTUAL), -0.23390245565750928 (DESIRED)
+     [1, 0]: 0.9999999850988388 (ACTUAL), 1.0000000000000002 (DESIRED)
+     [1, 3]: -1.298292594232322 (ACTUAL), -1.2982926330274713 (DESIRED)
+    Max absolute difference among violations: 3.87951493e-08
+    Max relative difference among violations: 2.98816679e-08
+     ACTUAL: array([[ 0.      , -1.      ,  0.      , -0.233902],
+           [ 1.      ,  0.      ,  0.      , -1.298293],
+           [ 0.      ,  0.      ,  0.      ,  2.3     ],
+           [ 0.      ,  0.      ,  0.      ,  0.      ]])
+     DESIRED: array([[ 2.422838e-17, -1.000000e+00,  0.000000e+00, -2.339025e-01],
+           [ 1.000000e+00,  2.422838e-17,  0.000000e+00, -1.298293e+00],
+           [ 0.000000e+00,  0.000000e+00,  0.000000e+00,  2.300000e+00],
+           [ 0.000000e+00,  0.000000e+00,  0.000000e+00,  0.000000e+00]])
+/content/ManipulaPy/tests/test_gradient_contract.py:788: AssertionError:
+---------------- generated xml file: /content/tpu-gradients.xml ----------------
+============================= slowest 10 durations =============================
+10.61s call     tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[zero]
+8.35s call     tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-b]
+8.28s call     tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[pi-over-two]
+8.12s call     tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[pi]
+8.06s call     tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-a]
+4.22s call     tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[x-low]
+3.08s call     tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[x-zero]
+1.93s call     tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.0-MatrixLog6-jax]
+0.14s call     tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[z-mid]
+0.13s call     tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[arbitrary-high]
+=========================== short test summary info ============================
+FAILED tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-a]
+FAILED tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-b]
+FAILED tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[x-low]
+FAILED tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[z-mid]
+FAILED tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[arbitrary-high]
+FAILED tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1-MatrixLog6-jax]
+FAILED tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1-logm-jax]
+FAILED tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1001-MatrixLog6-jax]
+FAILED tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1001-logm-jax]
+FAILED tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1.0-MatrixLog6-jax]
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 10 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+================ 10 failed, 23 passed, 135 deselected in 54.00s ================
+JUnit validation passed: /content/tpu-gradients.xml reports zero skipped tests
+
+SUITES EXIT STATUS: 1
+
+=================== op probe (JAX_PLATFORMS=tpu)
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+F1212 11:29:21.657395    9295 shape.h:847] Check failed: buffer != nullptr ((null) vs. (null)) 
+*** Check failure stack trace: ***
+    @     0x7a7282794bd4  absl::log_internal::LogMessage::SendToLog()
+    @     0x7a7282794b98  absl::log_internal::LogMessage::Flush()
+    @     0x7a72771a9875  std::__u::__function::__policy_func<>::__call_func<>()
+    @     0x7a727fc90103  xla::PostOrderDFS<>()
+    @     0x7a727fc8ceaa  xla::HloInstruction::Accept<>()
+    @     0x7a727169e1e3  xla::HloComputation::Accept<>()
+    @     0x7a72771a798c  xla::TransposeFolding::RunImpl()
+    @     0x7a727fbd8417  xla::HloPassInterface::Run()
+    @     0x7a727de9a041  xla::HloPassPipeline::RunPassesInternal<>()
+    @     0x7a727de99555  xla::HloPassPipeline::RunImpl()
+    @     0x7a727389212a  xla::HloPassFix<>::RunOnChangedComputationsOnce()
+    @     0x7a7273891a12  xla::HloPassFix<>::RunToFixPoint()
+    @     0x7a72738915dd  xla::HloPassFix<>::RunImpl()
+    @     0x7a727fbd8417  xla::HloPassInterface::Run()
+    @     0x7a727de9a041  xla::HloPassPipeline::RunPassesInternal<>()
+    @     0x7a727de99555  xla::HloPassPipeline::RunImpl()
+    @     0x7a727fbd8417  xla::HloPassInterface::Run()
+    @     0x7a7273883885  xla::jellyfish::(anonymous namespace)::HloOptimizeThroughLayoutAssignment()::$_0::operator()()
+    @     0x7a727af89ff3  absl::internal_any_invocable::LocalInvoker<>()
+    @     0x7a72825bbaf6  Thread::ThreadBody()
+    @     0x7a72ddc80b64  (unknown)
+    @     0x7a72ddd0de8c  (unknown)
+https://symbolize.stripped_domain/r/?trace=7a7282794bd3,7a7282794b97,7a72771a9874,7a727fc90102,7a727fc8cea9,7a727169e1e2,7a72771a798b,7a727fbd8416,7a727de9a040,7a727de99554,7a7273892129,7a7273891a11,7a72738915dc,7a727fbd8416,7a727de9a040,7a727de99554,7a727fbd8416,7a7273883884,7a727af89ff2,7a72825bbaf5,7a72ddc80b63,7a72ddd0de8b&map= 
+https://symbolize.stripped_domain/r/?trace=7a72ddc82bec,7a72ddc2932f,7a72ddc2927d,7a72ddc0c8fe,7a7282a7f80b,7a7282794c38,7a7282794b97,7a72771a9874,7a727fc90102,7a727fc8cea9,7a727169e1e2,7a72771a798b,7a727fbd8416,7a727de9a040,7a727de99554,7a7273892129,7a7273891a11,7a72738915dc,7a727fbd8416,7a727de9a040,7a727de99554,7a727fbd8416,7a7273883884,7a727af89ff2,7a72825bbaf5,7a72ddc80b63,7a72ddd0de8b&map= 
+*** SIGABRT received by PID 8981 (TID 9295) on cpu 3, si_code=-6, from PID 8981; ***
+E1212 11:29:21.749473    9295 coredump_hook.cc:309] RAW: Remote crash data gathering hook invoked.
+E1212 11:29:21.749486    9295 client.cc:261] RAW: Coroner client retries enabled, will retry for up to 30 sec.
+E1212 11:29:21.749489    9295 coredump_hook.cc:404] RAW: Sending fingerprint to remote end.
+E1212 11:29:21.749501    9295 coredump_hook.cc:414] RAW: Cannot send fingerprint to Coroner: [NOT_FOUND] stat failed on crash reporting socket /var/google/services/logmanagerd/remote_coredump.socket (Is the listener running?): No such file or directory
+E1212 11:29:21.749503    9295 coredump_hook.cc:466] RAW: Dumping core locally.
+F1212 11:29:21.657395    9295 shape.h:847] Check failed: buffer != nullptr ((null) vs. (null)) 
+E1212 11:29:23.995434    9295 process_state.cc:794] RAW: Raising signal 6 with default behavior
+
+DONE suites_rc=0 probe_rc=-6
+[colab] Stopping session 'run-54c9a0'...
+[colab] Session terminated.

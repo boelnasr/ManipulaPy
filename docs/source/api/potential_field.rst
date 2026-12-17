@@ -11,9 +11,6 @@ This page documents **ManipulaPy.potential_field**, the module for potential fie
 
 ---
 
-Quick Navigation
-================
-
 .. contents::
    :local:
    :depth: 2
@@ -35,12 +32,6 @@ PotentialField Class
    .. rubric:: Constructor
 
    .. automethod:: __init__
-
-   **Parameters:**
-   
-   - **attractive_gain** (*float, optional*) -- Gain coefficient for attractive potential (default: 1.0)
-   - **repulsive_gain** (*float, optional*) -- Gain coefficient for repulsive potential (default: 100.0)
-   - **influence_distance** (*float, optional*) -- Maximum distance for repulsive influence (default: 0.5)
 
 ---
 
@@ -148,10 +139,6 @@ CollisionChecker Class
 
    .. automethod:: __init__
 
-   **Parameters:**
-   
-   - **urdf_path** (*str*) -- File path to robot URDF description
-
    **Initialization Process:**
    
    1. Loads URDF using ManipulaPy's native URDF parser
@@ -170,8 +157,6 @@ Hull Generation
 .. automethod:: CollisionChecker._create_convex_hulls
 
    Generates convex hull approximations from URDF visual mesh data.
-   
-   **Returns:**
    
    - **dict** -- Dictionary mapping link names to ConvexHull objects
 
@@ -216,12 +201,6 @@ Collision Detection
 
    Performs comprehensive self-collision detection for given joint configuration.
 
-   **Parameters:**
-   
-   - **thetalist** (*numpy.ndarray*) -- Joint angle configuration vector
-
-   **Returns:**
-   
    - **bool** -- True if collision detected, False otherwise
 
    **Detection Algorithm:**

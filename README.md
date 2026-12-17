@@ -5,13 +5,17 @@
 [![PyPI](https://img.shields.io/pypi/v/ManipulaPy)](https://pypi.org/project/ManipulaPy/)
 [![Downloads](https://static.pepy.tech/badge/ManipulaPy)](https://pepy.tech/project/ManipulaPy)
 [![GitHub stars](https://img.shields.io/github/stars/boelnasr/ManipulaPy?style=flat&color=yellow)](https://github.com/boelnasr/ManipulaPy/stargazers)
-[![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-![CI](https://github.com/boelnasr/ManipulaPy/actions/workflows/test.yml/badge.svg?branch=main)
+
+[![CI](https://github.com/boelnasr/ManipulaPy/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/boelnasr/ManipulaPy/actions/workflows/test.yml)
 [![Coverage badge](https://raw.githubusercontent.com/boelnasr/ManipulaPy/python-coverage-comment-action-data/badge.svg)](https://github.com/boelnasr/ManipulaPy/tree/python-coverage-comment-action-data)
+[![Google TPU v5e via JAX](https://img.shields.io/badge/Google%20TPU-v5e-4285F4?logo=googlecloud&logoColor=white)](#tpu-with-jax)
 [![status](https://joss.theoj.org/papers/e0e68c2dcd8ac9dfc1354c7ee37eb7aa/status.svg)](https://joss.theoj.org/papers/e0e68c2dcd8ac9dfc1354c7ee37eb7aa)
 
-**A modern, GPU-accelerated Python package for robot manipulator kinematics, dynamics, planning, simulation, control, and perception.**
+**Model, plan, simulate, and control robot arms in Python.**
+
+Run kinematics and dynamics on a CPU, GPU, or Google TPU v5e with the same API. Add camera simulation and object detection for perception tasks.
 
 [Quick start](#quick-start) • [Documentation](https://manipulapy.readthedocs.io/) • [Examples](Examples/) • [Changelog](CHANGELOG.md) • [Contributing](CONTRIBUTING.md)
 
@@ -27,7 +31,7 @@ Most Python robotics packages cover one slice well — kinematics, simulation, o
 
 - **Unified surface** — kinematics, dynamics, control, planning, simulation, and vision share the same `SerialManipulator` / `ManipulatorDynamics` objects.
 - **Differentiable, on four backends** — the same kinematics and dynamics run on NumPy, CuPy, PyTorch, or JAX behind one dispatch API. Under PyTorch and JAX the core math is autodiff-safe, so `∂FK/∂θ` and `∂(inverse dynamics)/∂θ` come straight from `torch.autograd` or `jax.grad` — no finite differences, no second implementation to keep in sync.
-- **GPU when it pays, CPU when it doesn't** — CUDA trajectory and dynamics kernels auto-switch on problem size; the default install is lightweight (NumPy/SciPy/Matplotlib/Numba/Pillow) and heavy deps live behind optional extras.
+- **CPU by default** — choose [JAX on TPU v5e](#tpu-with-jax) for kinematics and dynamics, or [CuPy on CUDA](#gpu-acceleration) for trajectory generation. The planner uses CUDA only when you select CuPy and set an integer `cuda_threshold`. Trajectory dynamics stay on the CPU.
 - **Production-ready URDF** — native NumPy 2.0–compatible parser with `package://`, `file://`, and ROS package discovery built in.
 - **25 bundled robots** — Universal Robots, Fanuc, KUKA, Kinova, Franka, UFactory, Robotiq, ABB. Load any of them by name.
 
@@ -62,10 +66,25 @@ pip install "ManipulaPy[ml]"           # scikit-learn (DBSCAN clustering)
 pip install "ManipulaPy[cuda]"         # CuPy 13.x for CUDA 12.x toolchains
 pip install "ManipulaPy[pytorch]"      # PyTorch backend — differentiable core math
 pip install "ManipulaPy[jax-cpu]"      # JAX backend (CPU); [jax-cuda] for CUDA 12
+pip install "ManipulaPy[jax-tpu]"      # JAX backend for TPU v5e on Linux, Python 3.12+
 pip install "ManipulaPy[all]"          # everything above except the JAX GPU/TPU wheels
 ```
 
 For CUDA 11.x toolchains use `[gpu-cuda11]`; for AMD/ROCm use `[gpu-rocm]`. Full matrix in the [Installation Guide](docs/source/Installation%20Guide.rst).
+
+#### TPU with JAX
+
+On a **Google TPU v5e** runtime with Linux and Python 3.12+, install `ManipulaPy[jax-tpu]` as shown above. Select JAX in your Python session and check the active devices before running kinematics or dynamics.
+
+```python
+import jax
+from ManipulaPy.backend import set_backend
+
+set_backend("jax")
+print(jax.devices())  # Look for TPU devices here.
+```
+
+TPU v5e emulates float64, so numerical tolerances vary with the operation and input. See the [accuracy tiers](docs/source/user_guide/Backends.rst). TPU v6e has not been validated.
 
 #### Apple Silicon (M1/M2/M3)
 
@@ -82,13 +101,13 @@ CUDA/GPU features are not available on macOS — the `[cuda]` extra is skipped a
 
 | | Supported | Notes |
 |---|---|---|
-| **Python** | 3.9 – 3.12 | CI matrix runs all four; 3.12 added in v1.3.2 |
+| **Python** | 3.11 – 3.14 | CI matrix runs all four; 3.13 and 3.14 added, 3.9 and 3.10 dropped in v1.5.0 |
 | **OS** | Linux (primary) · macOS · Windows | CUDA extras Linux-only |
-| **CPU stack** | NumPy ≥ 2.0,< 3.0 · SciPy ≥ 1.13 · Numba ≥ 0.60 · Matplotlib ≥ 3.9 · Pillow ≥ 8.0 | Installed by default |
+| **CPU stack** | NumPy ≥ 2.0,< 3.0 · SciPy ≥ 1.13 · Numba ≥ 0.60 · Matplotlib ≥ 3.9 · Pillow ≥ 8.0 · defusedxml ≥ 0.7.1 | Installed by default |
 | **GPU stack** | CUDA 12.x via `[cuda]` · CUDA 11.x via `[gpu-cuda11]` | NVIDIA, compute capability ≥ 6.0 |
 | **Simulation** | PyBullet ≥ 3.2 | Optional, `[simulation]` extra |
 | **Vision** | OpenCV ≥ 4.8.1 · Ultralytics ≥ 8.4 · PyTorch ≥ 2.7.1 | Optional, `[vision]` extra |
-| **Backends** | PyTorch ≥ 2.7.1 via `[pytorch]` · JAX ≥ 0.6 via `[jax-cpu]` / `[jax-cuda]` | Optional, differentiable core math |
+| **Backends** | PyTorch ≥ 2.7.1 via `[pytorch]` · JAX ≥ 0.6 via `[jax-cpu]` / `[jax-cuda]` · JAX ≥ 0.11.2 via `[jax-tpu]` (Linux, Python ≥ 3.12) | Optional, differentiable core math |
 
 ### Verify
 
@@ -118,7 +137,7 @@ joint_angles = np.array([0.1, 0.2, -0.3, -0.5, 0.2, 0.1])
 T = serial.forward_kinematics(joint_angles)
 print("end-effector:", T[:3, 3])
 
-# Trajectory planning — auto-switches to GPU when problem is large enough
+# Trajectory planning — runs on the CPU unless you opt in to the GPU (see below)
 planner = OptimizedTrajectoryPlanning(
     serial, robot_urdf, dynamics, joint_limits=[(-np.pi, np.pi)] * 6,
 )
@@ -129,7 +148,7 @@ traj = planner.joint_trajectory(
 print(f"trajectory: {traj['positions'].shape[0]} points")
 ```
 
-That snippet runs end-to-end on a default `pip install ManipulaPy` — no GPU required. With the `[cuda]` extra installed, the planner transparently routes large problems (≥ ~1000 waypoints) through the CUDA kernels for 40×+ speedup.
+That snippet runs end-to-end on a default `pip install ManipulaPy` — no GPU required. The default `cuda_threshold=None` keeps every trajectory on the CPU, even with CuPy selected on a CUDA machine. To use the CUDA kernels, install the `[cuda]` extra, select the CuPy backend (`from ManipulaPy.backend import set_backend; set_backend("cupy")`; NumPy stays the default) and pass an integer threshold, such as `cuda_threshold=0` to route every trajectory. Measured on an RTX 5070 Ti, the CPU path is faster for joint trajectories and the GPU is at most 1.2 times faster for Cartesian ones; see [GPU acceleration](#gpu-acceleration).
 
 ---
 
@@ -285,6 +304,22 @@ Most of these were single modules before v1.4 and became packages during the bac
 
 ## What it looks like
 
+### UR5 trajectory planning
+
+A five-second quintic trajectory moves all six joints together. Forward kinematics maps those joint angles to the tool path on the right.
+
+![UR5 joint angles over five seconds and the corresponding curved tool path in the horizontal plane](https://raw.githubusercontent.com/boelnasr/ManipulaPy/main/docs/source/_static/images/ur5-quintic.png)
+
+### Franka Panda near a singularity
+
+As the arm extends, the smallest singular value of its Jacobian falls and the condition number rises. Near the final pose, even a small change in tool velocity can require large changes in joint velocities.
+
+![Three poses of the Panda arm reaching upward, with the final pose marked in orange](https://raw.githubusercontent.com/boelnasr/ManipulaPy/main/docs/source/_static/images/panda-singularity.webp)
+
+![The smallest singular value falls below the study threshold of 0.0001 as the condition number reaches 28,202](https://raw.githubusercontent.com/boelnasr/ManipulaPy/main/docs/source/_static/images/panda-jacobian.png)
+
+### Motion examples
+
 <table>
 <tr>
 <td width="50%" align="center">
@@ -322,13 +357,13 @@ End-effector path computed from the same trajectory.
 
 **Workspace analysis**
 
-Monte-Carlo reachable workspace, GPU-accelerated.
+Monte-Carlo reachable workspace; joint samples are drawn on the GPU when CUDA is available.
 
 </td>
 </tr>
 </table>
 
-All visuals are rendered from the live API — joint and trajectory plots through `matplotlib.animation`, robot bodies through `ManipulaPy.urdf.URDF` + PyBullet's headless renderer.
+The animations above are rendered from the live API — joint and trajectory plots through `matplotlib.animation`, robot bodies through `ManipulaPy.urdf.URDF` + PyBullet's headless renderer.
 
 ---
 
@@ -348,8 +383,8 @@ All visuals are rendered from the live API — joint and trajectory plots throug
 - **`[urdf]`** — trimesh-backed mesh loading for visualization
 - **`[vision]`** — OpenCV + Ultralytics YOLO + stereo + 3D point clouds
 - **`[ml]`** — DBSCAN-based obstacle clustering on top of vision
-- **`[cuda]`** — CuPy/Numba CUDA kernels: trajectory generation (40×+), batch trajectories (20×+), inverse dynamics (100×+), Monte-Carlo workspace (10×+)
-- **`[pytorch]` / `[jax-cpu]` / `[jax-cuda]`** — differentiable backends for the core math; `∂FK/∂θ` and `∂(inverse dynamics)/∂θ` straight from `torch.autograd` or `jax.grad`
+- **`[cuda]`** — CuPy/Numba CUDA kernels for trajectory generation, batch trajectories and Monte-Carlo workspace sampling; measured speeds under [GPU acceleration](#gpu-acceleration)
+- **`[pytorch]` / `[jax-cpu]` / `[jax-cuda]` / [`[jax-tpu]`](#tpu-with-jax)** — differentiate kinematics and inverse dynamics with `torch.autograd` or `jax.grad`
 
 ### Bundled robots
 
@@ -404,7 +439,7 @@ The [`Examples/`](Examples/) directory has three tracks — each script is self-
 
 | Script | Demonstrates | Needs |
 |---|---|---|
-| [`trajectory_planning_intermediate_demo.py`](Examples/intermediate_examples/trajectory_planning_intermediate_demo.py) | Quintic/cubic trajectories with CPU/GPU auto-dispatch | core · `[cuda]` optional |
+| [`trajectory_planning_intermediate_demo.py`](Examples/intermediate_examples/trajectory_planning_intermediate_demo.py) | Quintic/cubic trajectories; passes `cuda_threshold=100`, so the GPU path runs only under the CuPy backend | core · `[cuda]` optional |
 | [`control_comparison_intermediate_demo.py`](Examples/intermediate_examples/control_comparison_intermediate_demo.py) | Side-by-side PID / computed-torque / robust control | core |
 | [`singularity_analysis_intermediate_demo.py`](Examples/intermediate_examples/singularity_analysis_intermediate_demo.py) | Manipulability ellipsoid, condition number, workspace | core |
 | [`simulation_intermediate_demo.py`](Examples/intermediate_examples/simulation_intermediate_demo.py) | PyBullet physics and trajectory replay | `[simulation]` |
@@ -430,6 +465,21 @@ python Examples/intermediate_examples/simulation_intermediate_demo.py   # [simul
 ```
 
 ---
+
+## What's new in v1.5.0
+
+The full release notes are in [CHANGELOG.md](CHANGELOG.md).
+
+- **TPU support** — `pip install "ManipulaPy[jax-tpu]"`, Linux and Python 3.12+
+  only. Validated on Google Cloud TPU v5e; TPU v6e is not validated. The
+  float64 API is unchanged, but float64 is emulated on TPU, so TPU results
+  carry documented accuracy tiers. Error grows with the condition number; the
+  near-singular tier is weaker than on CPU or GPU. The tiers, and the inputs
+  each one covers, are in the [Backends guide](docs/source/user_guide/Backends.rst).
+- **Python 3.11–3.14 and NumPy 2.5** — Python 3.9 and 3.10 are dropped, and
+  `numba` is bounded `>=0.60,<0.68` so NumPy 2.5 installs.
+- **Security hardening** — URDF and xacro XML is parsed through `defusedxml`
+  (XML that declares entities is refused), and every CI install except the TPU contract run on the remote Colab or TPU VM is hash-locked.
 
 ## What's new in v1.4.0
 
@@ -458,15 +508,6 @@ dT_dtheta = jax.jacrev(robot.forward_kinematics)(theta)
   exactly where that line sits.
 - **Optional accelerator extras** — `[pytorch]`, `[jax-cpu]`, and `[jax-cuda]`.
   The base install remains NumPy-only.
-- **TPU is not supported, and there is no TPU extra.** Validating one on a real
-  TPU v5e found two blocking limits. XLA:TPU implements no float64 LU
-  decomposition and no int64 dot, so `inv`, `solve` and every dynamics path
-  built on them raise `UNIMPLEMENTED`. The float64 matmuls that *do* run land at
-  float32 accuracy — forward kinematics deviates from NumPy by ~3e-8 even with
-  `Precision.HIGHEST`, because the MXU is bf16-native. The JAX backend enables
-  `jax_enable_x64` unconditionally, so TPU cannot satisfy its contract. This is
-  a hardware/precision mismatch, not a tolerance question; supporting TPU needs
-  a per-platform precision domain in the backend.
 - **Core math fixes that affect every backend** — building the gradient contract
   exposed three real defects in the shipped SE(3)/SO(3) code: `MatrixLog6`
   discarded small rotations, log gradients were NaN near the identity, and the
@@ -513,9 +554,23 @@ Median is the right number for typical poses; mean is dragged up by the long tai
 
 ### GPU acceleration
 
-With the `[cuda]` extra installed (`pip install "ManipulaPy[cuda]"`), the trajectory planner, batch trajectory generator, inverse dynamics over a trajectory, and Monte-Carlo workspace sampler all route through Numba / CuPy CUDA kernels. The planner falls back to CPU below its adaptive `N * joints` threshold so small problems don't pay PCIe transfer overhead.
+With the `[cuda]` extra installed (`pip install "ManipulaPy[cuda]"`) and the CuPy backend selected (`set_backend("cupy")`), the trajectory planner and batch trajectory generator can route through Numba / CuPy CUDA kernels. The planner also needs an integer `cuda_threshold`. It then uses the GPU when `N * joints` (`batch_size * N * joints` for a batch) is at least that value, and `0` routes every trajectory. The default `cuda_threshold=None` keeps every trajectory on the CPU. The planner's `inverse_dynamics_trajectory` and `forward_dynamics_trajectory` always run on the CPU.
 
-Speedups are workload- and GPU-dependent — reproduce on your own hardware with:
+The Monte-Carlo workspace sampler (`plot_workspace_monte_carlo`) works differently: it draws its joint samples with a Numba CUDA kernel whenever CUDA is available, whatever the array backend, and with NumPy otherwise. Forward kinematics for those samples then runs on the active array backend.
+
+Measured with ManipulaPy 1.5.0 (35825a3) on an RTX 5070 Ti and a Ryzen 7 7800X3D (median of 3 calls after a warm-up; [method, 1.1.3 comparison and raw data](docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md)), the CPU path is faster for joint trajectories and the GPU is at most 1.2 times faster for Cartesian trajectories:
+
+| Workload (6 joints) | CPU | GPU (CuPy backend) |
+|---|---:|---:|
+| Joint trajectory, 10,000 points | 0.51 ms | 2.1 ms |
+| Joint trajectory, 100,000 points | 1.8 ms | 23.9 ms |
+| Cartesian trajectory, 10,000 points | 0.15 s | 0.13 s |
+| Cartesian trajectory, 100,000 points | 1.50 s | 1.28 s |
+| Inverse dynamics over 100,000 points | 89.5 s | runs on the CPU |
+
+The GPU inverse-dynamics kernel is a simplified placeholder that does not compile with Numba 0.67, so that workload always falls back to the CPU, with correct results. The inverse-dynamics time is for the benchmark's synthetic robot, which has no per-link frames and so takes the legacy dynamics path. Keep the default NumPy backend for planning: the GPU does not pay off here.
+
+Reproduce on your own hardware with:
 
 ```bash
 python -m Benchmark.performance_benchmark   # full CPU vs GPU sweep
@@ -530,10 +585,10 @@ The full benchmark suite (`Benchmark/README.MD`) covers kinematics, dynamics, tr
 
 Bug reports, feature requests, and pull requests welcome. The flow is documented in [`CONTRIBUTING.md`](CONTRIBUTING.md); the short version:
 
-1. Fork → branch → make the change → `python -m pytest tests/ -q` should be green.
+1. Fork → branch → make the change → `python -m pytest tests/ -q --ignore=tests/test_tpu_contract.py` should be green (the TPU contract needs a real TPU).
 2. New behavior needs a regression test in `tests/test_v132_regressions.py` (or a sibling file).
 3. Surgical edits over speculative refactors.
-4. Open a PR against `main`. CI runs Python 3.9 – 3.12.
+4. Open a PR against `main`. CI runs Python 3.11 – 3.14.
 
 ---
 

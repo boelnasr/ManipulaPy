@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
+import re
+import tomllib
 from pathlib import Path
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # Python 3.9 and 3.10
-    import tomli as tomllib
-
 
 PYPROJECT = Path(__file__).parents[1] / "pyproject.toml"
 
@@ -18,7 +14,7 @@ def _project_metadata() -> dict:
         return tomllib.load(pyproject_file)["project"]
 
 
-def test_accelerators_remain_optional_and_no_extra_installs_tpu_jax() -> None:
+def test_accelerators_remain_optional_and_only_jax_tpu_installs_tpu_jax() -> None:
     project = _project_metadata()
     dependencies = project["dependencies"]
     extras = project["optional-dependencies"]
@@ -28,29 +24,40 @@ def test_accelerators_remain_optional_and_no_extra_installs_tpu_jax() -> None:
         for dependency in dependencies
         for accelerator in ("torch", "jax", "cupy")
     )
-    # No TPU extra: XLA:TPU implements neither float64 LU decomposition nor
-    # int64 dot, and this backend enables jax_enable_x64 unconditionally, so
-    # inv/solve and the dynamics built on them raise UNIMPLEMENTED on real
-    # hardware. Advertising an installable path to that is worse than omitting
-    # it; restoring one needs a per-platform precision domain first.
-    assert "jax-tpu" not in extras
+    assert extras["jax-tpu"] == [
+        "jax[tpu]>=0.11.2; sys_platform == 'linux' and python_version >= '3.12'"
+    ]
     assert all(
         "jax[tpu]" not in dependency.lower()
-        for requirements in extras.values()
+        for name, requirements in extras.items()
+        if name != "jax-tpu"
         for dependency in requirements
     )
+    # `all` stays CPU-only: TPU wheels are Linux-only and pin libtpu.
+    assert any(dependency.startswith("jax[cpu]") for dependency in extras["all"])
+    assert all(
+        "jax[tpu]" not in dependency.lower() and "jax[cuda" not in dependency.lower()
+        for dependency in extras["all"]
+    )
+
+
+# Oldest Python each JAX floor used in the extras supports (its requires-python).
+# A new JAX floor must be recorded here before the test below accepts it.
+_JAX_FLOOR_MIN_PYTHON = {"0.6.0": 10, "0.11.2": 12}
 
 
 def test_every_jax_requirement_is_gated_off_unsupported_pythons() -> None:
     """No extra may become unresolvable on a supported Python.
 
-    ``requires-python`` admits 3.9, but JAX 0.6 declares ``>=3.10``. An
-    unmarked JAX requirement does not merely leave the backend unavailable
-    there -- it makes ``pip install "ManipulaPy[all]"`` fail to resolve on an
-    interpreter the project claims to support.
+    ``requires-python`` admits 3.11. JAX 0.6 declares ``>=3.10``, so
+    ``jax>=0.6.0`` needs no marker, but JAX 0.11.2 declares ``>=3.12``. An
+    unmarked requirement on a JAX floor newer than the project's own does not
+    merely leave the backend unavailable there -- it makes
+    ``pip install "ManipulaPy[...]"`` fail to resolve on an interpreter the
+    project claims to support.
     """
     project = _project_metadata()
-    assert project["requires-python"] == ">=3.9"
+    assert project["requires-python"] == ">=3.11"
 
     jax_requirements = [
         dependency
@@ -60,7 +67,11 @@ def test_every_jax_requirement_is_gated_off_unsupported_pythons() -> None:
     ]
     assert jax_requirements, "expected JAX to appear in at least one extra"
     for dependency in jax_requirements:
-        assert "python_version >= '3.10'" in dependency, dependency
+        jax_floor = re.search(r">=\s*([\d.]+)", dependency).group(1)
+        needs = _JAX_FLOOR_MIN_PYTHON[jax_floor]
+        if needs > 11:
+            match = re.search(r"python_version >= '3\.(\d+)'", dependency)
+            assert match is not None and int(match.group(1)) >= needs, dependency
 
 
 SETUP_PY = Path(__file__).parents[1] / "setup.py"
@@ -101,3 +112,21 @@ def test_legacy_setup_py_matches_pyproject() -> None:
     assert setup["keywords"] == project["keywords"]
     assert sorted(setup["classifiers"]) == sorted(project["classifiers"])
     assert setup["project_urls"] == project["urls"]
+
+
+def test_requirements_txt_lists_every_runtime_dependency() -> None:
+    """`pip install -r requirements.txt` must give a working core install:
+    every runtime dependency in pyproject.toml is listed there (with or
+    without the same bounds)."""
+
+    def name(requirement: str) -> str:
+        return re.split(r"[<>=!~;\[\s#]", requirement.strip(), maxsplit=1)[0].lower()
+
+    requirements = Path(__file__).parents[1] / "requirements.txt"
+    listed = {
+        name(line)
+        for line in requirements.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    missing = {name(dep) for dep in _project_metadata()["dependencies"]} - listed
+    assert missing == set()
