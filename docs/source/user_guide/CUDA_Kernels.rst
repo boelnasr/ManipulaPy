@@ -37,8 +37,9 @@ What is GPU Acceleration?
 
 Key benefits include:
 
-- **Measured speed**: on an RTX 5070 Ti the planner's CPU path is currently
-  faster than these kernels for every workload (see `Performance Guidelines`_)
+- **Measured speed**: on an RTX 5070 Ti the planner's CPU path is faster for
+  joint trajectories, and the GPU path is 1.12 to 1.18 times faster for
+  Cartesian ones (see `Performance Guidelines`_)
 
 - **Real-time Capable**: Suitable for real-time control applications
 
@@ -1560,7 +1561,8 @@ Conclusion
 The ManipulaPy CUDA Kernels module provides significant performance improvements for robotics applications through:
 
 - **GPU kernels** for trajectory generation, batch trajectories and workspace
-  sampling; for planning the CPU path is currently faster (see
+  sampling; for planning the CPU path is faster for joint trajectories and
+  the GPU is at most 1.2 times faster for Cartesian ones (see
   `Performance Guidelines`_)
 
 - **Seamless Integration**: Works directly with TrajectoryPlanning and other ManipulaPy modules
@@ -1569,7 +1571,7 @@ The ManipulaPy CUDA Kernels module provides significant performance improvements
 
 - **Memory Efficiency**: Optimized GPU memory management
 
-The GPU path is built into ManipulaPy's core modules like ``TrajectoryPlanning``, but it is opt-in. Install the CUDA dependencies, select the ``cupy`` backend (``set_backend("cupy")``) and pass an integer ``cuda_threshold``, such as ``cuda_threshold=0``. The default ``cuda_threshold=None`` keeps every trajectory on the CPU, which was faster for every measured planner workload, so it remains the recommended setting. The planner's ``inverse_dynamics_trajectory`` and ``forward_dynamics_trajectory`` always run on the CPU.
+The GPU path is built into ManipulaPy's core modules like ``TrajectoryPlanning``, but it is opt-in. Install the CUDA dependencies, select the ``cupy`` backend (``set_backend("cupy")``) and pass an integer ``cuda_threshold``, such as ``cuda_threshold=0``. The default ``cuda_threshold=None`` keeps every trajectory on the CPU. That was faster for joint trajectories and within 1.12 to 1.18 times of the GPU for Cartesian ones, so it remains the recommended setting. The planner's ``inverse_dynamics_trajectory`` and ``forward_dynamics_trajectory`` always run on the CPU.
 
 For additional support and advanced usage patterns, refer to the `ManipulaPy documentation <https://manipulapy.readthedocs.io>`_ and `GitHub repository <https://github.com/manipulapy/ManipulaPy>`_.
 

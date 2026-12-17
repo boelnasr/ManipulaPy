@@ -5,7 +5,9 @@ Panda: its 8-joint chain (7 arm joints and a finger joint), float64, space
 frame. Two runs on the same machine and interpreter:
 
 - **Before**: 2026-12-15 at dc08fc5, before the 1.5.0 dynamics optimisations.
-- **After**: 2026-12-16 at 669af3d, the final 1.5.0 commit.
+- **After**: 2026-12-16 at 669af3d. Later 1.5.0 commits change the IK
+  solver, URDF fixed-joint handling and control input checks; none of them
+  touches the four timed functions, and the numbers were not re-measured.
 
 | | |
 |---|---|
@@ -73,8 +75,10 @@ out of memory before and now completes (0.16 µs per configuration).
 ## Method
 
 - Every row reports the first call apart from the steady state, the median of
-  at least 5 calls and at least 0.5 s. Results are synchronised inside the
-  timed region (`block_until_ready` for JAX, a stream sync for CuPy).
+  at least `--min-reps` calls that also add up to at least 0.5 s. Both runs
+  used 5 calls for NumPy and JAX and 3 for CuPy and PyTorch (`--min-reps 3`
+  in the Reproduce commands). Results are synchronised inside the timed
+  region (`block_until_ready` for JAX, a stream sync for CuPy).
 - The dynamics caches are cleared before every call, so each call computes
   from scratch. Without that, repeated calls on the same configuration time a
   dictionary lookup (4 µs instead of 2.4 ms for the mass matrix, measured at

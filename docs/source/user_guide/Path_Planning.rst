@@ -603,10 +603,12 @@ Optimized Cartesian Trajectories
 Enhanced cartesian_trajectory()
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Cartesian trajectory generation. Positions and orientations are always
-interpolated on the CPU. Velocities and accelerations use the GPU only with the
+Cartesian trajectory generation. Positions and orientations never run in the
+CUDA kernel: they are interpolated with the active backend's array operations
+(NumPy under the CuPy backend; native PyTorch or JAX arrays under those
+backends). Velocities and accelerations use the Numba CUDA kernel only with the
 CuPy backend and an integer ``cuda_threshold`` of at most ``N * 3``; with the
-default ``planner`` every call below runs on the CPU:
+default ``planner`` every call below takes the CPU path:
 
 .. code-block:: python
 

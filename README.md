@@ -148,7 +148,7 @@ traj = planner.joint_trajectory(
 print(f"trajectory: {traj['positions'].shape[0]} points")
 ```
 
-That snippet runs end-to-end on a default `pip install ManipulaPy` — no GPU required. The default `cuda_threshold=None` keeps every trajectory on the CPU, even with CuPy selected on a CUDA machine. To use the CUDA kernels, install the `[cuda]` extra, select the CuPy backend (`from ManipulaPy.backend import set_backend; set_backend("cupy")`; NumPy stays the default) and pass an integer threshold, such as `cuda_threshold=0` to route every trajectory. Measured on an RTX 5070 Ti, the CPU path is still faster for every planner workload; see [GPU acceleration](#gpu-acceleration).
+That snippet runs end-to-end on a default `pip install ManipulaPy` — no GPU required. The default `cuda_threshold=None` keeps every trajectory on the CPU, even with CuPy selected on a CUDA machine. To use the CUDA kernels, install the `[cuda]` extra, select the CuPy backend (`from ManipulaPy.backend import set_backend; set_backend("cupy")`; NumPy stays the default) and pass an integer threshold, such as `cuda_threshold=0` to route every trajectory. Measured on an RTX 5070 Ti, the CPU path is faster for joint trajectories and the GPU is at most 1.2 times faster for Cartesian ones; see [GPU acceleration](#gpu-acceleration).
 
 ---
 
