@@ -245,6 +245,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Previously a clipped position could disagree with the reported velocity
   and acceleration. Forward dynamics zeros outward velocity at a joint stop
   on initialization and after each integration substep.
+  A `joint_limits` table needs a `[min, max]` row for each planned joint; a
+  one-row table for several joints now raises `ValueError` on every path.
+  In 1.4.2 the GPU kernel path raised `IndexError` and the CPU path applied
+  the one row to every joint.
 - **Controller math and state.** Joint controllers apply matrix gains to
   vectors. Switching between PID and computed torque resets the integral,
   and invalid clamps leave it unchanged. Adaptive torque correction accepts
