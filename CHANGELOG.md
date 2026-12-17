@@ -192,7 +192,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only `xarm6_with_gripper` (its 0.54 kg gripper base on `link6`). The merge
   does not depend on `tip_link`: links fixed below the tip link's body still
   move with it, so `xarm6_with_gripper` with `tip_link="link6"` carries the
-  gripper base too.
+  gripper base too. A URDF whose fixed joints form a cycle now raises
+  `ValueError` from `extract_screw_axes` instead of looping forever.
 - **Manipulability ellipsoid radii are the singular values.** They were
   `1/sqrt(sigma)`, which put the longest axis on the least mobile direction
   and had the wrong units. The radii are now `sigma_i`, the semi-axes of the
@@ -262,11 +263,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to 19% off and inverse dynamics 1.5%; both now match PyBullet to about
   1e-12 (relative to the largest entry, 5 random configurations).
   `URDF.to_manipulator_dynamics()` (also reached through
-  `URDFToSerialManipulator.get_manipulator_dynamics()`) builds the dynamics
-  without `Mlist_per_link`, so it keeps the legacy approximation, which
-  matches neither PyBullet nor the closed-form planar 2R dynamics, before or
-  after this fix. Its results change too, the mass matrix and gravity
-  torques included. Robots whose links have no centre-of-mass offset, and
+  `URDFToSerialManipulator.get_manipulator_dynamics()`) now passes
+  `Mlist_per_link` too, so its mass matrix and gravity torques change in
+  the same way. Robots whose links have no centre-of-mass offset, and
   URDFs without `<inertial>` elements such as the bundled Panda, are
   unchanged.
 - **The planner's CPU paths no longer run on small CuPy arrays under the CuPy

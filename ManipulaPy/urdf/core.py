@@ -488,6 +488,12 @@ class URDF:
             parent = stack.pop()
             for joint in self._joints.values():
                 if joint.parent == parent and joint.joint_type == JointType.FIXED:
+                    if joint.child == link_name or joint.child in found:
+                        raise ValueError(
+                            f"Fixed joints form a cycle below '{link_name}': "
+                            f"link '{joint.child}' is reached twice "
+                            f"(via '{parent}')"
+                        )
                     found.append(joint.child)
                     stack.append(joint.child)
         return found

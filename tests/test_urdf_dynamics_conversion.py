@@ -7,6 +7,8 @@ the same model. The expected values are closed-form: a rod about a joint axis
 through the origin has ``I_axis = I_com + m r^2``.
 """
 
+import threading
+
 import numpy as np
 import pytest
 
@@ -338,3 +340,40 @@ def test_merged_fixed_links_match_a_hand_merged_inertial(case, q) -> None:
         rtol=1e-9,
         atol=1e-10,
     )
+
+
+FIXED_CYCLE = """<?xml version="1.0"?>
+<robot name="fixed_cycle">
+  <link name="base"/>
+  <link name="l1"/>
+  <link name="a"/>
+  <link name="b"/>
+  <joint name="j1" type="revolute">
+    <parent link="base"/><child link="l1"/><axis xyz="0 0 1"/>
+    <limit lower="-3" upper="3" effort="10" velocity="1"/>
+  </joint>
+  <joint name="f1" type="fixed"><parent link="l1"/><child link="a"/></joint>
+  <joint name="f2" type="fixed"><parent link="a"/><child link="b"/></joint>
+  <joint name="f3" type="fixed"><parent link="b"/><child link="a"/></joint>
+</robot>
+"""
+
+
+def test_a_fixed_joint_cycle_raises_instead_of_hanging() -> None:
+    robot = URDF.from_xml_string(FIXED_CYCLE)
+    outcome: list = []
+
+    def run() -> None:
+        try:
+            robot.extract_screw_axes(tip_link="l1")
+            outcome.append(None)
+        except Exception as exc:  # reported below, not swallowed
+            outcome.append(exc)
+
+    # A regression loops forever, so run it where a timeout can fail the test.
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(timeout=10)
+    assert not worker.is_alive(), "_fixed_descendants did not terminate"
+    assert isinstance(outcome[0], ValueError)
+    assert "a" in str(outcome[0]) and "b" in str(outcome[0])
