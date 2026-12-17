@@ -61,7 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   samples per trial. Dense grids can contain several sustained trials between
   decay and growth. The estimator selects the tested gain with the least
   fractional amplitude drift per second. It raises `RuntimeError` when no
-  joint has a unique, bracketed estimate.
+  joint has a unique, bracketed estimate. Only the analysed samples must be
+  finite, so a NaN past `max_steps` no longer raises. A step followed by a
+  flat segment is no longer counted as a turning point.
 - **Optional tracking feedback for robust and adaptive control.** The
   robust law accepts position and velocity errors, a disturbance bound
   and a boundary layer. Both `disturbance_bound` and `boundary_layer`
@@ -71,6 +73,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and legacy compensation resets the load estimate. Omitting `velocity_error`
   retains the legacy integral correction, which is unstable on its own
   for an undamped rigid joint and requires a separate stabilizing loop.
+  **Behaviour change:** in that legacy mode a per-joint `adaptation_gain` now
+  acts per joint; it used its first element for every joint (gain `[1, 2]`,
+  error `[1, 1]` gave `[1, 1]`, now `[1, 2]`). Tracking mode rejects
+  nonfinite position or velocity errors with `ValueError`, and applies a
+  matrix `adaptation_gain` as `(G + G.T) / 2`, the matrix whose positive
+  definiteness it checks.
 - **Python 3.11–3.14 are supported; 3.9 and 3.10 are dropped.**
   `requires-python` is now `>=3.11`, and the classifiers and the CI
   regression matrix cover 3.11, 3.12, 3.13 and 3.14. Python 3.9 reached end

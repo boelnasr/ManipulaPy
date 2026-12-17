@@ -22,6 +22,11 @@ def _tracking_errors(q, position_error, velocity_error, rate):
     edot = _runtime._as_backend_array(velocity_error)
     if q.ndim != 1 or e.shape != q.shape or edot.shape != q.shape:
         raise ValueError("Tracking errors must be joint vectors")
+    if not (
+        _runtime.np.isfinite(_runtime._to_host_array(e)).all()
+        and _runtime.np.isfinite(_runtime._to_host_array(edot)).all()
+    ):
+        raise ValueError("Tracking errors must be finite")
     return edot, edot + rate * e
 
 
@@ -43,21 +48,30 @@ def _positive_joint_parameter(value, name, n):
 
 
 def _check_adaptive_gain(gain, n):
-    """The load estimator requires a positive definite adaptation gain."""
+    """Validate the adaptation gain and return the gain the law must apply.
+
+    A matrix gain is symmetrised, so the matrix that was checked for positive
+    definiteness is the one applied, however small its asymmetry.
+    """
     np = _runtime.np
     value = _runtime._to_host_array(gain)
     if not np.isfinite(value).all():
         raise ValueError(
             "Tracking adaptation_gain must be finite and positive definite"
         )
+    symmetric = value.shape == (n, n)
     if value.shape in ((), (1,), (n,)):
         positive = np.all(value > 0)
-    elif value.shape == (n, n):
-        positive = np.allclose(value, value.T) and np.linalg.eigvalsh(value)[0] > 0
+    elif symmetric:
+        positive = (
+            np.allclose(value, value.T)
+            and np.linalg.eigvalsh((value + value.T) / 2)[0] > 0
+        )
     else:
         positive = False
     if not positive:
         raise ValueError("Tracking adaptation_gain must be positive definite")
+    return (gain + gain.T) / 2 if symmetric else gain
 
 
 class _RobustAdaptiveConcern:
@@ -235,7 +249,7 @@ class _RobustAdaptiveConcern:
             edot, sliding = _tracking_errors(
                 thetalist, err, velocity_error, tracking_rate
             )
-            _check_adaptive_gain(adaptation_gain, n)
+            adaptation_gain = _check_adaptive_gain(adaptation_gain, n)
             ddthetalist = ddthetalist + tracking_rate * (edot + sliding)
             # Map the filtered velocity error into the dual coordinates
             # of the unknown joint torque, including off-diagonal inertia.

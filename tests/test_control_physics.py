@@ -111,9 +111,16 @@ def test_parallel_pi_gains(controller):
 
 def test_tuner_requires_sustained_cycles_and_preserves_state(controller):
     controller.eint = np.array([0.75])
-    with pytest.raises(RuntimeError, match="sustained"):
-        controller.find_ultimate_gain_and_period([0.0], [1.0], 0.01, 20)
+    # Decay, then growth, with no sustained trial between them. Capped at 20
+    # samples there is not even one complete cycle to classify.
+    trials = _gain_trials([1, 3])
+    args = ([0.0], [1.0], 0.01)
+    with pytest.raises(RuntimeError, match="No unambiguous sustained oscillation"):
+        controller.find_ultimate_gain_and_period(*args, 20, gain_trials=trials)
     np.testing.assert_array_equal(controller.eint, [0.75])
+    trials = _gain_trials([1, 2, 3])
+    ku, _, _, _ = controller.find_ultimate_gain_and_period(*args, gain_trials=trials)
+    assert ku == pytest.approx(2.0)
 
 
 def test_undamped_rigid_joint_has_no_unique_ultimate_gain(controller):
@@ -350,3 +357,75 @@ def test_tracking_rejects_an_unknown_load_on_coupled_joints(law):
     assert np.linalg.norm(v) < 0.001
     if law == "adaptive":
         np.testing.assert_allclose(c.parameter_estimate, load, atol=0.001)
+
+
+def test_staircase_without_reversal_is_not_a_cycle(controller):
+    from ManipulaPy.control.metrics import _cycle_trend
+
+    staircase = np.repeat(np.arange(30.0), 5)
+    assert _cycle_trend(staircase, 0.01) is None
+
+
+def test_tuner_ignores_nonfinite_samples_past_max_steps(controller):
+    trials = _gain_trials([1, 2, 3])
+    for q in trials.values():
+        q[550:] = np.nan
+    ku, _, _, errors = controller.find_ultimate_gain_and_period(
+        [0.0], [1.0], 0.01, 500, gain_trials=trials
+    )
+    assert ku == pytest.approx(2.0)
+    assert all(len(e) == 500 for e in errors)
+    with pytest.raises(ValueError, match="finite"):
+        controller.find_ultimate_gain_and_period(
+            [0.0], [1.0], 0.01, 600, gain_trials=trials
+        )
+
+
+@pytest.mark.parametrize("field", ["position_error", "velocity_error"])
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+@pytest.mark.parametrize("law", ["robust", "adaptive"])
+def test_tracking_rejects_nonfinite_errors(controller, law, field, bad):
+    z = np.zeros(2)
+    errors = {"position_error": z, "velocity_error": z}
+    errors[field] = np.array([bad, 0.0])
+    common = (z, z, z, np.zeros(3), np.zeros(6))
+    with pytest.raises(ValueError, match="finite"):
+        if law == "robust":
+            controller.robust_control(
+                *common,
+                z,
+                1.0,
+                disturbance_bound=1.0,
+                boundary_layer=0.1,
+                **errors,
+            )
+        else:
+            controller.adaptive_control(
+                *common,
+                errors["position_error"],
+                1.0,
+                dt=0.01,
+                velocity_error=errors["velocity_error"],
+            )
+
+
+def test_tracking_applies_the_symmetrised_adaptation_gain(controller):
+    # Asymmetric within np.allclose defaults: the check must not pass a matrix
+    # the law then applies unsymmetrised.
+    gain = np.array([[200.0, 100.0], [100.0009, 200.0]])
+    z = np.zeros(2)
+    controller.adaptive_control(
+        z, z, z, np.zeros(3), np.zeros(6), [1.0, 0.0], gain, dt=1.0, velocity_error=z
+    )
+    sym = (gain + gain.T) / 2
+    np.testing.assert_allclose(
+        controller.parameter_estimate, sym @ [1.0, 0.0], rtol=1e-12
+    )
+
+
+def test_legacy_adaptation_applies_a_per_joint_gain(controller):
+    z = np.zeros(2)
+    tau = controller.adaptive_control(
+        z, z, z, np.zeros(3), np.zeros(6), [1.0, 1.0], [1.0, 2.0]
+    )
+    np.testing.assert_allclose(tau, [1.0, 2.0])

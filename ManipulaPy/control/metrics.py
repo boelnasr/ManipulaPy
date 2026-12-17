@@ -17,13 +17,12 @@ def _cycle_trend(signal, dt):
     """Classify three complete cycles of signed error by peak-to-peak swing."""
     np = _runtime.np
     slope = np.diff(signal)
-    turning = (
-        np.flatnonzero(
-            ((slope[:-1] > 0) & (slope[1:] <= 0))
-            | ((slope[:-1] < 0) & (slope[1:] >= 0))
-        )
-        + 1
-    )
+    # A turning point is a sign change between nonzero slopes, so a plateau
+    # inside a monotone rise is not one and a flat-topped peak counts once.
+    # It sits where the flat segment starts, the same sample as before.
+    moving = np.flatnonzero(slope)
+    sign = np.sign(slope[moving])
+    turning = moving[:-1][sign[1:] != sign[:-1]] + 1
     if turning.size < 7:
         return None
     idx = turning[-7:]
@@ -389,16 +388,18 @@ class _MetricsConcern:
             q = np.asarray(_runtime._to_host_array(positions), dtype=float)
             if not np.isfinite(gain) or gain <= 0:
                 raise ValueError("Trial gains must be positive and finite")
-            if (
-                q.ndim != 2
-                or q.shape[1:] != goal.shape
-                or not len(q)
-                or not np.isfinite(q).all()
-            ):
+            if q.ndim != 2 or q.shape[1:] != goal.shape or not len(q):
                 raise ValueError(
                     "Expected finite trial positions shaped (samples, joints)"
                 )
-            error = goal - q[:max_steps]
+            # Samples past max_steps are never analysed, so only the used
+            # slice has to be finite.
+            q = q[:max_steps]
+            if not np.isfinite(q).all():
+                raise ValueError(
+                    "Expected finite trial positions shaped (samples, joints)"
+                )
+            error = goal - q
             gains.append(float(gain))
             errors.append(np.linalg.norm(error, axis=1))
             trends.append([_cycle_trend(signal, dt) for signal in error.T])
