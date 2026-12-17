@@ -147,7 +147,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   10,000 points and 1.46 vs 1.69 s at 100,000. The Cartesian GPU path moves
   only the velocities and accelerations to the GPU; over three runs it was
   1.01-1.20x faster at 10,000 points and 1.09-1.15x at 100,000 (the
-  benchmark sweep, which copies results to the host, gave 1.12x and 1.18x).
+  benchmark sweep, which copies results to the host, gave 1.15x and 1.17x).
   **Behaviour change** on GPU hosts only: with the default threshold, a
   large Cartesian trajectory under CuPy takes up to about 20% longer than
   before; pass `cuda_threshold=0` to keep its GPU path. Without a GPU
@@ -415,10 +415,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kernel is a simplified placeholder that does not compile with Numba 0.67,
   so the planner no longer launches it (see Deprecated); the
   3,624× figure timed that placeholder. Against 1.1.3 on the same machine,
-  1.5.0 (669af3d) is faster for Cartesian trajectories (1.26-1.32× on the
-  CPU, 1.35-1.38× on the GPU) and for inverse dynamics with 6 joints
-  (1.37-1.40×), about 5-11% slower for inverse dynamics with 3 joints, and
-  slower for joint trajectories on the CPU (0.38-0.91×, at most 3.74 ms).
+  1.5.0 (35825a3) is faster for Cartesian trajectories (1.24-1.27× on the
+  CPU, 1.32-1.35× on the GPU) and for inverse dynamics with 6 joints
+  (1.33-1.42×), about 5-7% slower for inverse dynamics with 3 joints, level
+  with 1.1.3 for joint trajectories on the CPU (0.81-1.11×, at most 1.76 ms),
+  and slower on the GPU for joint trajectories at 100,000 points (1.46-1.55×
+  as long).
   Method and raw data:
   `docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md`.
 

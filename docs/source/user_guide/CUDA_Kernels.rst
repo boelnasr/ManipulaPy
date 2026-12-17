@@ -38,7 +38,7 @@ What is GPU Acceleration?
 Key benefits include:
 
 - **Measured speed**: on an RTX 5070 Ti the planner's CPU path is faster for
-  joint trajectories, and the GPU path is 1.12 to 1.18 times faster for
+  joint trajectories, and the GPU path is 1.14 to 1.17 times faster for
   Cartesian ones (see `Performance Guidelines`_)
 
 - **Real-time Capable**: Suitable for real-time control applications
@@ -1403,22 +1403,22 @@ Performance Guidelines
      - CPU
      - GPU (CuPy backend)
    * - Joint trajectory, 10,000 points
-     - 0.65 ms
-     - 2.6 ms
+     - 0.51 ms
+     - 2.1 ms
    * - Joint trajectory, 100,000 points
-     - 3.7 ms
-     - 24.2 ms
+     - 1.8 ms
+     - 23.9 ms
    * - Cartesian trajectory, 10,000 points
-     - 0.14 s
+     - 0.15 s
      - 0.13 s
    * - Cartesian trajectory, 100,000 points
-     - 1.48 s
-     - 1.25 s
+     - 1.50 s
+     - 1.28 s
    * - Inverse dynamics over 100,000 points
-     - 89.1 s
+     - 89.5 s
      - runs on the CPU
 
-Medians of 3 calls after an untimed warm-up call (ManipulaPy 1.5.0 at 669af3d),
+Medians of 3 calls after an untimed warm-up call (ManipulaPy 1.5.0 at 35825a3),
 with an AMD Ryzen 7 7800X3D as the CPU. The CPU path is faster for joint
 trajectories, and the GPU is at most 1.2 times faster for Cartesian
 trajectories, so keep the default NumPy backend for planning. With the default

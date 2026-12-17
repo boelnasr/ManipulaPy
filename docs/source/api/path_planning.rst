@@ -469,7 +469,7 @@ Performance Characteristics
 **Measured Speed:**
 
   - On an RTX 5070 Ti with ManipulaPy 1.5.0, the CPU path was faster for joint
-    trajectories, and the GPU path was 1.12 to 1.18 times faster for Cartesian
+    trajectories, and the GPU path was 1.14 to 1.17 times faster for Cartesian
     trajectories. See the Performance Guidelines in
     :doc:`../user_guide/CUDA_Kernels` for the timings.
 

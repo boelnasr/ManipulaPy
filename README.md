@@ -558,15 +558,15 @@ With the `[cuda]` extra installed (`pip install "ManipulaPy[cuda]"`) and the CuP
 
 The Monte-Carlo workspace sampler (`plot_workspace_monte_carlo`) works differently: it draws its joint samples with a Numba CUDA kernel whenever CUDA is available, whatever the array backend, and with NumPy otherwise. Forward kinematics for those samples then runs on the active array backend.
 
-Measured with ManipulaPy 1.5.0 (669af3d) on an RTX 5070 Ti and a Ryzen 7 7800X3D (median of 3 calls after a warm-up; [method, 1.1.3 comparison and raw data](docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md)), the CPU path is faster for joint trajectories and the GPU is at most 1.2 times faster for Cartesian trajectories:
+Measured with ManipulaPy 1.5.0 (35825a3) on an RTX 5070 Ti and a Ryzen 7 7800X3D (median of 3 calls after a warm-up; [method, 1.1.3 comparison and raw data](docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md)), the CPU path is faster for joint trajectories and the GPU is at most 1.2 times faster for Cartesian trajectories:
 
 | Workload (6 joints) | CPU | GPU (CuPy backend) |
 |---|---:|---:|
-| Joint trajectory, 10,000 points | 0.65 ms | 2.6 ms |
-| Joint trajectory, 100,000 points | 3.7 ms | 24.2 ms |
-| Cartesian trajectory, 10,000 points | 0.14 s | 0.13 s |
-| Cartesian trajectory, 100,000 points | 1.48 s | 1.25 s |
-| Inverse dynamics over 100,000 points | 89.1 s | runs on the CPU |
+| Joint trajectory, 10,000 points | 0.51 ms | 2.1 ms |
+| Joint trajectory, 100,000 points | 1.8 ms | 23.9 ms |
+| Cartesian trajectory, 10,000 points | 0.15 s | 0.13 s |
+| Cartesian trajectory, 100,000 points | 1.50 s | 1.28 s |
+| Inverse dynamics over 100,000 points | 89.5 s | runs on the CPU |
 
 The GPU inverse-dynamics kernel is a simplified placeholder that does not compile with Numba 0.67, so that workload always falls back to the CPU, with correct results. The inverse-dynamics time is for the benchmark's synthetic robot, which has no per-link frames and so takes the legacy dynamics path. Keep the default NumPy backend for planning: the GPU does not pay off here.
 

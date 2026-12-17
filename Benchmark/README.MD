@@ -111,20 +111,20 @@ under Sample Results below.
 
 ## 📊 Sample Results
 
-### Planner performance (measured 2026-12-16)
+### Planner performance (measured 2026-12-17)
 
-ManipulaPy 1.5.0 (669af3d) on an NVIDIA RTX 5070 Ti with an AMD Ryzen 7 7800X3D;
+ManipulaPy 1.5.0 (35825a3) on an NVIDIA RTX 5070 Ti with an AMD Ryzen 7 7800X3D;
 median of 3 calls after an untimed warm-up call. Method, the comparison with
 1.1.3 and the raw data: [docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md](../docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md).
 
 | Workload | N | Joints | CPU | GPU (CuPy backend) | GPU speedup |
 |---|---:|---:|---:|---:|---:|
-| Joint trajectory | 10,000 | 6 | 0.65 ms | 2.59 ms | 0.25× |
-| Joint trajectory | 100,000 | 6 | 3.74 ms | 24.2 ms | 0.15× |
-| Cartesian trajectory | 10,000 | 6 | 0.141 s | 0.125 s | 1.12× |
-| Cartesian trajectory | 100,000 | 6 | 1.48 s | 1.25 s | 1.18× |
-| Inverse dynamics | 100,000 | 6 | 89.1 s | runs on the CPU | – |
-| Batch trajectories | 3 × 500 | 6 | – | 2.12 ms | – |
+| Joint trajectory | 10,000 | 6 | 0.51 ms | 2.14 ms | 0.24× |
+| Joint trajectory | 100,000 | 6 | 1.76 ms | 23.9 ms | 0.07× |
+| Cartesian trajectory | 10,000 | 6 | 0.147 s | 0.128 s | 1.15× |
+| Cartesian trajectory | 100,000 | 6 | 1.50 s | 1.28 s | 1.17× |
+| Inverse dynamics | 100,000 | 6 | 89.5 s | runs on the CPU | – |
+| Batch trajectories | 3 × 500 | 6 | – | 1.80 ms | – |
 
 The CPU path is faster for joint trajectories; the GPU is at most 1.2 times
 faster for Cartesian trajectories. The GPU inverse-dynamics

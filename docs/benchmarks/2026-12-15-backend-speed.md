@@ -5,9 +5,10 @@ Panda: its 8-joint chain (7 arm joints and a finger joint), float64, space
 frame. Two runs on the same machine and interpreter:
 
 - **Before**: 2026-12-15 at dc08fc5, before the 1.5.0 dynamics optimisations.
-- **After**: 2026-12-16 at 669af3d. Later 1.5.0 commits change the IK
-  solver, URDF fixed-joint handling and control input checks; none of them
-  touches the four timed functions, and the numbers were not re-measured.
+- **After**: 2026-12-16 at 669af3d. Later 1.5.0 commits (up to 35825a3)
+  change the IK solver, URDF fixed-joint handling and link-graph validation,
+  the CPU joint trajectory and control input checks; none of them touches the
+  four timed functions, and the numbers were not re-measured.
 
 | | |
 |---|---|
