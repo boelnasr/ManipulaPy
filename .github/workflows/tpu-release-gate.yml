@@ -1,0 +1,38 @@
+name: TPU Release Gate
+
+# Requires that the exact commit being released has a successful
+# `tpu-axes-passed` check-run, i.e. that the TPU contract ran on a live Colab
+# TPU v5e for this SHA (tpu-colab.yml, on the self-hosted `colab-tpu` runner,
+# triggered by pushes to main and v*.*.* tags). Called by publish.yml next to
+# gpu-release-gate.yml; a missing, failed or skipped run fails the gate closed.
+#
+# Only a check-run from the GitHub Actions app (ID 15368) counts. Other apps
+# installed on the repository, such as CodeRabbit and code scanning, also post
+# check-runs, and a run they named tpu-axes-passed must not pass the gate.
+
+on:
+  workflow_call:
+
+permissions:
+  checks: read
+  contents: read
+
+jobs:
+  tpu-release-gate:
+    name: Require live TPU evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require tpu-axes-passed for the exact commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          count="$(curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 --max-time 30 \
+            --header "Authorization: Bearer ${GITHUB_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100" \
+            | jq '[.check_runs[] | select(.name == "tpu-axes-passed" and .conclusion == "success" and .app.id == 15368)] | length')"
+          test "$count" -ge 1
+          echo "Found live tpu-axes-passed evidence for ${GITHUB_SHA}"

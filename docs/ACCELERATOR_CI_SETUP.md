@@ -16,8 +16,9 @@ the two ever disagree, `CONTRIBUTING.md` wins and this file is the stale one.
 
 ## Why this blocks the release
 
-`publish.yml` declares `needs: [build, gpu-release-gate]`, and that gate queries
-the check-runs API for a successful `gpu-axes-passed` on the exact release SHA.
+`publish.yml` declares `needs: [build, gpu-release-gate, tpu-release-gate]`.
+The GPU gate queries the check-runs API for a successful `gpu-axes-passed` on the
+exact release SHA, and the TPU gate does the same for `tpu-axes-passed`.
 That marker is produced only by `gpu-axes-passed` in `test.yml`, which requires
 all three self-hosted CUDA jobs to pass.
 
@@ -28,15 +29,16 @@ runs.
 Phase 1 is now complete: the runner is registered, `GPU_RUNNER_ENABLED=true`,
 and every job including the three CUDA axes is green. Phase 2 is not — the
 `v5litepod-1` quota is not granted, so `tpu-release.yml` is **not** in
-`publish.yml`'s `needs` and runs on `workflow_dispatch` only. Restoring the full
-gate means swapping that one job back; `tpu-release.yml` calls the same
-`gpu-release-gate.yml`, so the GPU requirement is unaffected either way.
+`publish.yml`'s `needs` and runs on `workflow_dispatch` only. It may replace the
+TPU gate later; `tpu-release.yml` calls the same `gpu-release-gate.yml`, so the
+GPU requirement is unaffected either way.
 
 TPU evidence is produced by the Colab route instead: `tpu-colab.yml` runs the
 TPU contract on a Colab TPU v5e from a self-hosted runner while
 `TPU_RUNNER_ENABLED` is `true`, with no interactive sign-in (see
-[Colab TPU runner](#colab-tpu-runner-evidence-not-a-gate)). It is evidence
-only; publishing is gated on GPU evidence alone.
+[Colab TPU runner](#colab-tpu-runner-required-for-publishing)). Its
+`tpu-axes-passed` check-run gates publishing through `tpu-release-gate.yml`,
+like `gpu-axes-passed`; while the runner is off, `publish` never runs.
 
 There is a second reason worth naming. CuPy has never executed anywhere in this
 project — not in CI, not locally. Phase 1's stated acceptance is "existing suite
@@ -173,7 +175,7 @@ precondition, not a fallback.
 Every GPU job also requires the PR head repository to equal
 `boelnasr/ManipulaPy`, so these jobs skip fork pull requests. That does not
 keep a fork's own workflow off the runner: the fork-workflow approval policy
-does (see [Colab TPU runner](#colab-tpu-runner-evidence-not-a-gate)).
+does (see [Colab TPU runner](#colab-tpu-runner-required-for-publishing)).
 
 ### 1.5 Verify
 
@@ -204,7 +206,7 @@ results.
 
 This phase is blocked on the `v5litepod-1` quota (Phase 0). Until it is
 granted, TPU evidence comes from the Colab route (`tpu-colab.yml`, see
-[Colab TPU runner](#colab-tpu-runner-evidence-not-a-gate)), and nothing here
+[Colab TPU runner](#colab-tpu-runner-required-for-publishing)), and nothing here
 gates publication. The steps below stay as the plan for when the quota arrives.
 
 ### 2.1 Project and billing
@@ -308,30 +310,34 @@ Order matters and is the most common way this goes wrong:
 
 1. Bring the runner online, set `GPU_RUNNER_ENABLED=true`.
 2. Push the tag. Let CI run to completion.
-3. **Wait for `gpu-axes-passed` to actually report success.**
+3. **Wait for `gpu-axes-passed` and `tpu-axes-passed` to actually report
+   success.**
 4. Only then publish the GitHub Release, which triggers `publish.yml`.
 
-Publishing immediately after tagging races `gpu-release-gate` against the GPU
-jobs. The gate looks up a marker that does not exist yet and fails closed.
+Publishing immediately after tagging races the release gates against the GPU and
+TPU jobs. A gate looks up a marker that does not exist yet and fails closed.
 
 Keep `GPU_RUNNER_ENABLED=true` through completion. If it flips to `false`
 mid-flight the marker becomes `skipped`, which is not evidence.
 
-TPU evidence is not part of the gate, but belongs between steps 3 and 4. With
-`TPU_RUNNER_ENABLED=true`, dispatch **TPU Colab Contract** on the tag
-([C.6](#c6-trigger-a-run)) so `tpu-axes-passed` lands on the released commit,
-and attach its `tpu-colab-<sha>-<attempt>` log to the GitHub Release: Actions
-keeps logs and artifacts for at most 90 days. A failed or missing Colab run
-does not block `publish.yml`.
+TPU evidence is part of the gate. With `TPU_RUNNER_ENABLED=true` and the runner
+online, **TPU Colab Contract** runs on the push to `main` and again on the tag
+([C.6](#c6-trigger-a-run)), so `tpu-axes-passed` lands on the released commit
+(the release tag points at main's merge commit). Wait for it in step 3 (about
+45 minutes). If Colab failed to assign a TPU, re-run `tpu-colab.yml` on `main`
+(`gh workflow run tpu-colab.yml --ref main`) before creating the release. Attach
+the `tpu-colab-<sha>-<attempt>` log to the GitHub Release: Actions keeps logs
+and artifacts for at most 90 days. A failed, skipped or missing Colab run
+blocks `publish.yml`.
 
-Anything that blocks publication: missing live GPU evidence. The Google Cloud
-TPU gate would also block on TPU capacity errors, reviewer approval timeout,
+Anything that blocks publication: missing live GPU evidence or missing live TPU
+evidence from the Colab route. The Google Cloud TPU gate would also block on TPU capacity errors, reviewer approval timeout,
 CPU fallback, a skipped test, a contract failure, a job timeout, or a teardown
 failure, but it is not wired into `publish.yml` today.
 
 ---
 
-## Colab TPU runner (evidence, not a gate)
+## Colab TPU runner (required for publishing)
 
 **Status (2026-12-16): the runner stays registered as an accepted risk, and
 the job runs only while the repository variable `TPU_RUNNER_ENABLED` is
@@ -347,8 +353,9 @@ can't be used.
 from a second self-hosted runner labelled `colab-tpu`, and reports the
 check-run `tpu-axes-passed`. It needs no TPU quota and no GitHub secret: the
 colab CLI signs in with Application Default Credentials (ADC) stored on the
-runner. The check is evidence only. `publish.yml` and `gpu-release-gate.yml`
-do not read it, and branch protection must not require it. Design:
+runner. The check gates publishing: `publish.yml` calls `tpu-release-gate.yml`,
+which requires a successful `tpu-axes-passed` from the GitHub Actions app on the
+release SHA. Branch protection must not require it. Design:
 `docs/superpowers/specs/2026-12-13-tpu-colab-runner-design.md`.
 
 The credential carries the `cloud-platform` scope, so choose its account
@@ -471,12 +478,14 @@ With the switch on:
 
 - **By hand:** Actions → **TPU Colab Contract** → **Run workflow**, on the
   branch or tag to test, or `gh workflow run tpu-colab.yml --ref <ref>`. The
-  run tests that ref's commit; on the release tag, `tpu-axes-passed` lands on
-  the released commit.
+  run tests that ref's commit. Use it to re-run on `main` when Colab assigned
+  no TPU to the push run.
 - **On a pull request:** add the `tpu` label (create it once with
   `gh label create tpu`). Each later push to the labelled pull request runs
   again. Only pull requests from this repository qualify.
-- **Automatically:** every push to a `release/**` branch.
+- **Automatically:** every push to `main` or a `release/**` branch, and every
+  `v*.*.*` tag push. A push to `main` costs one Colab TPU run (about 45
+  minutes).
 
 A run takes about 35 minutes of TPU v5e time (36.5 minutes at accc7b9 on
 2026-12-14, the TPU assignment included) and spends compute units. Look
@@ -614,15 +623,15 @@ Phase 2 — TPU
 
 Phase 3 — Release
 
-- [ ] Tag pushed, CI green, `gpu-axes-passed` confirmed on the tag SHA
+- [ ] Tag pushed, CI green, `gpu-axes-passed` and `tpu-axes-passed` confirmed on the tag SHA
 - [ ] Release published from the existing tag
 - [ ] TPU teardown verified again after the release run
 
-Colab TPU runner (evidence only)
+Colab TPU runner (required for publishing)
 
 - [ ] Account chosen: a dedicated one that has opened Colab once and has compute units, or your own (see above)
 - [ ] `gha-colab` user with a `700` home; colab CLI and gcloud installed for it
 - [ ] ADC created with the `colab readme` scopes; `colab --auth adc sessions` works
 - [ ] Runner registered with only the `colab-tpu` label, installed as a service
 - [ ] `TPU_RUNNER_ENABLED=true` while the runner is online, `false` otherwise
-- [ ] Release: **TPU Colab Contract** dispatched on the tag, green, its log attached to the GitHub Release
+- [ ] Release: **TPU Colab Contract** green on `main` and the tag (re-run on `main` if Colab assigned no TPU), its log attached to the GitHub Release

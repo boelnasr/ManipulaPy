@@ -48,11 +48,10 @@ jobs:
           name: dist
           path: dist/
 
-  # The TPU contract is deliberately not wired in. TPU v5e is supported from
-  # 1.5.0 through the `jax-tpu` extra. Its evidence for the release SHA comes
-  # from the TPU Colab Contract workflow, which runs unattended on a
-  # self-hosted runner. The GCP route (tpu-release.yml) is still blocked on TPU
-  # quota. Publishing is gated on live GPU evidence alone.
+  # Publishing needs live hardware evidence for the release SHA on both
+  # accelerators: gpu-axes-passed (test.yml) and tpu-axes-passed (tpu-colab.yml,
+  # a Colab TPU v5e). Each gate fails closed if its check-run is missing,
+  # failed or skipped. The GCP route (tpu-release.yml) is not part of the gate.
   gpu-release-gate:
     name: GPU release gate
     uses: ./.github/workflows/gpu-release-gate.yml
@@ -60,9 +59,16 @@ jobs:
       checks: read
       contents: read
 
+  tpu-release-gate:
+    name: TPU release gate
+    uses: ./.github/workflows/tpu-release-gate.yml
+    permissions:
+      checks: read
+      contents: read
+
   publish:
     name: Publish to PyPI
-    needs: [build, gpu-release-gate]
+    needs: [build, gpu-release-gate, tpu-release-gate]
     runs-on: ubuntu-latest
     environment:
       name: pypi

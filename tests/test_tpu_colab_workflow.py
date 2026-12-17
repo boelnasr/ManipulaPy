@@ -71,7 +71,9 @@ def test_triggers_are_exactly_the_decided_set() -> None:
     assert triggers == {
         "workflow_dispatch": None,
         "workflow_call": None,
-        "push": {"branches": ["release/**"]},
+        # main and the release tags: the release commit needs a TPU run for
+        # tpu-release-gate.yml, as test.yml gives it a GPU run.
+        "push": {"branches": ["main", "release/**"], "tags": ["v*.*.*"]},
         "pull_request": {"types": ["opened", "synchronize", "labeled"]},
     }
 
@@ -192,8 +194,17 @@ def test_only_a_final_result_pass_line_passes_the_job(tmp_path: Path) -> None:
     assert _verdict(tmp_path, None) != 0
 
 
-def test_publish_and_the_gpu_gate_do_not_depend_on_this_check() -> None:
-    for name in ("publish.yml", "gpu-release-gate.yml"):
-        text = (WORKFLOWS / name).read_text(encoding="utf-8")
-        assert "tpu-colab" not in text, name
-        assert "tpu-axes-passed" not in text, name
+def test_publish_requires_both_release_gates() -> None:
+    publish = yaml.safe_load((WORKFLOWS / "publish.yml").read_text(encoding="utf-8"))
+    jobs = publish["jobs"]
+    gate = jobs["tpu-release-gate"]
+    assert gate["uses"] == "./.github/workflows/tpu-release-gate.yml"
+    assert gate["permissions"] == {"checks": "read", "contents": "read"}
+    assert set(jobs["publish"]["needs"]) == {
+        "build",
+        "gpu-release-gate",
+        "tpu-release-gate",
+    }
+    # Each accelerator keeps its own gate, so neither reads the other's marker.
+    gpu_gate = (WORKFLOWS / "gpu-release-gate.yml").read_text(encoding="utf-8")
+    assert "tpu-axes-passed" not in gpu_gate

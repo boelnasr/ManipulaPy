@@ -29,9 +29,9 @@ on Colab.
   fork pull requests: the job has the GPU jobs' head-repository guard.
 - A pull request tests its head commit, not the merge commit, which the driver's
   plain clone cannot check out.
-- The check is evidence, not a gate: it is not in `publish.yml`,
-  `gpu-release-gate.yml` or branch protection. Publishing stays gated on GPU
-  evidence alone.
+- Superseded 2026-12-17: the check is now a publishing gate. `publish.yml`
+  calls `tpu-release-gate.yml`, and the workflow also runs on pushes to `main`
+  and `v*.*.*` tags. It is still not in branch protection.
 - The job reads no GitHub secret. The credential lives only on the runner.
 
 ## Risks and guards

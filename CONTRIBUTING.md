@@ -69,6 +69,9 @@ python -m sphinx -b html docs/source docs/build/html
   successful `gpu-axes-passed` check-run from the GitHub Actions app for the
   exact release SHA. Called by
   both `publish.yml` and `tpu-release.yml` so they read the same evidence.
+- **tpu-release-gate.yml** (*TPU Release Gate*): the same reusable job for the
+  `tpu-axes-passed` check-run from `tpu-colab.yml`. Called by `publish.yml`, so
+  publishing needs live TPU evidence on the exact release SHA as well.
 - **tpu-release.yml** (*TPU Release Contract*): reviewer-approved Google Cloud
   TPU validation for the exact commit. It runs the GPU release gate first, then
   provisions one `v5litepod-1`, uploads JUnit evidence, and always tears the TPU
@@ -77,13 +80,14 @@ python -m sphinx -b html docs/source docs/build/html
 - **tpu-colab.yml** (*TPU Colab Contract*): runs
   `scripts/run_tpu_contract_colab.py` on a Colab TPU v5e through the colab CLI
   from the self-hosted `colab-tpu` runner. It runs on `workflow_dispatch`,
-  `workflow_call`, pushes to `release/**`, and same-repository PRs labelled
-  `tpu`, and, like the GPU jobs, only while the repository variable
-  `TPU_RUNNER_ENABLED` is `true`. Its check-run `tpu-axes-passed` is evidence
-  only; see
+  `workflow_call`, pushes to `main`, `release/**` and `v*.*.*` tags, and
+  same-repository PRs labelled `tpu`, and, like the GPU jobs, only while the
+  repository variable `TPU_RUNNER_ENABLED` is `true`. Its check-run
+  `tpu-axes-passed` is required by `tpu-release-gate.yml`, not by branch
+  protection; see
   [Self-hosted Colab TPU runner](#self-hosted-colab-tpu-runner).
 - **lint.yml** (*Lint with flake8 and black*): `flake8 ManipulaPy tests --max-line-length=88` + `black --check`; auto-commits formatting fixes (`contents: write`).
-- **publish.yml** (*Publish to PyPI*): triggered when a GitHub **Release** is published; builds the sdist/wheel, waits for the GPU release gate, and uploads via PyPI **Trusted Publishing** (OIDC `id-token: write`, `pypi` environment) — no API token.
+- **publish.yml** (*Publish to PyPI*): triggered when a GitHub **Release** is published; builds the sdist/wheel, waits for the GPU and TPU release gates, and uploads via PyPI **Trusted Publishing** (OIDC `id-token: write`, `pypi` environment) — no API token.
 - **draft-pdf.yml**: builds the JOSS `paper.pdf` on `v*` tags and attaches it to the release.
 - **codeql.yml** (*CodeQL Advanced*) and **scorecard.yml** (*Scorecard supply-chain security*): security analysis on push/PR plus weekly schedules.
 
@@ -172,9 +176,12 @@ release checklist before starting the TPU workflow.
 runner on the maintainer's machine that drives the colab CLI, while the TPU
 work runs on Colab. Its job, `tpu-axes-passed`, passes only when the driver
 log's last `RESULT:` line is `RESULT: PASS`, and uploads that log on every
-outcome. It is not a gate. `publish.yml` and `gpu-release-gate.yml` do not
-read it, and branch protection must not require it. Publishing stays gated on
-live GPU evidence alone.
+outcome. Publishing is gated on it: `publish.yml` calls
+`tpu-release-gate.yml`, which requires a successful `tpu-axes-passed` on the
+release commit, exactly as `gpu-release-gate.yml` does for the GPU. The workflow
+runs on every push to `main` and on `v*.*.*` tags so the merge commit gets one
+(about 45 minutes of Colab time per push). Branch protection must not require
+it, so a pull request can still merge without a TPU run.
 
 Repository variable `TPU_RUNNER_ENABLED` switches the job on and off, as
 `GPU_RUNNER_ENABLED` does the GPU jobs: set it to `true` only while the runner
@@ -186,9 +193,10 @@ request's own workflow off it (see above). Keeping it registered is an
 accepted risk (2026-12-16) that rests on the fork-workflow approval policy, so
 never approve a fork run whose pull request changes anything under
 `.github/`, and stop the runner's service while it is not needed. For a
-release, dispatch the workflow on the tag so `tpu-axes-passed` lands on the
-released commit, and attach its log to the GitHub Release: Actions keeps logs
-for at most 90 days.
+release, the push to `main` and the tag push run the workflow, so
+`tpu-axes-passed` lands on the released commit; if Colab assigned no TPU, re-run
+`tpu-colab.yml` on `main` before creating the release. Attach the log to the
+GitHub Release: Actions keeps logs for at most 90 days.
 
 The workflow uses no GitHub secret. The colab CLI signs in with Application
 Default Credentials that live only on the runner and carry the
@@ -291,7 +299,8 @@ gcloud compute tpus tpu-vm list \
 
 The filtered list must be empty. TPU capacity errors, reviewer timeouts, CPU
 fallback, skipped tests, contract failures, timeouts, missing live GPU evidence,
-or teardown failures block publishing.
+missing live TPU evidence (`tpu-axes-passed`), or teardown failures block
+publishing.
 
 ---
 
