@@ -119,8 +119,9 @@ class _MetricsConcern:
                 linestyle="--",
                 label=f"Rise Time: {rise_time:.2f}s",
             )
+            # The overshoot is a percentage of the step, set_point - response[0].
             _runtime.plt.axhline(
-                y=set_point * (1 + percent_overshoot / 100),
+                y=set_point + (set_point - response[0]) * percent_overshoot / 100,
                 color="b",
                 linestyle="--",
                 label=f"Overshoot: {percent_overshoot:.2f}%",

@@ -263,8 +263,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vectors. Switching between PID and computed torque resets the integral,
   and invalid clamps leave it unchanged. Adaptive torque correction accepts
   a sample period. Kalman prediction linearizes the dynamics, and the update
-  uses the Joseph covariance form. Step metrics handle decreasing targets.
-  PI tuning uses `Ki = 0.54 Ku / Tu`.
+  uses the Joseph covariance form. Step metrics handle decreasing targets,
+  and `plot_steady_state_response` draws the overshoot line at the peak,
+  `set_point + (set_point - response[0]) * overshoot / 100`, matching the
+  step-relative percentage. PI tuning uses `Ki = 0.54 Ku / Tu`.
 - **`torch.compile` can trace the torch backend's array conversion.**
   Compiling `mass_matrix` or `inverse_dynamics` on the CPU torch backend
   with a NumPy argument failed with `AttributeError: 'torch.dtype' object

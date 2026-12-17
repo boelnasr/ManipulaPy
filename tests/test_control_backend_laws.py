@@ -480,6 +480,25 @@ def test_plot_response_restores_exact_backend_when_plotting_raises():
     assert be.get_backend() is spy
 
 
+def test_plot_marks_the_overshoot_peak_for_a_nonzero_initial_response():
+    # Percent overshoot is relative to the step set_point - response[0], so
+    # the marked level is set_point + step * overshoot / 100: the peak, 2.2.
+    controller = ManipulatorController(_Dynamics())
+    with (
+        patch("matplotlib.pyplot.axhline") as axhline,
+        patch("matplotlib.pyplot.plot"),
+        patch("matplotlib.pyplot.show"),
+    ):
+        controller.plot_steady_state_response([0.0, 1.0, 2.0], [1.0, 2.2, 2.0], 2.0)
+
+    (overshoot,) = [
+        call.kwargs["y"]
+        for call in axhline.call_args_list
+        if call.kwargs.get("label", "").startswith("Overshoot")
+    ]
+    assert overshoot == pytest.approx(2.2)
+
+
 def test_remaining_control_laws_have_real_cupy_native_parity_when_available():
     cp = pytest.importorskip("cupy")
     cupy_array_type = getattr(cp, "ndarray", None)

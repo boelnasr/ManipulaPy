@@ -72,7 +72,7 @@ AST_HASHES = {
     "feedforward_control": "dedafb51e923949518f103009961f8b459d0b475cdef9863b83af285d221338f",  # noqa: E501
     "pd_feedforward_control": "d0a1d119b6f4a87c363da33e289062d8f00216f639b20eb8174e73fff2269813",  # noqa: E501
     "enforce_limits": "58b2fdddba93a29409a59eafb2075b55a5414a2a8928ee3f1e2dd2a212d24b0d",  # noqa: E501
-    "plot_steady_state_response": "4ac8350e0f582eb79b924e7a571badc501fc82e1a8c8235fd1f4168164e823da",  # noqa: E501
+    "plot_steady_state_response": "a99d5caca42acc358047fab452e9b7d6f9681da4cef06d7515e8cf1388088507",  # noqa: E501
     "calculate_rise_time": "04ef67b84f190d15b4f5419d04db40b1baf477e494ee9f6f9b8d82659dc7c8dd",  # noqa: E501
     "calculate_percent_overshoot": "b4d63d9354fc0181366bb5c392e6a8140d248e8cc8095c1884884ef47760c6b5",  # noqa: E501
     "calculate_settling_time": "e20e958ef7dd6a1fe003092c3561e8b1112d955662003e25410aba19984c5164",  # noqa: E501
