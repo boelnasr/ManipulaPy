@@ -35,6 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compilation, is reported apart from the steady-state median; a row that fails
   (say, out of device memory) is recorded and the run goes on. `--pip` installs
   ManipulaPy at a given commit first, for Colab runs.
+- **Constrained joint-space MPC, experimental
+  (`ManipulaPy.control.MPCController`).** At each sample it evaluates the
+  inertia and the zero-acceleration inverse dynamics at the measured state,
+  holds both over a fixed horizon, and optimizes joint accelerations against
+  the position and velocity tracking errors. It takes a joint target or a
+  `(horizon, joints)` reference preview and optional finite position,
+  velocity and torque limits, and raises `RuntimeError` when a solve fails or
+  is infeasible. The solve runs on the host with NumPy and SciPy and supports
+  neither differentiation nor JIT. Limits bound only the predicted samples, so
+  hardware needs its own limit enforcement.
 
 ### Changed
 - **Runtime messages no longer promise a 40x GPU speedup.** No measured GPU
