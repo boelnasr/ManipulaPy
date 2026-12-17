@@ -3247,6 +3247,69 @@ def test_joint_trajectory_cpu_default_backend_parity():
         assert traj[key].dtype == np.float32
 
 
+def test_joint_trajectory_cpu_clips_kernel_overshoot_exactly(monkeypatch):
+    """Positions past a limit are clipped to the float32 bound, others untouched."""
+    planner = _cpu_trajectory_planner()
+    raw = np.array([[-5.5, 4.0], [0.25, 5.5], [5.5, -5.5]], dtype=np.float32)
+    zeros = np.zeros_like(raw)
+    monkeypatch.setattr(
+        traj_impl._runtime,
+        "_traj_cpu_njit",
+        lambda *args: (raw.copy(), zeros, zeros),
+    )
+    # The kernel output must really violate the limits, or the clip is untested.
+    assert (np.abs(raw) > 5.0).any()
+
+    traj = planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 3, 5)
+
+    limits = planner.joint_limits.astype(np.float32)
+    expected = np.stack(
+        [np.clip(raw[:, j], limits[j, 0], limits[j, 1]) for j in range(2)], axis=1
+    )
+    np.testing.assert_array_equal(traj["positions"], expected)
+    assert traj["positions"].dtype == np.float32
+
+
+def test_joint_trajectory_cpu_allocates_no_position_temporaries():
+    """Clipping 100k points must not copy the position array (page-fault cost)."""
+    import tracemalloc
+
+    planner = _cpu_trajectory_planner()
+    planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 100, 5)  # JIT warm-up
+    tracemalloc.start()
+    try:
+        traj = planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 100_000, 5)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    # The kernel's three (N, joints) outputs are the only allocation allowed:
+    # a per-column clip plus stack copy would add 2x more (5x in total).
+    assert peak < 3.1 * traj["positions"].nbytes
+
+
+def test_batch_joint_trajectory_cpu_clips_kernel_overshoot_exactly(monkeypatch):
+    """Batch positions past a limit are clipped to the float32 bound per joint."""
+    planner = _cpu_trajectory_planner()
+    raw = np.array([[-5.5, 4.0], [0.25, 5.5], [5.5, -5.5]], dtype=np.float32)
+    zeros = np.zeros_like(raw)
+    monkeypatch.setattr(
+        traj_impl._runtime,
+        "_traj_cpu_njit",
+        lambda *args: (raw.copy(), zeros, zeros),
+    )
+    assert (np.abs(raw) > 5.0).any()
+    thetastart = np.zeros((2, 2), dtype=np.float32)
+
+    traj = planner.batch_joint_trajectory(thetastart, thetastart + 1.0, 1.0, 3, 5)
+
+    limits = planner.joint_limits.astype(np.float32)
+    expected = np.stack(
+        [np.stack([np.clip(raw[:, j], *limits[j]) for j in range(2)], axis=1)] * 2
+    )
+    np.testing.assert_array_equal(traj["positions"], expected)
+    assert traj["positions"].dtype == np.float32
+
+
 def test_batch_joint_trajectory_cpu_default_backend_parity():
     """Default NumPy keeps batch quintic positions, shape and float32 dtype."""
     planner = _cpu_trajectory_planner()
@@ -3308,7 +3371,11 @@ def test_cartesian_trajectory_default_backend_parity():
 
 
 def test_joint_trajectory_cpu_dispatches_through_active_backend(monkeypatch):
-    """The CPU joint path routes clipping and the njit boundary through the backend."""
+    """The CPU joint path crosses the njit boundary and re-enters the backend.
+
+    Clipping happens in place on the kernel's host output, before re-entry, so
+    it makes no backend call of its own.
+    """
     planner = _cpu_trajectory_planner()
     spy = _TrajectorySpyBackend()
     monkeypatch.setattr(be, "_active", spy)
@@ -3316,7 +3383,7 @@ def test_joint_trajectory_cpu_dispatches_through_active_backend(monkeypatch):
     planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 3, 5)
 
     assert "to_numpy" in spy.calls
-    assert "clip" in spy.calls
+    assert "asarray" in spy.calls
 
 
 def test_batch_joint_trajectory_cpu_dispatches_through_active_backend(monkeypatch):

@@ -74,12 +74,13 @@ _BASE_CLASS_METHOD_NAMES = frozenset(
 # explicit output precision and outward velocity removal at joint stops.
 # cartesian_trajectory passes its captured backend to host_compute, and
 # _forward_dynamics_cpu also removes outward velocity when an integer state
-# refuses the position update.
+# refuses the position update. _joint_trajectory_cpu clips the kernel's host
+# output in place before re-entering the backend (no full-size temporaries).
 _BASE_MOVED_METHOD_HASHES = {
     "_batch_joint_trajectory_cpu": "0c6638d8a9413828208d49224a1577322e147d35be0c4f2a3d7b254eae54c2a4",
     "_cartesian_trajectory_cpu": "35afa72dd28a5f07acc866d09e0307504764587bf0e073c9ba98d71deddf3171",
     "_cartesian_trajectory_gpu": "cfe253ac0c567780e7de2ad2dc48f02c1af029c98ee15f1b19f2a16f2873ac6e",
-    "_joint_trajectory_cpu": "3ab91c4aaf69c9b8c6e9b4b70cd3fa74ecbdd62405d3d46c3b9cf3cce51872d4",
+    "_joint_trajectory_cpu": "d3f1372043830f1c1325bf03a6b504a59c10bac69c7a27a35d4a93c2f33220b2",
     "_joint_trajectory_gpu": "70b95df213ae58820de1ccf0ea3def7a1625f0a3e723af31c3aec2012256d364",
     # Deliberately re-baselined: the GPU batch path was missing the host
     # boundary that joint_trajectory already had, so backend-native inputs fell

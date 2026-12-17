@@ -368,12 +368,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   start-to-end rotation at every point, and 1.5.0's logarithm is a smooth,
   backend-generic one that is many times dearer than 1.1.3's; it is now taken
   once, which gives bit-identical results. The joint path clipped the
-  `(N, joints)` array against per-joint limits in one broadcast, which is slow
-  over a short inner axis; it now clips column by column. On the benchmark's
+  `(N, joints)` array against per-joint limits through the backend, making a
+  temporary per joint and a stacked copy on every call; at 100,000 points
+  each of those is a fresh allocation that page-faults. It now clips the
+  kernel's own output in place, one column at a time, before handing it to
+  the backend: 1,733 minor page faults per call at N = 100,000 with 6
+  joints, against 2,906 before and 1,928 for 1.1.3. On the benchmark's
   6-joint synthetic robot (medians), the Cartesian path takes 0.15 s at
   N = 10,000 (1.5.0 before: 0.69 s; 1.1.3: 0.20 s), 0.74 s at 50,000 (3.4 s;
-  0.97 s) and 1.5 s at 100,000 (2.05 s for 1.1.3), and the joint path 1.3 ms
-  at N = 100,000 (2.0 ms; 1.1.3: 1.2-1.4 ms). Outputs are unchanged.
+  0.97 s) and 1.5 s at 100,000 (2.05 s for 1.1.3). Outputs are unchanged.
 
 ### Documentation
 - **GPU routing docs match the code.** Trajectories reach the CUDA kernels

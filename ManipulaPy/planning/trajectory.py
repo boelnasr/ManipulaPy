@@ -334,26 +334,20 @@ class _GenerationMixin:
         traj_pos, traj_vel, traj_acc = _runtime._traj_cpu_njit(
             backend.to_numpy(thetastart), backend.to_numpy(thetaend), Tf, N, method
         )
+
+        # Guard against float32 roundoff before re-entering the backend. The
+        # kernel's outputs are fresh host arrays this function owns, so clip
+        # each column in place: no full-size temporary, which at 100k points
+        # costs page faults on every call. Clipping one column at a time is
+        # faster than broadcasting a per-column bound over the short inner axis.
+        limits = self.joint_limits.astype(np.float32)
+        for j in range(traj_pos.shape[1]):
+            column = traj_pos[:, j]
+            np.clip(column, limits[j, 0], limits[j, 1], out=column)
+
         traj_pos = backend.asarray(traj_pos)
         traj_vel = backend.asarray(traj_vel)
         traj_acc = backend.asarray(traj_acc)
-
-        # Guard against float32 roundoff one column at a time (functional, no
-        # in-place writes). Clipping the (N, num_joints) array against a
-        # per-column bound broadcasts over a short inner axis, which is about
-        # 2x slower than clipping each contiguous-stride column.
-        limits = self.joint_limits.astype(np.float32)
-        traj_pos = backend.stack(
-            [
-                backend.clip(
-                    traj_pos[:, j],
-                    backend.asarray(limits[j, 0]),
-                    backend.asarray(limits[j, 1]),
-                )
-                for j in range(traj_pos.shape[1])
-            ],
-            axis=1,
-        )
 
         # Apply collision avoidance if available
         if self.collision_checker and self.potential_field:
