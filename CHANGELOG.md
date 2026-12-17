@@ -460,6 +460,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   head-repository guard keeps fork code off the self-hosted runners: a fork
   pull request can add a workflow that targets them, and only the
   fork-workflow approval policy stops it.
+- **Publishing to PyPI now requires live TPU evidence, as it does GPU
+  evidence.** `publish.yml` calls the new `tpu-release-gate.yml`, which needs a
+  successful `tpu-axes-passed` check-run from the GitHub Actions app on the
+  release commit. `tpu-colab.yml` now also runs on pushes to `main` and on
+  `v*.*.*` tags (about 45 minutes of Colab time per push), and it still runs
+  only while `TPU_RUNNER_ENABLED` is `true`. Branch protection does not require
+  it.
 - **The GPU release gate counts only the GitHub Actions app's
   `gpu-axes-passed`.** A check-run of that name posted by another installed
   app no longer passes it.

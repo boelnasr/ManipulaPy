@@ -2,9 +2,11 @@ name: TPU Colab Contract
 
 # Runs scripts/run_tpu_contract_colab.py on a Colab TPU v5e through the colab
 # CLI, from the self-hosted runner labelled `colab-tpu` on the owner's machine.
-# This is evidence, not a gate: publish.yml and gpu-release-gate.yml do not read
-# tpu-axes-passed, and branch protection does not require it. Publishing stays
-# gated on live GPU evidence alone.
+# Publishing requires its check-run: publish.yml calls tpu-release-gate.yml,
+# which looks for a successful `tpu-axes-passed` on the released commit, as
+# gpu-release-gate.yml does for `gpu-axes-passed`. The push triggers below
+# (main and v*.*.* tags) exist so that commit gets a run. Branch protection
+# still does not require it, so a pull request can merge without a TPU run.
 #
 # Like the GPU jobs, the job runs only while the repository variable
 # TPU_RUNNER_ENABLED is 'true': set it only while the runner is online, or jobs
@@ -26,7 +28,8 @@ on:
   workflow_dispatch:
   workflow_call:
   push:
-    branches: ["release/**"]
+    branches: [main, "release/**"]
+    tags: ["v*.*.*"]
   # Pull requests run only while they carry the `tpu` label; see the job's if.
   pull_request:
     types: [opened, synchronize, labeled]
