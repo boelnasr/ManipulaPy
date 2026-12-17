@@ -99,6 +99,8 @@ class URDF:
         self._cfg: Dict[str, float] = {}
         self._fk_cache: Dict[str, np.ndarray] = {}
 
+        self._validate_link_graph()
+
         # Build kinematic structure
         self._build_kinematic_structure()
 
@@ -582,6 +584,50 @@ class URDF:
         self.update_cfg(value)
 
     # ==================== Kinematic Structure ====================
+
+    def _validate_link_graph(self) -> None:
+        """Reject joint graphs that are not a forest of trees.
+
+        Every walk over the joints assumes each link has at most one parent
+        joint and no cycles. Several roots are still accepted.
+
+        Raises:
+            ValueError: A joint names a link that is not defined, a link is the
+                child of two joints, or joints form a cycle.
+        """
+        parent_joint: Dict[str, Joint] = {}
+        for joint in self._joints.values():
+            for role, link in (("parent", joint.parent), ("child", joint.child)):
+                if link not in self._links:
+                    raise ValueError(
+                        f"Joint '{joint.name}' has {role} link '{link}' "
+                        "which is not defined"
+                    )
+            first = parent_joint.setdefault(joint.child, joint)
+            if first is not joint:
+                raise ValueError(
+                    f"Link '{joint.child}' is the child of more than one "
+                    f"joint ('{first.name}' and '{joint.name}'); a URDF "
+                    "link graph must be a tree"
+                )
+
+        # Each link has at most one parent joint, so walking up from any link
+        # either reaches a root or revisits a link, which is a cycle.
+        done: set = set()
+        for start in parent_joint:
+            path: List[Joint] = []
+            on_path: Dict[str, int] = {}
+            link = start
+            while link in parent_joint and link not in done:
+                if link in on_path:
+                    names = ", ".join(f"'{j.name}'" for j in path[on_path[link] :])
+                    raise ValueError(
+                        f"Joints form a cycle through link '{link}': {names}"
+                    )
+                on_path[link] = len(path)
+                path.append(parent_joint[link])
+                link = parent_joint[link].parent
+            done.update(on_path)
 
     def _build_kinematic_structure(self) -> None:
         """Build kinematic tree structure."""

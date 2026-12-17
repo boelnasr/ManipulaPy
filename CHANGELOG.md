@@ -203,7 +203,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not depend on `tip_link`: links fixed below the tip link's body still
   move with it, so `xarm6_with_gripper` with `tip_link="link6"` carries the
   gripper base too. A URDF whose fixed joints form a cycle now raises
-  `ValueError` from `extract_screw_axes` instead of looping forever.
+  `ValueError` when it loads instead of looping forever (see the next
+  entry).
+- **URDF loading rejects link graphs that are not trees.** A link that is
+  the child of two joints, joints that form a cycle, or a joint that names a
+  parent or child link that is not defined now raise `ValueError` when the
+  URDF loads. Such files used to load and then give wrong kinematics, or
+  loop forever in `extract_screw_axes` for a fixed-joint cycle. Several
+  roots still load, with a warning. **Behaviour change:** a URDF whose joint
+  names an undefined link (for example a `world` parent with no
+  `<link name="world"/>`) no longer loads.
 - **Manipulability ellipsoid radii are the singular values.** They were
   `1/sqrt(sigma)`, which put the longest axis on the least mobile direction
   and had the wrong units. The radii are now `sigma_i`, the semi-axes of the

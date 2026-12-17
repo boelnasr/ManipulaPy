@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from ManipulaPy.urdf import URDF
+from ManipulaPy.urdf.types import Joint, JointType
 from ManipulaPy.urdf_processor import URDFToSerialManipulator
 
 G = np.array([0.0, 0.0, -9.81])  # m/s^2
@@ -354,13 +355,17 @@ FIXED_CYCLE = """<?xml version="1.0"?>
   </joint>
   <joint name="f1" type="fixed"><parent link="l1"/><child link="a"/></joint>
   <joint name="f2" type="fixed"><parent link="a"/><child link="b"/></joint>
-  <joint name="f3" type="fixed"><parent link="b"/><child link="a"/></joint>
 </robot>
 """
 
 
 def test_a_fixed_joint_cycle_raises_instead_of_hanging() -> None:
     robot = URDF.from_xml_string(FIXED_CYCLE)
+    # Loading now rejects a cycle, so close it afterwards to keep covering the
+    # guard in _fixed_descendants, which protects robots mutated after load.
+    robot._joints["f3"] = Joint(
+        name="f3", joint_type=JointType.FIXED, parent="b", child="a"
+    )
     outcome: list = []
 
     def run() -> None:

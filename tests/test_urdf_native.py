@@ -258,7 +258,7 @@ class TestValidation:
         from ManipulaPy.urdf import URDF
 
         # Cyclic URDF should raise ValueError during loading
-        with pytest.raises(ValueError, match="cyclic|root"):
+        with pytest.raises(ValueError, match="cycle|cyclic|root"):
             URDF.load(FIXTURES_DIR / "cyclic.urdf")
 
     def test_multi_root_handling(self) -> None:
