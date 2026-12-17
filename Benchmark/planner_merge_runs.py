@@ -36,8 +36,25 @@ for row in full["results"]:
     key = tuple(row[k] for k in KEY)
     if row["test_name"] != "inverse_dynamics":
         row = dict(by_round[0][key])
-        for field in ("execution_time", "memory_usage_mb"):
-            row[field] = statistics.median(r[key][field] for r in by_round)
+        # A failed row is stored with zero times, so a median over a mixed set
+        # would be wrong. Any failed round, or a round on a different path,
+        # fails the merged row instead.
+        bad = []
+        for name, r in zip(args.rounds, by_round):
+            if not r[key]["success"]:
+                bad.append(f"{name}: failed ({r[key]['error_message']})")
+            elif r[key]["path"] != row["path"]:
+                bad.append(f"{name}: path {r[key]['path']}")
+        if bad:
+            row.update(
+                success=False,
+                execution_time=0.0,
+                memory_usage_mb=0.0,
+                error_message="not merged, " + "; ".join(bad),
+            )
+        else:
+            for field in ("execution_time", "memory_usage_mb"):
+                row[field] = statistics.median(r[key][field] for r in by_round)
     results.append(row)
 
 meta = dict(full["meta"])
