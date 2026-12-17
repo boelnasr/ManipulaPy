@@ -423,6 +423,25 @@ def test_tracking_applies_the_symmetrised_adaptation_gain(controller):
     )
 
 
+def test_legacy_applies_the_symmetrised_adaptation_gain(controller):
+    # Same rule as tracking mode: a matrix gain acts as (G + G.T) / 2.
+    gain = np.array([[200.0, 100.0], [100.5, 200.0]])
+    z = np.zeros(2)
+    args = (z, z, z, np.zeros(3), np.zeros(6), [1.0, 0.0])
+    tau = controller.adaptive_control(*args, gain)
+    sym = (gain + gain.T) / 2
+    np.testing.assert_allclose(tau, sym @ [1.0, 0.0], rtol=1e-12)
+
+
+def test_legacy_symmetric_matrix_gain_is_unchanged(controller):
+    gain = np.array([[200.0, 100.0], [100.0, 200.0]])
+    z = np.zeros(2)
+    tau = controller.adaptive_control(
+        z, z, z, np.zeros(3), np.zeros(6), [1.0, 0.0], gain
+    )
+    np.testing.assert_allclose(tau, gain @ [1.0, 0.0], rtol=1e-12)
+
+
 def test_legacy_adaptation_applies_a_per_joint_gain(controller):
     z = np.zeros(2)
     tau = controller.adaptive_control(

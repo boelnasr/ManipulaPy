@@ -65,7 +65,7 @@ AST_HASHES = {
     "pd_control": "1bf20610b2d7ede3eb1518b69537e65ea17fe92ecc57daac4119d59c9081c5e9",
     "pid_control": "053a70396e55c36ca000ce6c1c05ce3f89de91dc109253e6e94dfa9824473a5b",
     "robust_control": "61633ce9981f5ab3f18d8771dfdac79b3f2f7fff3505f14b40b9c83279b2e171",  # noqa: E501
-    "adaptive_control": "d5594d8d3c838be0e66b8fba109ea6546e8d62cd984447fcd2b7cd12ab08c024",  # noqa: E501
+    "adaptive_control": "9c7881aa13cbda7d0ceaa5d25b887c901f19a8caa7c4df3e23ddbf4c97f5aec4",  # noqa: E501
     "kalman_filter_predict": "6c88b2987078525b3040475f97179ca6e9af9bd00e09cf0eba8a623cb2c6d444",  # noqa: E501
     "kalman_filter_update": "7da262e622a77978cfc72145e129bd644517dbda26eba78b9df1057021184ffd",  # noqa: E501
     "kalman_filter_control": "90d5e71315c2e9084a62a4b5f219411f5ea2825bac896a12fc5cf3889e3dac96",  # noqa: E501

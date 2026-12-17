@@ -204,7 +204,8 @@ class _RobustAdaptiveConcern:
             g: Gravity vector.
             Ftip: External forces applied at the end effector.
             measurement_error: Desired minus measured joint position.
-            adaptation_gain: Scalar, per-joint or matrix adaptation gain.
+            adaptation_gain: Scalar, per-joint or matrix adaptation gain; a
+                matrix ``G`` is applied as ``(G + G.T) / 2`` in both modes.
             dt: Sample period in seconds. Required for tracking. Omit for
                 per-call gains in the original integral correction.
             velocity_error: Desired minus measured joint velocity.
@@ -254,6 +255,8 @@ class _RobustAdaptiveConcern:
             # Map the filtered velocity error into the dual coordinates
             # of the unknown joint torque, including off-diagonal inertia.
             err = backend.solve(M.T, sliding)
+        elif adaptation_gain.shape == (n, n):
+            adaptation_gain = (adaptation_gain + adaptation_gain.T) / 2
         estimate = previous + dt * _gain(adaptation_gain, err)
 
         c = _runtime._as_backend_array(
