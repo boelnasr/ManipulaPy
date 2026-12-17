@@ -13,7 +13,7 @@ joint-space tracking task and quantifies how they differ:
 All three drive the closed loop through the robot's real rigid-body dynamics
 (`ManipulatorDynamics.forward_dynamics`), so the comparison reflects the actual
 nonlinear, gravity-loaded plant rather than a toy double integrator. The demo
-auto-tunes PID gains with the library's Ziegler-Nichols helper, runs each loop,
+scales the feedback gains by the diagonal joint inertias, runs each loop,
 prints a metrics table (tracking RMSE, settling time, overshoot, steady-state
 error, control effort), and saves comparison plots next to this script.
 
@@ -89,28 +89,6 @@ class ControlComparisonDemo:
                     self.n_joints, self.steps, self.dt)
 
     # ------------------------------------------------------------------ tuning
-    def report_ziegler_nichols(self) -> None:
-        """Run the library's relay/Ziegler-Nichols helper for reference.
-
-        The ultimate-gain search and ``tune_controller`` are showcased here as an
-        informational starting point. For a 6-DOF gravity-loaded arm the relay
-        estimate alone is conservative, so the comparison below uses the shared,
-        well-conditioned feedback gains from :meth:`feedback_gains` to keep every
-        strategy stable and the contest fair.
-        """
-        logger.info("Probing ultimate gain/period (Ziegler-Nichols helper)...")
-        try:
-            Ku, Tu, _, _ = self.controller.find_ultimate_gain_and_period(
-                self.theta_start.copy(), self.theta_goal.copy(), self.dt, max_steps=400
-            )
-            Kp, Ki, Kd = self.controller.tune_controller(Ku, Tu, kind="PID")
-            logger.info("Z-N suggestion -> Ku=%.4g Tu=%.4g | Kp=%.4g Ki=%.4g Kd=%.4g",
-                        float(np.ravel(Ku)[0]), float(np.ravel(Tu)[0]),
-                        float(np.ravel(Kp)[0]), float(np.ravel(Ki)[0]),
-                        float(np.ravel(Kd)[0]))
-        except Exception as exc:  # pragma: no cover - plant-dependent
-            logger.warning("Ziegler-Nichols probe skipped (%s)", exc)
-
     def feedback_gains(self) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Shared per-joint PID feedback gains used by every controller.
 
@@ -335,7 +313,6 @@ def main() -> None:
     print(f"CUDA available: {CUDA_AVAILABLE} (CPU fallback is always safe)\n")
 
     demo = ControlComparisonDemo()
-    demo.report_ziegler_nichols()
     Kp, Ki, Kd = demo.feedback_gains()
 
     strategies = ["PID", "Computed-Torque", "Feedforward+PID"]

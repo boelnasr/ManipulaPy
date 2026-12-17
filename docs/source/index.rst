@@ -1,3 +1,5 @@
+:html_theme.sidebar_secondary.remove:
+
 .. _doc-index:
 
 ManipulaPy Documentation
@@ -14,17 +16,26 @@ Move from equations to motion.
 
 .. raw:: html
 
+   <p class="mp-overline">Python robotics library</p>
    <div class="mp-hero__copy">
-      <p class="mp-overline">Python robotics, from model to motion</p>
-      <p class="mp-hero__lede">Build, differentiate, and accelerate robot kinematics, dynamics, planning, perception, and control in Python.</p>
-      <a class="mp-primary-action" href="getting_started/index.html">Start building</a>
-      <div class="mp-install" aria-label="Installation command">
+      <p class="mp-hero__lede">Model a robot arm in Python, plan a trajectory, and simulate how it moves under feedback control.</p>
+      <div class="mp-actions">
+         <a class="mp-primary-action" href="getting_started/index.html">Start building <span aria-hidden="true">&rarr;</span></a>
+         <a href="api/index.html">API reference</a>
+      </div>
+      <div class="mp-install">
          <code>python -m pip install manipulapy</code>
       </div>
    </div>
    <figure class="mp-hero__media">
-      <img src="_static/images/robotics-lab-hero.webp" width="1600" height="1100" alt="Six-axis industrial robot arm in a research lab">
+      <img src="_static/images/robotics-lab-hero.webp" width="1600" height="1100" fetchpriority="high" alt="Six-axis industrial robot arm in a research lab">
    </figure>
+   <nav class="mp-sections" aria-label="On this page">
+      <a href="#choose-your-path">Learning paths</a>
+      <a href="#see-the-math-move">Motion studies</a>
+      <a href="#compute-where-your-work-belongs">Compute backends</a>
+      <a href="#go-straight-to-the-reference">API by topic</a>
+   </nav>
 
 .. only:: latex
 
@@ -44,24 +55,22 @@ Choose your path
 
    <div class="mp-paths__grid" data-reveal>
       <a class="mp-path mp-path--featured" href="tutorials/notebook_course.html">
-         <span>Learn robotics</span>
-         <h3>Work through the mathematics</h3>
-         <p>Follow executable notebooks from rigid transforms through differentiable dynamics.</p>
+         <img src="_static/images/manipulapy-robots.webp" width="2200" height="858" loading="lazy" alt="">
+         <span>Notebook course</span>
+         <h3>Learn robotics by example</h3>
+         <p>Run the math in Python, from rigid transforms to differentiable dynamics.</p>
       </a>
       <a class="mp-path" href="user_guide/URDF_Processor.html">
-         <span>Load a robot</span>
-         <h3>Start from a URDF</h3>
-         <p>Build the serial model, dynamics, limits, and frames from your robot description.</p>
+         <h3>Load a robot from URDF</h3>
+         <p>Extract the joint limits, frames, and inertial properties of your robot.</p>
       </a>
       <a class="mp-path" href="user_guide/Trajectory_Planning.html">
-         <span>Plan motion</span>
-         <h3>Turn goals into trajectories</h3>
-         <p>Generate joint and Cartesian paths, then connect planning to control and simulation.</p>
+         <h3>Plan a trajectory</h3>
+         <p>Generate smooth paths in joint space or Cartesian space.</p>
       </a>
       <a class="mp-path" href="user_guide/Backends.html">
-         <span>Accelerate and differentiate</span>
-         <h3>Choose the right array backend</h3>
-         <p>Run the same core mathematics on NumPy, CuPy, PyTorch, or JAX.</p>
+         <h3>Choose a compute backend</h3>
+         <p>Compare NumPy, CuPy, PyTorch, and JAX for your hardware and gradient needs.</p>
       </a>
    </div>
 
@@ -89,7 +98,11 @@ See the math move
                <source media="(prefers-reduced-motion: reduce)" srcset="_static/images/workspace-still.png">
                <img src="_static/gifs/workspace.gif" width="550" height="450" loading="lazy" alt="Robot arm tracing its reachable workspace">
             </picture>
-            <figcaption>Explore reachable workspaces</figcaption>
+            <figcaption>
+               <strong>Explore reachable workspaces</strong>
+               Each point marks a position the end effector can reach. The shape of the cloud reflects the arm geometry and joint limits.
+               <a href="api/kinematics.html">Explore kinematics</a>
+            </figcaption>
          </figure>
          <figure>
             <picture class="mp-motion-gallery__media">
@@ -154,10 +167,10 @@ Compute where your work belongs.
 
    <p class="mp-overline">One API, four array libraries</p>
    <div class="mp-backends__grid" data-reveal>
-      <div><h3>NumPy</h3><p>The lightweight default for local work, teaching, and dependable CPU execution.</p></div>
-      <div><h3>CuPy</h3><p>Move compatible array work to NVIDIA GPUs without changing the public mathematics API.</p></div>
-      <div><h3>PyTorch</h3><p>Connect robot models to training loops and preserve gradients through supported core math.</p></div>
-      <div><h3>JAX</h3><p>Differentiate and compile supported kinematics, dynamics, singularity, and utility operations.</p></div>
+      <div><h3>NumPy</h3><p>Start on the CPU with the default installation.</p></div>
+      <div><h3>CuPy</h3><p>Run supported array operations on NVIDIA GPUs.</p></div>
+      <div><h3>PyTorch</h3><p>Use differentiable robot models in a training loop.</p></div>
+      <div><h3>JAX</h3><p>Compile and differentiate supported operations on CPUs, GPUs, or TPUs.</p></div>
    </div>
    <div class="mp-backends__links">
       <a href="user_guide/Backends.html">Read the backend guide</a>
@@ -226,8 +239,8 @@ please contact the maintainers.
    :caption: Getting Started
    :hidden:
 
-   Installation Guide
-   getting_started/index
+   Installation <Installation Guide>
+   Getting Started <getting_started/index>
 
 .. toctree::
    :maxdepth: 2
@@ -241,7 +254,7 @@ please contact the maintainers.
    :caption: API Reference
    :hidden:
 
-   api/index
+   API Reference <api/index>
 
 .. toctree::
    :maxdepth: 2

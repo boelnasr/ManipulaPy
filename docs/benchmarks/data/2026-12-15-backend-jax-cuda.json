@@ -1,0 +1,247 @@
+{
+  "meta": {
+    "backend": "jax",
+    "device": {
+      "platform": "gpu",
+      "device_kind": "NVIDIA GeForce RTX 5070 Ti",
+      "device_count": 1,
+      "jax": "0.12.1",
+      "jaxlib": "0.12.1"
+    },
+    "robot": "panda",
+    "dof": 8,
+    "dtype": "float64",
+    "manipulapy": "1.5.0",
+    "numpy": "2.5.5",
+    "python": "3.12.15",
+    "host_cpu_count": 16,
+    "pip": null,
+    "min_reps": 5,
+    "min_time_s": 0.5,
+    "date_utc": "2026-12-15T20:59:26Z"
+  },
+  "results": [
+    {
+      "op": "forward_kinematics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 1.2198330159953912,
+      "median_s": 0.07797765599389095,
+      "reps": 7,
+      "per_item_s": 0.07797765599389095
+    },
+    {
+      "op": "jacobian",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 0.35899410500132944,
+      "median_s": 0.13173567799822195,
+      "reps": 5,
+      "per_item_s": 0.13173567799822195
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 3.562926963000791,
+      "median_s": 0.875330048998876,
+      "reps": 5,
+      "per_item_s": 0.875330048998876
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "eager",
+      "n": 1,
+      "first_s": 17.449807482000324,
+      "median_s": 16.56821956099884,
+      "reps": 5,
+      "per_item_s": 16.56821956099884
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 0.3988157079947996,
+      "median_s": 0.0012785764993168414,
+      "reps": 392,
+      "per_item_s": 0.0012785764993168414
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 0.44739630199910607,
+      "median_s": 0.00127559599786764,
+      "reps": 393,
+      "per_item_s": 0.00127559599786764
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 2.7333530739997514,
+      "median_s": 0.003992812002252322,
+      "reps": 116,
+      "per_item_s": 0.003992812002252322
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit",
+      "n": 1,
+      "first_s": 16.100983181997435,
+      "median_s": 0.0364263960000244,
+      "reps": 15,
+      "per_item_s": 0.0364263960000244
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_jacrev",
+      "n": 1,
+      "first_s": 1.4898528280027676,
+      "median_s": 0.0012772955014952458,
+      "reps": 390,
+      "per_item_s": 0.0012772955014952458
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 0.7680840190005256,
+      "median_s": 0.0012761094949382823,
+      "reps": 392,
+      "per_item_s": 1.2761094949382822e-05
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 0.5452636409972911,
+      "median_s": 0.0012936900020577013,
+      "reps": 387,
+      "per_item_s": 1.2936900020577013e-05
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 2.4729725670040352,
+      "median_s": 0.004908086000796175,
+      "reps": 114,
+      "per_item_s": 4.908086000796175e-05
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 100,
+      "first_s": 21.16502122300153,
+      "median_s": 0.04419230599887669,
+      "reps": 13,
+      "per_item_s": 0.00044192305998876693
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 0.8674457770030131,
+      "median_s": 0.0012759130040649325,
+      "reps": 391,
+      "per_item_s": 1.2759130040649324e-06
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 0.6177083679940552,
+      "median_s": 0.001278739498957293,
+      "reps": 390,
+      "per_item_s": 1.2787394989572932e-06
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 2.7854999720002525,
+      "median_s": 0.008139510500768665,
+      "reps": 66,
+      "per_item_s": 8.139510500768665e-06
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 1000,
+      "first_s": 21.072632019000594,
+      "median_s": 0.02979315950142336,
+      "reps": 16,
+      "per_item_s": 2.979315950142336e-05
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 0.9059133109985851,
+      "median_s": 0.0012693464996118564,
+      "reps": 392,
+      "per_item_s": 1.2693464996118563e-07
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 0.7408488180008135,
+      "median_s": 0.001275595001061447,
+      "reps": 389,
+      "per_item_s": 1.275595001061447e-07
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 3.0011890230016434,
+      "median_s": 0.010235824003757443,
+      "reps": 49,
+      "per_item_s": 1.0235824003757444e-06
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 10000,
+      "first_s": 22.771383926003182,
+      "median_s": 0.14005525799439056,
+      "reps": 5,
+      "per_item_s": 1.4005525799439055e-05
+    },
+    {
+      "op": "forward_kinematics",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "first_s": 1.4112849410012132,
+      "median_s": 0.006679612000880297,
+      "reps": 75,
+      "per_item_s": 6.679612000880297e-08
+    },
+    {
+      "op": "jacobian",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "first_s": 1.1678153440007009,
+      "median_s": 0.008840169499308104,
+      "reps": 56,
+      "per_item_s": 8.840169499308104e-08
+    },
+    {
+      "op": "mass_matrix",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "first_s": 5.246905250001873,
+      "median_s": 0.0741614490034408,
+      "reps": 7,
+      "per_item_s": 7.416144900344079e-07
+    },
+    {
+      "op": "inverse_dynamics",
+      "mode": "jit_vmap",
+      "n": 100000,
+      "error": "JaxRuntimeError: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 4.39GiB with allocator GPU_0_bfc on device 0. [executable_name='jit_call'] [tf-allocator-allocation-error='']"
+    }
+  ]
+}

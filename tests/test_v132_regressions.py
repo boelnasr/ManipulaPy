@@ -587,8 +587,8 @@ class TestControlRegressions(unittest.TestCase):
                 return T
 
             def jacobian(self, current_joint_angles) -> np.ndarray:
-                """Return a fixed translational Jacobian stub."""
-                return np.vstack([np.eye(3), np.zeros((3, 3))])
+                """Return a fixed translational [omega; v] Jacobian stub."""
+                return np.vstack([np.zeros((3, 3)), np.eye(3)])
 
         ctrl = ManipulatorController(Dynamics())
         tau = ctrl.cartesian_space_control(
@@ -1064,6 +1064,10 @@ class TestSingularityRegressions(unittest.TestCase):
                 """Return a singular (all-zero) 6x6 Jacobian stub."""
                 return np.zeros((6, 6))
 
+            def forward_kinematics(self, thetalist) -> np.ndarray:
+                """Return the identity end-effector pose."""
+                return np.eye(4)
+
         class RecordingAxis:
             def __init__(self) -> None:
                 """Initialize the axis stub with an empty surfaces list."""
@@ -1093,6 +1097,10 @@ class TestSingularityRegressions(unittest.TestCase):
             def jacobian(self, thetalist, frame="space") -> np.ndarray:
                 """Return an underactuated (6x1) Jacobian stub."""
                 return np.array([[1.0], [0.0], [0.0], [0.0], [1.0], [0.0]])
+
+            def forward_kinematics(self, thetalist) -> np.ndarray:
+                """Return the identity end-effector pose."""
+                return np.eye(4)
 
         class RecordingAxis:
             def __init__(self) -> None:
@@ -2559,13 +2567,8 @@ class TestPackagingRegressions(unittest.TestCase):
 
     def _load_pyproject(self) -> tuple:
         """Parse pyproject.toml and return ``(parsed_dict, repo_root)``."""
-        import sys
+        import tomllib
         from pathlib import Path
-
-        if sys.version_info >= (3, 11):
-            import tomllib
-        else:
-            import tomli as tomllib  # type: ignore
 
         repo_root = Path(__file__).resolve().parents[1]
         with open(repo_root / "pyproject.toml", "rb") as f:
@@ -2605,13 +2608,25 @@ class TestPackagingRegressions(unittest.TestCase):
         for group in ("simulation", "vision", "urdf", "cuda", "all"):
             self.assertIn(group, optional, f"missing optional group [{group}]")
 
-    def test_python_312_classifier_present_no_premature_313(self) -> None:
-        """Python 3.12 is supported (Numba/SciPy ship 3.12 wheels). 3.13
-        is held back until CI proves it green."""
-        pyproject, _ = self._load_pyproject()
-        classifiers = pyproject["project"]["classifiers"]
-        self.assertIn("Programming Language :: Python :: 3.12", classifiers)
-        self.assertNotIn("Programming Language :: Python :: 3.13", classifiers)
+    def test_python_classifiers_match_ci_matrix_no_premature_315(self) -> None:
+        """Python 3.11-3.14 are supported, and each is a non-tpu-regression
+        matrix entry. 3.15 is held back until CuPy and numba ship 3.15 wheels."""
+        import re
+
+        pyproject, repo_root = self._load_pyproject()
+        declared = {
+            classifier.rsplit(" :: ", 1)[1]
+            for classifier in pyproject["project"]["classifiers"]
+            if classifier.startswith("Programming Language :: Python :: 3.")
+        }
+        self.assertEqual(declared, {"3.11", "3.12", "3.13", "3.14"})
+
+        workflow = (repo_root / ".github" / "workflows" / "test.yml").read_text(
+            encoding="utf-8"
+        )
+        matrix = re.search(r"python-version: \[([^\]]*)\]", workflow)
+        self.assertIsNotNone(matrix, "non-tpu-regression matrix not found")
+        self.assertEqual(set(re.findall(r'"(3\.\d+)"', matrix.group(1))), declared)
 
     def test_py_typed_marker_present(self) -> None:
         """PEP 561 marker so downstream type checkers honor inline hints."""

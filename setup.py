@@ -19,7 +19,7 @@ setup(
     # Version is canonical in pyproject.toml; this duplicate is kept synced
     # for any legacy tooling that still parses setup.py directly. pip and
     # `python -m build` use pyproject.toml's [project] table, not this.
-    version="1.4.2",
+    version="1.5.0",
     author="Mohamed Aboelnasr",
     author_email="aboelnasr1997@gmail.com",
     description='Differentiable, GPU-accelerated robotic manipulator analysis and control — kinematics, dynamics, planning and control on NumPy, CuPy, PyTorch, or JAX',
@@ -40,8 +40,10 @@ setup(
         'numpy>=2.0,<3.0',
         'scipy>=1.13',
         'matplotlib>=3.9',
-        'numba>=0.60,<0.67',  # deliberate: 0.67 admits NumPy 2.5 (CHANGELOG 1.4.1)
+        'numba>=0.60,<0.68',  # deliberate: 0.68 not yet validated (CHANGELOG 1.5.0)
         'pillow>=8.0.0',
+        # URDF/xacro XML is parsed through defusedxml (see pyproject.toml).
+        'defusedxml>=0.7.1',
     ],
 
     # Optional dependencies for enhanced functionality. Keep ultralytics at
@@ -51,7 +53,7 @@ setup(
             'numpy>=2.0,<3.0',
             'scipy>=1.13',
             'matplotlib>=3.9',
-            'numba>=0.60,<0.67',  # deliberate: 0.67 admits NumPy 2.5 (CHANGELOG 1.4.1)
+            'numba>=0.60,<0.68',  # deliberate: 0.68 not yet validated (CHANGELOG 1.5.0)
             'pybullet>=3.2.5,<4.0',
         ],
         'simulation': [
@@ -76,10 +78,13 @@ setup(
             'torch>=2.7.1',
         ],
         'jax-cpu': [
-            "jax[cpu]>=0.6.0; python_version >= '3.10'",
+            "jax[cpu]>=0.6.0",
         ],
         'jax-cuda': [
-            "jax[cuda12]>=0.6.0; sys_platform == 'linux' and python_version >= '3.10'",
+            "jax[cuda12]>=0.6.0; sys_platform == 'linux'",
+        ],
+        'jax-tpu': [
+            "jax[tpu]>=0.11.2; sys_platform == 'linux' and python_version >= '3.12'",
         ],
         'all': [
             'pybullet>=3.2.5,<4.0',
@@ -89,7 +94,7 @@ setup(
             'torch>=2.7.1',
             'scikit-learn>=1.5.0',
             "cupy-cuda12x>=13.0,<14.0; sys_platform != 'darwin'",
-            "jax[cpu]>=0.6.0; python_version >= '3.10'",
+            "jax[cpu]>=0.6.0",
         ],
         'gpu-cuda11': [
             "cupy-cuda11x>=13.0,<14.0; sys_platform != 'darwin'",
@@ -122,7 +127,6 @@ setup(
             'mypy>=0.950',
             'pre-commit>=2.15.0',
             'tox>=4.0.0',
-            "tomli>=1.2.0;python_version<'3.11'",
         ],
         'docs': [
             'sphinx>=8.0.0,<9.0.0',
@@ -141,7 +145,6 @@ setup(
             'pytest-timeout>=2.1.0',
             'coverage[toml]>=6.0.0',
             'opencv-python-headless>=4.8.1.78',
-            "tomli>=1.2.0;python_version<'3.11'",
         ],
         'test-minimal': [
             'ManipulaPy[minimal,dev]',
@@ -159,10 +162,10 @@ setup(
         'Development Status :: 4 - Beta',
         'Intended Audience :: Science/Research',
         'Programming Language :: Python :: 3',
-        'Programming Language :: Python :: 3.9',
-        'Programming Language :: Python :: 3.10',
         'Programming Language :: Python :: 3.11',
         'Programming Language :: Python :: 3.12',
+        'Programming Language :: Python :: 3.13',
+        'Programming Language :: Python :: 3.14',
         'License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)',
         'Topic :: Scientific/Engineering :: Artificial Intelligence',
         'Topic :: Scientific/Engineering :: Physics',
@@ -174,7 +177,7 @@ setup(
     ],
     
     # Python version requirements
-    python_requires=">=3.9",
+    python_requires=">=3.11",
     
     # Legacy package-data path follows MANIFEST.in: URDF/docs only, not meshes.
     include_package_data=True,

@@ -13,6 +13,7 @@ Copyright (c) 2025 Mohamed Aboelnasr
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
 """
 
+import importlib.machinery
 import numbers
 import os
 import shutil
@@ -126,6 +127,11 @@ class MockModule:
     def __init__(self, name=None) -> None:
         """Initialize the mock module with an optional dotted name."""
         self._name = name or "MockModule"
+        # find_spec() returns the __spec__ of a module already in sys.modules.
+        # torch._dynamo, imported by torch.compile, passes each found spec's
+        # origin to os.path; a __getattr__ mock there raises TypeError, while a
+        # spec with no origin is skipped like any module without a file.
+        self.__spec__ = importlib.machinery.ModuleSpec(self._name, None)
 
     def __getattr__(self, name) -> "MockModule":
         """Return a nested mock for any attribute access."""

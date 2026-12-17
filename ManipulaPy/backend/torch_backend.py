@@ -41,6 +41,7 @@ import numpy as np
 import torch
 
 from .base import ArrayBackend
+from .numpy_backend import _cross as _numpy_cross
 
 
 # --- NumPy <-> Torch dtype bridge ------------------------------------------
@@ -199,6 +200,12 @@ class TorchBackend(ArrayBackend):
         if isinstance(obj, torch.Tensor):
             return obj
         if isinstance(obj, np.ndarray):
+            if torch.compiler.is_compiling():
+                # TorchDynamo traces an ndarray as a tensor in disguise: its
+                # ``dtype`` is a ``torch.dtype`` and it has no ``strides``, so
+                # the host-array checks below do not apply (it is always
+                # native-order and ``from_numpy`` is traceable).
+                return torch.from_numpy(obj)
             obj = self._native_byteorder(obj)
             if any(stride < 0 for stride in obj.strides):
                 obj = np.ascontiguousarray(obj)
@@ -604,7 +611,7 @@ class TorchBackend(ArrayBackend):
         ta, tb = self.asarray(a), self.asarray(b)
         # torch.linalg.cross rejects bool/unsigned/complex dtypes NumPy accepts.
         if self._needs_fallback(ta, tb):
-            return self._numpy_fallback(np.cross, a, b)
+            return self._numpy_fallback(_numpy_cross, a, b)
         # np.cross promotes operands by np.result_type; cast both first so the
         # scalar-z and 3-vector results carry the NumPy dtype.
         a, b = self._promote_pair(ta, tb)
@@ -614,20 +621,16 @@ class TorchBackend(ArrayBackend):
         if la == 2 and lb == 2:
             return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
         # Mixed 2x3 / 3x2: np.cross treats the missing 3rd component as 0 and
-        # returns a 3-vector; pad the 2-component operand with a zero z.
-        if la == 2:
-            a = self._pad_z(a)
-        if lb == 2:
-            b = self._pad_z(b)
-        return torch.linalg.cross(a, b, dim=-1)
-
-    @staticmethod
-    def _pad_z(v: "torch.Tensor") -> "torch.Tensor":
-        """Append a zero third component along the last axis (2-vec -> 3-vec)."""
-        zeros = torch.zeros(
-            (*v.shape[:-1], 1), dtype=v.dtype, device=v.device
-        )
-        return torch.cat((v, zeros), dim=-1)
+        # returns a 3-vector. Use its formulas, which drop every product with
+        # that 0: padding it would turn 0 * inf into NaN.
+        if la == 2 and lb == 3:
+            x, y = a[..., 1] * b[..., 2], -(a[..., 0] * b[..., 2])
+        elif la == 3 and lb == 2:
+            x, y = -(a[..., 2] * b[..., 1]), a[..., 2] * b[..., 0]
+        else:
+            return torch.linalg.cross(a, b, dim=-1)
+        z = a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+        return torch.stack(torch.broadcast_tensors(x, y, z), dim=-1)
 
     def matmul(self, a: Any, b: Any) -> Any:
         ta, tb = self.asarray(a), self.asarray(b)

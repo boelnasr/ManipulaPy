@@ -532,8 +532,13 @@ if CUDA_AVAILABLE:
         torque_limits,
     ) -> None:
         """
-        FIXED: Inverse dynamics kernel with correct 10-parameter signature.
-        Removed the problematic 'stream' parameter that was causing the mismatch.
+        Deprecated placeholder, not used by the planner.
+
+        It is not inverse dynamics (per joint it returns
+        ``Glist[j, j, j] * ddtheta + Slist[j, j] * dtheta + 0.1 * g_z``), and
+        it does not compile with Numba 0.67.
+        ``OptimizedTrajectoryPlanning.inverse_dynamics_trajectory`` runs on
+        the CPU path instead. Kept only so existing imports keep working.
 
         Uses a simplified per-joint dynamics model (diagonal inertia, linear
         Coriolis term, scalar gravity contribution) rather than full recursive
@@ -618,7 +623,13 @@ if CUDA_AVAILABLE:
         ddthetamat,
         joint_limits,
     ) -> None:
-        """Forward dynamics kernel.
+        """Deprecated placeholder, not used by the planner.
+
+        It is not forward dynamics (per joint,
+        ``ddtheta = (tau - 0.1 * g_z) / Glist[j, j, j]``), and it does not
+        compile with Numba 0.67.
+        ``OptimizedTrajectoryPlanning.forward_dynamics_trajectory`` runs on
+        the CPU path instead. Kept only so existing imports keep working.
 
         Each thread integrates from the initial state up to its own ``t_idx``,
         avoiding the temporal data race in the previous version (which read
@@ -899,7 +910,8 @@ if CUDA_AVAILABLE:
                         best_time = elapsed
                         best_config = config
 
-                except Exception:
+                # A config that fails to launch is simply not a candidate.
+                except Exception:  # nosec B112
                     continue
 
             return best_config or get_optimal_kernel_config(N, num_joints, "standard")
@@ -921,7 +933,7 @@ if CUDA_AVAILABLE:
         """
         Generate trajectory with comprehensive performance monitoring.
 
-        This is the main function for achieving 40x+ speedups. Falls back to the
+        This is the main GPU trajectory entry point. Falls back to the
         optimized CPU implementation if CUDA is unavailable or GPU execution
         fails.
 
@@ -953,7 +965,7 @@ if CUDA_AVAILABLE:
         # Performance recommendations
         if total_work < 50000:
             logger.warning(
-                f"Problem size {total_work:,} may not achieve 40x speedup. "
+                f"Problem size {total_work:,} may leave most of the GPU idle. "
                 f"Recommend N ≥ {50000 // num_joints:,} for better GPU utilization."
             )
 
@@ -975,13 +987,12 @@ if CUDA_AVAILABLE:
                 logger.info(f"🚀 Using {config['kernel_type']} kernel:")
                 logger.info(f"   Grid: {config['grid']}, Block: {config['block']}")
                 logger.info(f"   Occupancy: {config['theoretical_occupancy']:.1f}%")
-                logger.info(
-                    f"   Expected speedup: {config['expected_speedup_range'][0]}-{config['expected_speedup_range'][1]}x"
-                )
+                # No speedup figure: config's expected_speedup_range is a
+                # heuristic, not a measurement (see docs/benchmarks).
                 if config.get("recommended_for_40x"):
-                    logger.info("   ✅ Problem size optimal for 40x+ speedup!")
+                    logger.info("   ✅ Problem size fills the GPU")
                 else:
-                    logger.info("   ⚠️  Consider larger N for maximum speedup")
+                    logger.info("   ⚠️  Problem size leaves part of the GPU idle")
 
             # Setup GPU memory with optimal transfers
             if use_pinned:
@@ -1108,11 +1119,11 @@ else:
         raise RuntimeError("CUDA cache-friendly trajectory kernel not available")
 
     def inverse_dynamics_kernel(*args: Any, **kwargs: Any) -> NoReturn:
-        """Raise because the CUDA inverse dynamics kernel is unavailable."""
+        """Raise: no CUDA. (Deprecated placeholder, not used by the planner.)"""
         raise RuntimeError("CUDA inverse dynamics kernel not available")
 
     def forward_dynamics_kernel(*args: Any, **kwargs: Any) -> NoReturn:
-        """Raise because the CUDA forward dynamics kernel is unavailable."""
+        """Raise: no CUDA. (Deprecated placeholder, not used by the planner.)"""
         raise RuntimeError("CUDA forward dynamics kernel not available")
 
     def cartesian_trajectory_kernel(*args: Any, **kwargs: Any) -> NoReturn:
@@ -1178,8 +1189,8 @@ def optimized_trajectory_generation(
     """
     Main entry point for optimized trajectory generation.
 
-    This function automatically selects the best kernel and configuration
-    for maximum performance and 40x+ speedups.
+    This function automatically selects a kernel and launch configuration
+    for the problem size.
 
     Args:
         thetastart, thetaend: Start and end joint angles

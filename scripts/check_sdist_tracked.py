@@ -21,7 +21,8 @@ Exits non-zero and lists the offenders if any untracked file is present.
 """
 from __future__ import annotations
 
-import subprocess
+import shutil
+import subprocess  # nosec B404  # dev/CI script, constant git argv, no shell
 import sys
 import tarfile
 from pathlib import Path
@@ -33,8 +34,11 @@ GENERATED_PREFIXES = ("ManipulaPy.egg-info/",)
 
 
 def tracked_files() -> set[str]:
-    out = subprocess.run(
-        ["git", "ls-files", "-z"],
+    git = shutil.which("git")
+    if git is None:
+        raise FileNotFoundError("git")
+    out = subprocess.run(  # nosec B603  # constant argv, no shell
+        [git, "ls-files", "-z"],
         check=True,
         capture_output=True,
         text=True,

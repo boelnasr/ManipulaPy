@@ -1,0 +1,11 @@
+# Runtime dependencies of torch 2.7.1 (CPU wheel). The wheel itself is locked
+# separately in torch-cpu.txt because its files, and its hashes, come from the
+# PyTorch index while these come from PyPI. Re-check this list against the
+# wheel's METADATA when bumping torch.
+filelock
+typing-extensions>=4.10.0
+setuptools; python_version >= '3.12'
+sympy==1.14.0
+networkx
+jinja2
+fsspec

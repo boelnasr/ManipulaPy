@@ -19,7 +19,7 @@ using URDF meshes.
    :backlinks: none
 
 .. note::
-   Examples target **Python 3.10+**, **SciPy 1.10+**, and ManipulaPy's native
+   Examples target **Python 3.11+**, **SciPy 1.13+**, and ManipulaPy's native
    URDF parser for loading URDF meshes and building convex hulls for collision
    tests.
 
@@ -27,16 +27,17 @@ Introduction
 ------------
 
 Collision checking is essential for safe motion planning. The
-``CollisionChecker`` builds **convex-hull** approximations of each link’s visual mesh
-and tests for pairwise intersection at a given robot configuration.
+``CollisionChecker`` builds **convex-hull** approximations of each link’s collision mesh
+(falling back to the visual mesh, with a one-time warning, for links that have no collision
+geometry) and tests for pairwise overlap at a given robot configuration.
 
 Key features
 ~~~~~~~~~~~~
 
 - **Convex hull construction** from URDF mesh vertices
-- **Fast pairwise collision tests** using convex polytope intersection checks
+- **Fast pairwise collision tests** using axis-aligned bounding boxes of the transformed hulls (conservative: may report a collision for hulls that only have overlapping boxes)
 - **Pose transforms** of hulls via forward kinematics
-- **Self-collision detection** between any two **non-adjacent** links
+- **Self-collision detection** between any two links that are not adjacent in the URDF tree
 
 Mathematical Background
 -----------------------
@@ -49,9 +50,11 @@ Each link’s mesh is approximated by its convex hull :math:`H_i`. Under transfo
 .. math::
    \{\,T_i(\mathbf q)\,p \mid p\in H_i\,\}.
 
-Two convex polyhedra intersect iff their convex hulls intersect. In practice, the
-check can be implemented by half-space evaluations or separating-axis tests on the
-transformed hulls.
+Two convex polyhedra intersect iff their convex hulls intersect. An exact test can use
+half-space evaluations or separating-axis tests on the transformed hulls. ``CollisionChecker``
+uses a cheaper, conservative test instead: it compares the axis-aligned bounding boxes of
+the transformed hull vertices, so a reported collision can be a false positive but an
+overlap is never missed.
 
 Workflow
 ~~~~~~~~
@@ -59,10 +62,12 @@ Workflow
 1. **Load URDF** → extract mesh vertices.  
 2. **Build hulls** :math:`\{H_i\}` offline.  
 3. For each configuration :math:`\mathbf q`:
+
    - Compute :math:`T_i(\mathbf q)` for each link.
    - Transform :math:`H_i \rightarrow T_i(H_i)`.
-   - Test all pairs *(i, j)* with *j > i + 1* (skip adjacent links) for intersection.
-   - If any pair intersects → **collision**.
+   - Test every pair of links, skipping pairs that are adjacent in the URDF tree
+     (parent/child and, by default, grandparent/grandchild), for bounding-box overlap.
+   - If any pair overlaps → **collision**.
 
 API Reference
 -------------
@@ -82,7 +87,7 @@ Ensure dependencies are installed:
 
 .. code-block:: bash
 
-   pip install manipulapy[core] scipy
+   pip install ManipulaPy
 
 Usage Examples
 --------------
@@ -95,6 +100,7 @@ Basic collision check
    from ManipulaPy.potential_field import CollisionChecker
 
    # Initialize with your robot URDF
+   # (optional: backend="builtin" | "pybullet", load_meshes=True)
    cc = CollisionChecker("robot.urdf")
 
    # Test a single joint configuration
@@ -142,8 +148,10 @@ Advanced Topics
 Skipping adjacent links
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-By default, ``check_collision`` skips link pairs that are mechanically **adjacent**
-to avoid false positives at shared joints.
+``check_collision`` skips link pairs that are **adjacent** in the URDF tree (an
+allowed-collision matrix built from the topology, including grandparent links) to avoid
+false positives at shared joints. ``check_collision`` takes a joint array or a
+``{joint_name: value}`` dict.
 
 Convex hull caching
 ~~~~~~~~~~~~~~~~~~~

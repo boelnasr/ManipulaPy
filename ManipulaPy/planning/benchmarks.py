@@ -16,6 +16,15 @@ from ._kernels import Any, Dict, np, time
 from .trajectory_planning import OptimizedTrajectoryPlanning
 
 
+def _benchmark_endpoints(joint_limits):
+    """Draw feasible benchmark requests, including for offset or unbounded joints."""
+    lower, upper = np.asarray(joint_limits).T
+    center = np.clip(0.0, lower, upper)
+    return np.random.uniform(
+        np.maximum(lower, center - 1), np.minimum(upper, center + 1), (2, len(lower))
+    ).astype(np.float32)
+
+
 # Enhanced utility functions for advanced users
 def create_optimized_planner(
     serial_manipulator,
@@ -45,32 +54,8 @@ def create_optimized_planner(
     Returns:
         OptimizedTrajectoryPlanning: Configured planner instance
     """
-    # Auto-detect optimal settings via the central routing predicate so the
-    # factory's threshold choice cannot disagree with the planner's own
-    # backend-aware dispatch decision.
-    cuda_available = _runtime._cuda_routing_enabled(
-        _runtime.check_cuda_availability()
-    )
-
-    # Adaptive threshold based on target speedup and problem size
-    num_joints = len(joint_limits)
-
-    if cuda_available:
-        gpu_props = _runtime.get_gpu_properties()
-        if gpu_props:
-            sm_count = gpu_props["multiprocessor_count"]
-            if target_speedup >= 40:
-                threshold = max(50, int(sm_count * 10000 / num_joints))
-            elif target_speedup >= 20:
-                threshold = max(50, int(sm_count * 5000 / num_joints))
-            else:
-                threshold = max(50, int(sm_count * 1000 / num_joints))
-        else:
-            threshold = 1000
-    else:
-        threshold = float("inf")  # Never use GPU if not available
-
-    # Create planner with optimized settings
+    # The default threshold keeps trajectories on the CPU path, which no
+    # planner GPU path beats by 1.2x at any measured size.
     planner = OptimizedTrajectoryPlanning(
         serial_manipulator=serial_manipulator,
         urdf_path=urdf_path,
@@ -78,7 +63,7 @@ def create_optimized_planner(
         joint_limits=joint_limits,
         torque_limits=torque_limits,
         use_cuda=None,  # Auto-detect
-        cuda_threshold=threshold,
+        cuda_threshold=None,
         memory_pool_size_mb=gpu_memory_mb,
         enable_profiling=enable_profiling,
         auto_optimize=True,
@@ -87,8 +72,8 @@ def create_optimized_planner(
     )
 
     _runtime.logger.info(
-        f"Created optimized planner for {num_joints} joints, "
-        f"target: {target_speedup}x speedup, CUDA: {cuda_available}"
+        f"Created optimized planner for {len(joint_limits)} joints, "
+        f"target: {target_speedup}x speedup, CUDA: {planner.cuda_available}"
     )
 
     return planner
@@ -145,8 +130,7 @@ def compare_implementations(
 
     # Generate test data
     num_joints = len(joint_limits)
-    thetastart = np.random.uniform(-1, 1, num_joints).astype(np.float32)
-    thetaend = np.random.uniform(-1, 1, num_joints).astype(np.float32)
+    thetastart, thetaend = _benchmark_endpoints(joint_limits)
 
     results = {"cpu": {}, "gpu": {}}
 
@@ -297,6 +281,9 @@ def benchmark_kernel_performance_comprehensive(
     all_results = {}
 
     for N, joints in test_sizes:
+        if joints > len(joint_limits):
+            _runtime.logger.warning(f"Skipping {joints}-joint case: missing limits")
+            continue
         _runtime.logger.info(f"Testing N={N}, joints={joints}")
 
         # Create optimized planner

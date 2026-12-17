@@ -17,24 +17,24 @@ class Mock(MagicMock):
 # Mock all heavy dependencies before any other imports
 MOCK_MODULES = [
     # Deep Learning / GPU
-    "torch", "cupy", "numba", "numba.cuda", "numba.cuda.random", "numba.config",
+    "torch", "cupy",
     "pycuda", "pycuda.driver", "pycuda.autoinit", "tensorflow",
-    
+
     # Robotics / Simulation
     "pybullet", "pybullet_data",
-    
+
     # Computer Vision
     "cv2", "ultralytics", "opencv-python",
-    
-    # Scientific Computing
-    "sklearn", "sklearn.cluster", "scipy", "scipy.spatial", "scipy.linalg",
 
-    # Matplotlib can break autodoc in headless builds—mock it
-    "matplotlib", "matplotlib.pyplot",
+    # Scientific Computing
+    "sklearn", "sklearn.cluster",
 
     # Optional dependencies
-    "plotly", "seaborn", "PIL", "Pillow",
+    "plotly", "seaborn",
 ]
+# numpy, scipy, matplotlib, numba and pillow are core dependencies, so the docs
+# build installs them; mocking them anyway put "<MagicMock id=...>" into rendered
+# signatures and docstrings. MPLBACKEND=Agg below keeps matplotlib headless.
 
 for mod_name in MOCK_MODULES:
     sys.modules[mod_name] = Mock()
@@ -58,7 +58,7 @@ try:
     import ManipulaPy
     version = release = ManipulaPy.__version__
 except Exception:
-    version = release = "1.4.2"
+    version = release = "1.5.0"
 
 # ── Core Extensions (always available) ──────────────────
 extensions = [
@@ -149,6 +149,7 @@ for _name, _mod, _opts in [
     ("pydata_sphinx_theme", "pydata_sphinx_theme", {
         "extra": {
             "github_url": "https://github.com/boelnasr/ManipulaPy",
+            "logo": {"text": "ManipulaPy"},
             "navbar_start": ["navbar-logo"],
             "navbar_center": ["navbar-nav"],
             "navbar_end": ["theme-switcher", "navbar-icon-links"],
@@ -188,6 +189,9 @@ for _name, _mod, _opts in [
 # ── HTML output ─────────────────────────────────────────
 html_title = "ManipulaPy Documentation"
 html_short_title = "ManipulaPy"
+if html_theme == "pydata_sphinx_theme":
+    # These standalone pages have no child documents for the section sidebar.
+    html_sidebars = {"Installation Guide": [], "getting_started/index": []}
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
 html_js_files = ["motion.js"]
@@ -310,6 +314,7 @@ if "sphinx.ext.todo" in extensions:
 
 # Copy button configuration (only if extension is available)
 if _optional_extensions.get("sphinx_copybutton", False):
+    copybutton_selector = "div.highlight pre, .mp-install code"
     copybutton_prompt_text = r">>> |\.\.\. |\$ "
     copybutton_prompt_is_regexp = True
 

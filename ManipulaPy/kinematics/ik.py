@@ -32,7 +32,99 @@ from typing import Any, List, Optional, Tuple, Union
 import numpy as np
 from numpy.typing import NDArray
 
+from ..backend._platform import _is_jax_on_tpu
+from ..utils.so3 import _log_angle, _pi_axis
+from . import ik_helpers
 from . import serial_manipulator as _runtime
+
+# |vee(R_err - R_err^T)| = 2 sin(angle), dimensionless, above which its sign is
+# a real direction. A target 1e-7 rad short of a half turn gives 2e-7; TPU noise
+# is a few 1e-9 to 1e-8.
+_HALF_TURN_VEE_FLOOR = 1e-7
+
+
+def _geometric_error(backend: Any, T_curr: Any, T_target: Any) -> Tuple[Any, Any, Any]:
+    """Return the IK pose error ``[omega; p_target - p]`` and its two norms.
+
+    ``omega`` is the space-frame rotation vector (rad) that turns ``T_curr``'s
+    orientation into ``T_target``'s, and the linear part is the end-effector
+    position error (m, space frame). The linear part is a point's error, so the
+    solver pairs it with ``ik_helpers._tip_jacobian``, not the space Jacobian.
+    Neither part is amplified by an adjoint.
+
+    Returns:
+        ``(V_err, rot_err, trans_err)``: the 6-vector, the rotation angle (rad)
+        and the position error norm (m).
+    """
+    # Position error
+    pos_err = T_target[:3, 3] - T_curr[:3, 3]
+    trans_err = backend.norm(pos_err)
+
+    # Rotation error using axis-angle
+    R_curr = T_curr[:3, :3]
+    R_target = T_target[:3, :3]
+    R_err = backend.matmul(R_curr.T, R_target)
+
+    trace_val = backend.clip((backend.trace(R_err) - 1) / 2, -1, 1)
+    if _is_jax_on_tpu(backend):
+        # TPU FK leaves trace(R_err) up to a few 1e-8 off. arccos reads
+        # that as 0 near the target, stopping short of eomg (finding
+        # D6), and as pi - 1.9e-4 at a half turn, off its branch (D7).
+        # The atan2 angle takes its sine from vee(R_err - R_err^T),
+        # which TPU FK leaves accurate to a few 1e-9.
+        angle = _log_angle(backend, R_err, trace_val)
+    else:
+        angle = backend.arccos(trace_val)
+    rot_err = backend.abs(angle)
+
+    # Extract rotation axis
+    if angle < 1e-6:
+        omega_err = (
+            backend.stack(
+                (
+                    R_err[2, 1] - R_err[1, 2],
+                    R_err[0, 2] - R_err[2, 0],
+                    R_err[1, 0] - R_err[0, 1],
+                )
+            )
+            / 2
+        )
+    elif abs(angle - _runtime.np.pi) < 1e-6:
+        # At a half turn vee(R_err - R_err^T) = 2 sin(angle) n vanishes, so the
+        # axis comes from the symmetric part (the nearest coordinate axis is
+        # exact only for x, y or z). Its overall sign is the shortest direction
+        # when vee is real, as in MatrixLog3, so a target just short of a half
+        # turn is not stepped the wrong way (against a joint limit, say). At an
+        # exact half turn n and -n are one rotation and vee is rounding noise,
+        # which could send two backends opposite ways; there take the selected
+        # column's own sign. A wrong sign inside the 1e-6 band misstates the
+        # error by at most 2e-6 rad, which the next iteration removes.
+        vee = backend.stack(
+            (
+                R_err[2, 1] - R_err[1, 2],
+                R_err[0, 2] - R_err[2, 0],
+                R_err[1, 0] - R_err[0, 1],
+            )
+        )
+        omega_err = angle * _pi_axis(
+            R_err, vee_sign=bool(backend.norm(vee) >= _HALF_TURN_VEE_FLOOR)
+        )
+    else:
+        axis = backend.stack(
+            (
+                R_err[2, 1] - R_err[1, 2],
+                R_err[0, 2] - R_err[2, 0],
+                R_err[1, 0] - R_err[0, 1],
+            )
+        ) / (2 * backend.sin(angle) + 1e-10)
+        omega_err = angle * axis
+
+    # Transform to space frame
+    omega_err_space = backend.matmul(R_curr, omega_err)
+
+    # 6D error [angular, linear]
+    V_err = backend.concatenate((omega_err_space, pos_err))
+    return V_err, rot_err, trans_err
 
 
 class _InverseKinematicsConcern:
@@ -88,56 +180,7 @@ class _InverseKinematicsConcern:
         def compute_geometric_error(
             T_curr: NDArray[np.float64], T_target: NDArray[np.float64]
         ) -> Tuple[NDArray[np.float64], float, float]:
-            """Compute geometric error without adjoint amplification."""
-            # Position error
-            pos_err = T_target[:3, 3] - T_curr[:3, 3]
-            trans_err = backend.norm(pos_err)
-
-            # Rotation error using axis-angle
-            R_curr = T_curr[:3, :3]
-            R_target = T_target[:3, :3]
-            R_err = backend.matmul(R_curr.T, R_target)
-
-            trace_val = backend.clip((backend.trace(R_err) - 1) / 2, -1, 1)
-            angle = backend.arccos(trace_val)
-            rot_err = backend.abs(angle)
-
-            # Extract rotation axis
-            if angle < 1e-6:
-                omega_err = (
-                    backend.stack(
-                        (
-                            R_err[2, 1] - R_err[1, 2],
-                            R_err[0, 2] - R_err[2, 0],
-                            R_err[1, 0] - R_err[0, 1],
-                        )
-                    )
-                    / 2
-                )
-            elif abs(angle - _runtime.np.pi) < 1e-6:
-                diag = backend.diag(R_err)
-                idx = backend.argmax(diag)
-                # Row ``idx`` of the identity is the one-hot axis; selecting it
-                # avoids the indexed assignment that JAX's immutable arrays
-                # reject.
-                axis = backend.eye(3, dtype=R_err.dtype)[idx]
-                omega_err = angle * axis
-            else:
-                axis = backend.stack(
-                    (
-                        R_err[2, 1] - R_err[1, 2],
-                        R_err[0, 2] - R_err[2, 0],
-                        R_err[1, 0] - R_err[0, 1],
-                    )
-                ) / (2 * backend.sin(angle) + 1e-10)
-                omega_err = angle * axis
-
-            # Transform to space frame
-            omega_err_space = backend.matmul(R_curr, omega_err)
-
-            # 6D error [angular, linear]
-            V_err = backend.concatenate((omega_err_space, pos_err))
-            return V_err, rot_err, trans_err
+            return _geometric_error(backend, T_curr, T_target)
 
         def svd_robust_solve(
             J: NDArray[np.float64],
@@ -225,18 +268,27 @@ class _InverseKinematicsConcern:
 
             prev_error = current_error
 
-            # Compute Jacobian and weighted error
+            # Compute Jacobian and weighted error. The error's linear part is
+            # the end-effector point's, and the space Jacobian's linear rows
+            # move the body point at the space origin, so solve against rows
+            # that move the end-effector point.
             J_space = self.jacobian(theta, frame="space")
-            # Scaled by a weight vector rather than two in-place slice updates,
-            # which JAX's immutable arrays reject.
-            V_weighted = V_err * backend.asarray(
-                [weight_orientation] * 3
-                + [weight_position] * (V_err.shape[0] - 3),
+            J_tip = ik_helpers._tip_jacobian(J_space, T_curr[:3, 3])
+            # Weighted least squares: the weights scale each row of the
+            # Jacobian and of the error alike. Scaling the error alone made a
+            # weight w ask for w times the motion the error needs, so weights
+            # of 2 or more overshot and stalled the solve. Scaled by a weight
+            # vector rather than in-place slice updates, which JAX's immutable
+            # arrays reject.
+            weights = backend.asarray(
+                [weight_orientation] * 3 + [weight_position] * (V_err.shape[0] - 3),
                 dtype=V_err.dtype,
             )
+            V_weighted = V_err * weights
+            J_weighted = J_tip * weights[:, None]
 
             # SVD-robust solve
-            delta_theta = svd_robust_solve(J_space, V_weighted, damping_local)
+            delta_theta = svd_robust_solve(J_weighted, V_weighted, damping_local)
 
             # Cap step size
             norm_delta = backend.norm(delta_theta)

@@ -12,6 +12,7 @@ import sys
 import numpy as np
 import pytest
 
+from tests._cpu_mode import run_in_cpu_mode
 from tests._kernel_digest import cuda_kernel_digests
 from ManipulaPy import cuda_kernels
 import ManipulaPy.backend as backend_dispatch
@@ -208,8 +209,10 @@ def test_raw_cuda_kernel_sources_are_unchanged() -> None:
         "field_kernels.fused_potential_gradient_kernel": "afebfa8639fd3153a714f009b51fc046ddefe937d90351e77855e76c2fa4022a",  # noqa: E501
         "trajectory_kernels.batch_trajectory_kernel": "d12d4571b9a9a1a8f25a16c1eb415b70e0f4a75e10eecb4e8d156da4267838ac",  # noqa: E501
         "trajectory_kernels.cartesian_trajectory_kernel": "741a048b733cfdeeb6525971c6bc6810388049fd585b876c3cd1c05d434b3b4b",  # noqa: E501
-        "trajectory_kernels.forward_dynamics_kernel": "b68c1f0ba7fdf4e4f5ef6fd2d53b58d85e527b18b524ed4158c497ea77cac21b",  # noqa: E501
-        "trajectory_kernels.inverse_dynamics_kernel": "2f8a21b2ff128c3cdca9e5b4fe7dc72aadac8a4bd3ecd62162f75123420e6f3e",  # noqa: E501
+        # Re-baselined: both dynamics kernels' docstrings now mark them as
+        # deprecated placeholders; their code is unchanged.
+        "trajectory_kernels.forward_dynamics_kernel": "26606a98e81d699fd4d8dbaa210c3a722eac950b4ba1508e354efdf9cccd5889",  # noqa: E501
+        "trajectory_kernels.inverse_dynamics_kernel": "125eb7fe062e3ea31c9da732e53f1cce30bcf9dfe9bfb58dd1edde967c02b06e",  # noqa: E501
         "trajectory_kernels.matrix_vector_multiply_6x6": "00086faf13936989888986e40d576514fe8e3856d557892001951199d34b688e",  # noqa: E501
         "trajectory_kernels.trajectory_kernel": "df1e6b8d4ca2c7490f4d67e497ba59dc41d5aac195c7c4a81066a20c2e2c164c",  # noqa: E501
         "trajectory_kernels.trajectory_kernel_cache_friendly": "9302986ee8dc5596264e5a6665758ff4215cc436dcd4b328bdbb3b620cf8ca95",  # noqa: E501
@@ -313,20 +316,15 @@ def test_import_never_crashes_on_broken_cuda_driver() -> None:
     assert "ok" in proc.stdout
 
 
-@pytest.mark.skipif(
-    cuda_kernels.CUDA_AVAILABLE,
-    reason=(
-        "cuda_kernels.py picks GPU vs mock function bodies at import time. "
-        "Monkeypatching CUDA_AVAILABLE=False after a real-CUDA import flips "
-        "the boolean but not the dispatched callables, so these tests can "
-        "only exercise the no-CUDA branch when the module was imported "
-        "without a working GPU."
-    ),
-)
 def test_gpu_only_entrypoints_raise_when_no_cuda(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify GPU-only entrypoints raise RuntimeError when CUDA is unavailable."""
+    if cuda_kernels.CUDA_AVAILABLE:
+        # cuda_kernels picks GPU or CPU function bodies at import time, so the
+        # no-CUDA branch is only reachable in a process imported without CUDA.
+        run_in_cpu_mode(__file__, "test_gpu_only_entrypoints_raise_when_no_cuda")
+        return
     monkeypatch.setattr(cuda_kernels, "CUDA_AVAILABLE", False)
     assert check_cuda_availability() is False
 
@@ -341,14 +339,14 @@ def test_gpu_only_entrypoints_raise_when_no_cuda(
         )
 
 
-@pytest.mark.skipif(
-    cuda_kernels.CUDA_AVAILABLE,
-    reason="See test_gpu_only_entrypoints_raise_when_no_cuda — same import-time dispatch limitation.",
-)
 def test_kernel_selection_fallbacks_when_no_cuda(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify kernel selection helpers report no available kernel when CUDA is unavailable."""
+    if cuda_kernels.CUDA_AVAILABLE:
+        # Same import-time dispatch as test_gpu_only_entrypoints_raise_when_no_cuda.
+        run_in_cpu_mode(__file__, "test_kernel_selection_fallbacks_when_no_cuda")
+        return
     monkeypatch.setattr(cuda_kernels, "CUDA_AVAILABLE", False)
     assert auto_select_optimal_kernel(100, 6) == "none"
     assert get_optimal_kernel_config(100, 6) is None

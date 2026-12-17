@@ -303,6 +303,8 @@ Detailed Data Flow Stages
        
        print("\n🔍 Object Detection Stage:")
        
+       # The model loads lazily on first use, so yolo_model is None until then
+       perception.vision._ensure_yolo_loaded()
        if perception.vision.yolo_model:
            # YOLO inference on RGB image
            results = perception.vision.yolo_model(rgb_image, conf=0.3)

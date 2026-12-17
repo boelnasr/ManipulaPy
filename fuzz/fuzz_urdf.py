@@ -4,7 +4,7 @@
 
 import logging
 import sys
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # nosec B405  # only ParseError; no parsing
 
 import atheris
 

@@ -1,0 +1,1159 @@
+# TPU discovery run (plan Task 11), run 2026-12-13: Colab TPU v5e (v5e1), JAX 0.11.2, libtpu 0.0.48.1, Python 3.13.18, NumPy 2.4.6.
+# Driver: scripts/run_tpu_contract_colab.py the local copy at the tested commit, run with `colab run --tpu v5e1 --timeout 900`.
+# Complete run: all four suites and the 23-case op probe finished. Findings: docs/tpu_evidence/2026-12-12-af02440-v5e-discovery-findings.md.
+# Colab sign-in preamble removed.
+
+Tested commit: af02440183134413b240760a5b60e5300869d7d1
+Driver: cannot compare with /root/ManipulaPy/scripts/run_tpu_contract_colab.py (name '__file__' is not defined)
+ERROR: pip's dependency resolver does not currently take into account all the packages that are installed. This behaviour is the source of the following dependency conflicts.
+torch-tpu 0.2.0 requires libtpu>=0.0.50, but you have libtpu 0.0.48.1 which is incompatible.
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+python 3.13.18 | jax 0.11.2 | jaxlib 0.11.2
+libtpu 0.0.48.1
+devices [TpuDevice(id=0, process_index=0, coords=(0,0,0), core_on_chip=0)]
+
+=================== suite: contract
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+tests/test_tpu_contract.py::test_running_on_real_tpu
+tests/test_tpu_contract.py::test_float64_jit_executes_on_tpu
+tests/test_tpu_contract.py::test_matmul_real_dtype_contract[float32]
+tests/test_tpu_contract.py::test_matmul_real_dtype_contract[float64]
+tests/test_tpu_contract.py::test_matmul_real_dtype_contract[int64]
+tests/test_tpu_contract.py::test_svd_float64_matches_numpy
+tests/test_tpu_contract.py::test_solve_float64_matches_numpy
+tests/test_tpu_contract.py::test_inverse_operations_float64_match_numpy[inv]
+tests/test_tpu_contract.py::test_inverse_operations_float64_match_numpy[pinv]
+tests/test_tpu_contract.py::test_pinv_float64_of_a_singular_jacobian_matches_numpy[space]
+tests/test_tpu_contract.py::test_pinv_float64_of_a_singular_jacobian_matches_numpy[body]
+tests/test_tpu_contract.py::test_robot_kinematics_match_numpy[fk]
+tests/test_tpu_contract.py::test_robot_kinematics_match_numpy[jacobian]
+tests/test_tpu_contract.py::test_panda_mass_matrix_matches_stored_golden
+tests/test_tpu_contract.py::test_panda_inverse_dynamics_matches_stored_golden
+tests/test_tpu_contract.py::test_jitted_forward_kinematics_matches_numpy_reference
+tests/test_tpu_contract.py::test_jacrev_forward_kinematics_runs_on_tpu
+tests/test_tpu_contract.py::test_complex_input_fails_before_tpu_transfer
+tests/test_tpu_contract.py::test_complex_source_cannot_be_masked_by_requested_real_dtype[array]
+tests/test_tpu_contract.py::test_complex_source_cannot_be_masked_by_requested_real_dtype[asarray]
+tests/test_tpu_contract.py::test_int64_matmul_is_exact_for_large_values_on_tpu
+tests/test_tpu_contract.py::test_int64_matmul_vector_and_batched_shapes_on_tpu
+tests/test_tpu_contract.py::test_float32_pinv_runs_and_matches_numpy_on_tpu
+
+23 tests collected in 1.26s
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+benchmark: 5.3.1 (defaults: timer=time.perf_counter disable_gc=False min_rounds=5 min_time=0.000005 max_time=1.0 calibration_precision=10 warmup=False warmup_iterations=100000)
+rootdir: /root/ManipulaPy
+configfile: pyproject.toml
+plugins: benchmark-5.3.1, timeout-2.4.0, xvfb-3.1.1, mock-3.17.0, cov-7.1.0, anyio-4.16.0, platformdirs-4.14.9
+timeout: 900.0s
+timeout method: thread
+timeout func_only: False
+collected 23 items
+
+tests/test_tpu_contract.py .........FF............                       [100%]
+
+=================================== FAILURES ===================================
+________ test_pinv_float64_of_a_singular_jacobian_matches_numpy[space] _________
+tests/test_tpu_contract.py:167: in test_pinv_float64_of_a_singular_jacobian_matches_numpy
+    assert_close(
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=0.0001, atol=0.0001
+E   
+E   nan location mismatch:
+E    ACTUAL: array([[nan, nan, nan, nan, nan, nan],
+E          [nan, nan, nan, nan, nan, nan],
+E          [nan, nan, nan, nan, nan, nan],...
+E    DESIRED: array([[ 0.000000e+00,  5.923819e-02,  2.528431e-01,  8.673235e-02,
+E            1.292312e-01, -3.574424e-02],
+E          [ 0.000000e+00,  1.453373e+00,  3.035632e-02,  1.395861e+00,...
+_________ test_pinv_float64_of_a_singular_jacobian_matches_numpy[body] _________
+tests/test_tpu_contract.py:167: in test_pinv_float64_of_a_singular_jacobian_matches_numpy
+    assert_close(
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=0.0001, atol=0.0001
+E   
+E   Mismatched elements: 44 / 48 (91.7%)
+E   First 5 mismatches are at indices:
+E    [0, 0]: -30991175955516.25 (ACTUAL), -0.013545538702664025 (DESIRED)
+E    [0, 1]: -30991175955489.938 (ACTUAL), 0.013545538702676153 (DESIRED)
+E    [0, 2]: -0.8115275791516545 (ACTUAL), -0.24147074092105372 (DESIRED)
+E    [0, 3]: -7.556293179492613 (ACTUAL), 0.15270928781064175 (DESIRED)
+E    [0, 4]: 0.8745377789929574 (ACTUAL), -0.030051225311948055 (DESIRED)
+E   Max absolute difference among violations: 3.0991176e+13
+E   Max relative difference among violations: 2.28792495e+15
+E    ACTUAL: array([[-3.099118e+13, -3.099118e+13, -8.115276e-01, -7.556293e+00,
+E            8.745378e-01,  6.553692e-01],
+E          [ 1.259144e+12,  1.259144e+12,  1.142299e-01,  2.275922e+00,...
+E    DESIRED: array([[-1.354554e-02,  1.354554e-02, -2.414707e-01,  1.527093e-01,
+E           -3.005123e-02,  3.574424e-02],
+E          [-2.415706e-01,  2.415706e-01,  9.106897e-02,  1.962712e+00,...
+------------ generated xml file: /root/ManipulaPy/tpu-contract.xml -------------
+============================= slowest 10 durations =============================
+21.85s call     tests/test_tpu_contract.py::test_float32_pinv_runs_and_matches_numpy_on_tpu
+16.64s call     tests/test_tpu_contract.py::test_panda_inverse_dynamics_matches_stored_golden
+12.59s call     tests/test_tpu_contract.py::test_pinv_float64_of_a_singular_jacobian_matches_numpy[space]
+9.46s call     tests/test_tpu_contract.py::test_svd_float64_matches_numpy
+9.29s call     tests/test_tpu_contract.py::test_inverse_operations_float64_match_numpy[pinv]
+4.90s call     tests/test_tpu_contract.py::test_panda_mass_matrix_matches_stored_golden
+2.83s call     tests/test_tpu_contract.py::test_jacrev_forward_kinematics_runs_on_tpu
+2.73s call     tests/test_tpu_contract.py::test_jitted_forward_kinematics_matches_numpy_reference
+2.00s call     tests/test_tpu_contract.py::test_robot_kinematics_match_numpy[fk]
+0.80s call     tests/test_tpu_contract.py::test_solve_float64_matches_numpy
+=========================== short test summary info ============================
+FAILED tests/test_tpu_contract.py::test_pinv_float64_of_a_singular_jacobian_matches_numpy[space]
+FAILED tests/test_tpu_contract.py::test_pinv_float64_of_a_singular_jacobian_matches_numpy[body]
+=================== 2 failed, 21 passed in 88.02s (0:01:28) ====================
+JUnit validation passed: /root/ManipulaPy/tpu-contract.xml reports zero skipped tests
+
+=================== suite: freeze
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+tests/test_public_api_freeze.py::test_public_api_return_contract
+tests/test_public_api_freeze.py::test_normaliser_collapses_numpy_shape_spellings
+tests/test_public_api_freeze.py::test_normaliser_collapses_rendered_signatures_across_numpy_versions
+tests/test_public_api_freeze.py::test_normaliser_is_a_noop_on_the_checked_in_golden
+tests/test_public_api_freeze.py::test_normaliser_still_reports_real_signature_drift
+tests/test_public_api_freeze.py::test_annotation_facet_reports_hand_written_ndarray_respelling
+tests/test_public_api_freeze.py::test_annotation_facet_separates_every_collapsed_shape_spelling
+tests/test_public_api_freeze.py::test_annotation_facet_survives_a_reflowed_annotation
+tests/test_public_api_freeze.py::test_annotation_facet_carries_no_numpy_version_variant_text
+tests/test_public_api_freeze.py::test_annotation_facet_is_frozen_for_every_symbol
+tests/test_public_api_freeze.py::test_annotation_sources_degrades_visibly_without_retrievable_source
+
+11 tests collected in 0.28s
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+benchmark: 5.3.1 (defaults: timer=time.perf_counter disable_gc=False min_rounds=5 min_time=0.000005 max_time=1.0 calibration_precision=10 warmup=False warmup_iterations=100000)
+rootdir: /root/ManipulaPy
+configfile: pyproject.toml
+plugins: benchmark-5.3.1, timeout-2.4.0, xvfb-3.1.1, mock-3.17.0, cov-7.1.0, anyio-4.16.0, platformdirs-4.14.9
+timeout: 900.0s
+timeout method: thread
+timeout func_only: False
+collected 11 items
+
+tests/test_public_api_freeze.py ...........                              [100%]
+
+------------- generated xml file: /root/ManipulaPy/tpu-freeze.xml --------------
+============================= slowest 10 durations =============================
+2.56s call     tests/test_public_api_freeze.py::test_public_api_return_contract
+
+(9 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 11 passed in 2.83s ==============================
+JUnit validation passed: /root/ManipulaPy/tpu-freeze.xml reports zero skipped tests
+
+=================== suite: callsites
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+tests/test_jax_call_sites.py::test_workspace_heuristic_guess_builds_a_vector_under_jax
+tests/test_jax_call_sites.py::test_workspace_heuristic_guess_keeps_float64_for_a_float32_pose
+tests/test_jax_call_sites.py::test_random_and_midpoint_guesses_build_vectors_under_jax
+tests/test_jax_call_sites.py::test_midpoint_of_limits_leaves_open_limits_at_zero
+tests/test_jax_call_sites.py::test_clip_to_limits_accepts_a_backend_array_under_jax
+tests/test_jax_call_sites.py::test_clip_to_limits_keeps_a_host_numpy_seed_on_the_host
+tests/test_jax_call_sites.py::test_clip_to_limits_preserves_the_input_dtype[float32]
+tests/test_jax_call_sites.py::test_clip_to_limits_preserves_the_input_dtype[float64]
+tests/test_jax_call_sites.py::test_clip_to_limits_preserves_the_input_dtype[int64]
+tests/test_jax_call_sites.py::test_pinv_float32_cutoff_matches_numpy
+tests/test_jax_call_sites.py::test_clip_to_limits_ignores_limits_beyond_the_vector
+tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_runs_under_jax
+tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_weighted_twist_scales_both_halves
+tests/test_jax_call_sites.py::test_identity_row_reproduces_the_one_hot_axis[0]
+tests/test_jax_call_sites.py::test_identity_row_reproduces_the_one_hot_axis[1]
+tests/test_jax_call_sites.py::test_identity_row_reproduces_the_one_hot_axis[2]
+tests/test_jax_call_sites.py::test_trac_ik_dls_solver_matches_numpy_under_jax
+tests/test_jax_call_sites.py::test_trac_ik_solve_runs_through_the_slsqp_boundary_under_jax
+tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[x]
+tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[y]
+tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[z]
+tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k0]
+tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k1]
+tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k2]
+tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[fk]
+tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[jacobian]
+tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[mass_matrix]
+tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[gravity_forces]
+tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[velocity_quadratic_forces]
+tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[inverse_dynamics]
+tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[forward_dynamics]
+tests/test_jax_call_sites.py::test_extract_screw_list_matches_numpy_under_jax
+tests/test_jax_call_sites.py::test_adaptive_control_runs_under_jax
+tests/test_jax_call_sites.py::test_condition_number_keeps_a_host_seed_on_the_host
+tests/test_jax_call_sites.py::test_singularity_metrics_match_numpy_under_jax[condition_number]
+tests/test_jax_call_sites.py::test_singularity_metrics_match_numpy_under_jax[near_singularity_detection]
+tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_exact_half_turn_branch[axis0]
+tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_exact_half_turn_branch[axis1]
+tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_exact_half_turn_branch[axis2]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_avoids_dot_general
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_is_exact_for_large_values
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_handles_vector_and_batched_shapes
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_under_jit
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa0-sb0-False]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa0-sb0-True]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa1-sb1-False]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa1-sb1-True]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa2-sb2-False]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa2-sb2-True]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa3-sb3-False]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa3-sb3-True]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa4-sb4-False]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa4-sb4-True]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa5-sb5-False]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa5-sb5-True]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa6-sb6-False]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa6-sb6-True]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa7-sb7-False]
+tests/test_jax_call_sites.py::test_tpu_int64_matmul_rejects_mismatched_contraction[sa7-sb7-True]
+tests/test_jax_call_sites.py::test_matmul_routing_is_tpu_and_int64_only
+tests/test_jax_call_sites.py::test_tpu_float32_pinv_matches_numpy_shapes_and_cutoff
+tests/test_jax_call_sites.py::test_tpu_float32_pinv_under_jit
+tests/test_jax_call_sites.py::test_tpu_float32_pinv_is_differentiable
+tests/test_jax_call_sites.py::test_float64_pinv_is_not_rerouted_on_tpu
+
+64 tests collected in 1.35s
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+benchmark: 5.3.1 (defaults: timer=time.perf_counter disable_gc=False min_rounds=5 min_time=0.000005 max_time=1.0 calibration_precision=10 warmup=False warmup_iterations=100000)
+rootdir: /root/ManipulaPy
+configfile: pyproject.toml
+plugins: benchmark-5.3.1, timeout-2.4.0, xvfb-3.1.1, mock-3.17.0, cov-7.1.0, anyio-4.16.0, platformdirs-4.14.9
+timeout: 900.0s
+timeout method: thread
+timeout func_only: False
+collected 64 items
+
+tests/test_jax_call_sites.py ...........FF...............FFF.....F...... [ 67%]
+.....................                                                    [100%]
+
+=================================== FAILURES ===================================
+_______________ test_iterative_inverse_kinematics_runs_under_jax _______________
+tests/test_jax_call_sites.py:317: in test_iterative_inverse_kinematics_runs_under_jax
+    assert_close(
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=1e-06, atol=1e-07
+E   
+E   Mismatched elements: 2 / 3 (66.7%)
+E   Mismatch at indices:
+E    [1]: -0.2999989085857172 (ACTUAL), -0.299999671992836 (DESIRED)
+E    [2]: 0.3999991566555483 (ACTUAL), 0.39999974145112477 (DESIRED)
+E   Max absolute difference among violations: 7.63407119e-07
+E   Max relative difference among violations: 2.54469318e-06
+E    ACTUAL: array([ 0.2     , -0.299999,  0.399999])
+E    DESIRED: array([ 0.2, -0.3,  0.4])
+_____ test_iterative_inverse_kinematics_weighted_twist_scales_both_halves ______
+tests/test_jax_call_sites.py:343: in test_iterative_inverse_kinematics_weighted_twist_scales_both_halves
+    assert_close(
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=1e-06, atol=1e-07
+E   
+E   Mismatched elements: 2 / 3 (66.7%)
+E   Mismatch at indices:
+E    [1]: -0.2999986133301291 (ACTUAL), -0.2999993483983766 (DESIRED)
+E    [2]: 0.39999896028152815 (ACTUAL), 0.3999995095919698 (DESIRED)
+E   Max absolute difference among violations: 7.35068247e-07
+E   Max relative difference among violations: 2.45023281e-06
+E    ACTUAL: array([ 0.2     , -0.299999,  0.399999])
+E    DESIRED: array([ 0.2     , -0.299999,  0.4     ])
+______ test_core_math_matches_numpy_under_jax[velocity_quadratic_forces] _______
+tests/test_jax_call_sites.py:581: in test_core_math_matches_numpy_under_jax
+    assert_close(observed, expected, rtol=1e-8, atol=1e-10, tier="standard")
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=1e-06, atol=1e-07
+E   
+E   Mismatched elements: 3 / 3 (100%)
+E   Mismatch at indices:
+E    [0]: 0.04255755408688611 (ACTUAL), 0.04126585673988603 (DESIRED)
+E    [1]: -0.023120148372954258 (ACTUAL), -0.021836777081320202 (DESIRED)
+E    [2]: -0.026992399678737927 (ACTUAL), -0.027516107042879767 (DESIRED)
+E   Max absolute difference among violations: 0.0012917
+E   Max relative difference among violations: 0.05877109
+E    ACTUAL: array([ 0.042558, -0.02312 , -0.026992])
+E    DESIRED: array([ 0.041266, -0.021837, -0.027516])
+___________ test_core_math_matches_numpy_under_jax[inverse_dynamics] ___________
+tests/test_jax_call_sites.py:581: in test_core_math_matches_numpy_under_jax
+    assert_close(observed, expected, rtol=1e-8, atol=1e-10, tier="standard")
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=1e-06, atol=1e-07
+E   
+E   Mismatched elements: 3 / 3 (100%)
+E   Mismatch at indices:
+E    [0]: -0.9405698985245152 (ACTUAL), -0.9418615949192568 (DESIRED)
+E    [1]: -1.357447903991737 (ACTUAL), -1.3561645412832892 (DESIRED)
+E    [2]: -1.5159546736751608 (ACTUAL), -1.5164783876016157 (DESIRED)
+E   Max absolute difference among violations: 0.0012917
+E   Max relative difference among violations: 0.00137143
+E    ACTUAL: array([-0.94057 , -1.357448, -1.515955])
+E    DESIRED: array([-0.941862, -1.356165, -1.516478])
+___________ test_core_math_matches_numpy_under_jax[forward_dynamics] ___________
+tests/test_jax_call_sites.py:581: in test_core_math_matches_numpy_under_jax
+    assert_close(observed, expected, rtol=1e-8, atol=1e-10, tier="standard")
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=1e-06, atol=1e-07
+E   
+E   Mismatched elements: 3 / 3 (100%)
+E   Mismatch at indices:
+E    [0]: 16.752465588204018 (ACTUAL), 16.759969554268565 (DESIRED)
+E    [1]: 4.862864837274344 (ACTUAL), 4.863630855037155 (DESIRED)
+E    [2]: 23.743150397023385 (ACTUAL), 23.752744064504764 (DESIRED)
+E   Max absolute difference among violations: 0.00959367
+E   Max relative difference among violations: 0.00044773
+E    ACTUAL: array([16.752466,  4.862865, 23.74315 ])
+E    DESIRED: array([16.75997 ,  4.863631, 23.752744])
+_______ test_iterative_inverse_kinematics_exact_half_turn_branch[axis0] ________
+tests/test_jax_call_sites.py:698: in test_iterative_inverse_kinematics_exact_half_turn_branch
+    assert_close(theta_jax, theta_np, rtol=1e-9, atol=1e-12, tier="near_singular")
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=0.0001, atol=0.0001
+E   
+E   Mismatched elements: 3 / 3 (100%)
+E   Mismatch at indices:
+E    [0]: 0.11721136376000216 (ACTUAL), 0.12565079371651913 (DESIRED)
+E    [1]: -0.1883170111971424 (ACTUAL), -0.18538554068171095 (DESIRED)
+E    [2]: 0.7496755628510039 (ACTUAL), 1.049503231943904 (DESIRED)
+E   Max absolute difference among violations: 0.29982767
+E   Max relative difference among violations: 0.28568532
+E    ACTUAL: array([ 0.117211, -0.188317,  0.749676])
+E    DESIRED: array([ 0.125651, -0.185386,  1.049503])
+------------ generated xml file: /root/ManipulaPy/tpu-callsites.xml ------------
+============================= slowest 10 durations =============================
+26.10s call     tests/test_jax_call_sites.py::test_tpu_float32_pinv_under_jit
+22.02s call     tests/test_jax_call_sites.py::test_tpu_float32_pinv_matches_numpy_shapes_and_cutoff
+15.85s call     tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_runs_under_jax
+11.69s call     tests/test_jax_call_sites.py::test_pinv_float32_cutoff_matches_numpy
+11.24s call     tests/test_jax_call_sites.py::test_tpu_float32_pinv_is_differentiable
+7.31s call     tests/test_jax_call_sites.py::test_condition_number_keeps_a_host_seed_on_the_host
+2.54s call     tests/test_jax_call_sites.py::test_trac_ik_solve_runs_through_the_slsqp_boundary_under_jax
+1.78s call     tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[forward_dynamics]
+1.39s call     tests/test_jax_call_sites.py::test_adaptive_control_runs_under_jax
+1.38s call     tests/test_jax_call_sites.py::test_workspace_heuristic_guess_builds_a_vector_under_jax
+=========================== short test summary info ============================
+FAILED tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_runs_under_jax
+FAILED tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_weighted_twist_scales_both_halves
+FAILED tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[velocity_quadratic_forces]
+FAILED tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[inverse_dynamics]
+FAILED tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[forward_dynamics]
+FAILED tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_exact_half_turn_branch[axis0]
+=================== 6 failed, 58 passed in 110.77s (0:01:50) ===================
+JUnit validation passed: /root/ManipulaPy/tpu-callsites.xml reports zero skipped tests
+
+=================== suite: gradients
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[zero]
+tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[pi-over-two]
+tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[pi]
+tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-a]
+tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-b]
+tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[x-zero]
+tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[z-zero]
+tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[x-pi]
+tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[z-pi]
+tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[x-low]
+tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[z-mid]
+tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[arbitrary-high]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.0-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.0-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[5e-07-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[5e-07-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[9.99e-07-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[9.99e-07-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1e-06-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1e-06-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1.01e-06-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1.01e-06-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.001-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.001-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.01-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.01-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.0999-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.0999-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1001-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1001-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1.0-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1.0-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[2.0-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[2.0-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[3.0-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[3.0-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[1e-08-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[1e-08-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[0.0001-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[0.0001-logm-jax]
+tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[0.0-MatrixLog6-jax]
+tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[0.0-logm-jax]
+tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[0.0-jax]
+tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[5e-07-jax]
+tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[1e-06-jax]
+tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[1e-05-jax]
+tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[0.001-jax]
+tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[1.0-jax]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_matches_finite_difference[zero]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_matches_finite_difference[pi-over-two]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_matches_finite_difference[random-a]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_matches_finite_difference[random-b]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_matches_finite_difference[random-c]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_zero_velocity[zero]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_zero_velocity[pi-over-two]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_zero_velocity[random-a]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_zero_velocity[random-b]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_zero_velocity[random-c]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_nonzero_velocity
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_mass_matrix_cache_is_bypassed_under_jax
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_is_correct_at_exactly_zero_angle
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[0.0]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[1e-08]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[1e-06]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[0.0001]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[0.001]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[0.01]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[0.0]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[5e-07]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[1e-06]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[0.001]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[0.5]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[0.0]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[5e-07]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[9.99e-07]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[1e-06]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[1.01e-06]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[0.001]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[0.01]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[0.0999]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[0.1]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_in_the_exact_branch[0.1001]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_in_the_exact_branch[0.5]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_in_the_exact_branch[1.5]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_in_the_exact_branch[3.0]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_has_the_right_value_near_pi[0.01-0.0001]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_has_the_right_value_near_pi[0.0001-1e-06]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_is_finite_at_the_half_turn[1e-08]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_is_finite_at_the_half_turn[0.0]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_at_zero_is_exact
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_extrapolate_from_current_gradient_keeps_the_angular_part
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_condition_number_gradient_matches_finite_difference
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_finite_at_exactly_pi[axis0]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_finite_at_exactly_pi[axis1]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_finite_at_exactly_pi[axis2]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_finite_at_exactly_pi[axis3]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_finite_at_exactly_pi[axis4]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_rotation_logm_gradient_is_finite_at_exactly_pi[axis0]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_rotation_logm_gradient_is_finite_at_exactly_pi[axis1]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_rotation_logm_gradient_is_finite_at_exactly_pi[axis2]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_rotation_logm_gradient_is_finite_at_exactly_pi[axis3]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_rotation_logm_gradient_is_finite_at_exactly_pi[axis4]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_near_pi_matches_finite_difference[1e-07]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_near_pi_matches_finite_difference[1e-05]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_near_pi_matches_finite_difference[0.001]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[1e-08]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[1e-06]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[1.001e-06]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[1e-05]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[0.0001]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[0.001]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[0.01]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_survives_jit[zero]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_survives_jit[pi-over-two]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_survives_jit[random-a]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_survives_jit[random-b]
+tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_survives_jit[random-c]
+
+119/261 tests collected (142 deselected) in 0.09s
+
+============================================================
+ManipulaPy Test Suite
+============================================================
+Python: 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+NumPy: 2.4.6
+
+Dependency Status:
+  ❌ CUDA/Numba
+  ❌ CuPy
+  ❌ OpenCV
+  ❌ PyBullet
+  ❌ YOLO
+  ✅ Scikit-learn
+  ❌ PyTorch
+============================================================
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+benchmark: 5.3.1 (defaults: timer=time.perf_counter disable_gc=False min_rounds=5 min_time=0.000005 max_time=1.0 calibration_precision=10 warmup=False warmup_iterations=100000)
+rootdir: /root/ManipulaPy
+configfile: pyproject.toml
+plugins: benchmark-5.3.1, timeout-2.4.0, xvfb-3.1.1, mock-3.17.0, cov-7.1.0, anyio-4.16.0, platformdirs-4.14.9
+timeout: 900.0s
+timeout method: thread
+timeout func_only: False
+collected 261 items / 142 deselected / 119 selected
+
+tests/test_gradient_contract.py ...........F............................ [ 33%]
+....................F..F.....F....F........F..F....FF................... [ 94%]
+.......                                                                  [100%]
+
+=================================== FAILURES ===================================
+_ test_jax_log_gradient_matches_finite_difference_in_smooth_interior[arbitrary-high] _
+tests/test_gradient_contract.py:390: in test_jax_log_gradient_matches_finite_difference_in_smooth_interior
+    assert_close(actual, expected, tier=log_tier(angle), rtol=1e-5, atol=1e-7)
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=1e-05, atol=5e-06
+E   
+E   Mismatched elements: 3 / 3 (100%)
+E   Mismatch at indices:
+E    [0]: 0.408257408091913 (ACTUAL), 0.4082482811806898 (DESIRED)
+E    [1]: 0.816514816183826 (ACTUAL), 0.8164965623613796 (DESIRED)
+E    [2]: -0.408257408091913 (ACTUAL), -0.4082482811806898 (DESIRED)
+E   Max absolute difference among violations: 1.82538224e-05
+E   Max relative difference among violations: 2.23562759e-05
+E    ACTUAL: array([ 0.408257,  0.816515, -0.408257])
+E    DESIRED: array([ 0.408248,  0.816497, -0.408248])
+_ TestJaxProductionGradientContract.test_inverse_dynamics_jacobian_nonzero_velocity _
+tests/test_gradient_contract.py:1048: in test_inverse_dynamics_jacobian_nonzero_velocity
+    assert_close(actual, expected, tier="log_grad", rtol=1e-5, atol=1e-7)
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=1e-05, atol=5e-06
+E   
+E   Mismatched elements: 2 / 4 (50%)
+E   Mismatch at indices:
+E    [0, 1]: 7.586544280374568 (ACTUAL), 7.587373962891775 (DESIRED)
+E    [1, 1]: 7.484478162186264 (ACTUAL), 7.4843816086911374 (DESIRED)
+E   Max absolute difference among violations: 0.00082968
+E   Max relative difference among violations: 0.00010935
+E    ACTUAL: array([[1.449185, 7.586544],
+E          [8.23424 , 7.484478]])
+E    DESIRED: array([[1.44919 , 7.587374],
+E          [8.234246, 7.484382]])
+_ TestJaxProductionGradientContract.test_matrix_log3_gradient_is_correct_near_the_identity[0.0] _
+tests/test_gradient_contract.py:1110: in test_matrix_log3_gradient_is_correct_near_the_identity
+    assert np.all(np.isfinite(actual)), f"non-finite gradient: {actual}"
+E   AssertionError: non-finite gradient: [nan nan nan]
+E   assert np.False_
+E    +  where np.False_ = <function all at 0x7b1f70b553b0>(array([False, False, False]))
+E    +    where <function all at 0x7b1f70b553b0> = np.all
+E    +    and   array([False, False, False]) = <ufunc 'isfinite'>(array([nan, nan, nan]))
+E    +      where <ufunc 'isfinite'> = np.isfinite
+_ TestJaxProductionGradientContract.test_matrix_log6_gradient_recovers_the_screw[0.0] _
+tests/test_gradient_contract.py:1143: in test_matrix_log6_gradient_recovers_the_screw
+    assert np.all(np.isfinite(grad))
+E   AssertionError: assert np.False_
+E    +  where np.False_ = <function all at 0x7b1f70b553b0>(array([False, False, False, False, False, False]))
+E    +    where <function all at 0x7b1f70b553b0> = np.all
+E    +    and   array([False, False, False, False, False, False]) = <ufunc 'isfinite'>(array([nan, nan, nan, nan, nan, nan]))
+E    +      where <ufunc 'isfinite'> = np.isfinite
+_ TestJaxProductionGradientContract.test_matrix_log6_translational_gradient_with_fixed_translation[0.0] _
+tests/test_gradient_contract.py:1184: in test_matrix_log6_translational_gradient_with_fixed_translation
+    assert np.all(np.isfinite(actual))
+E   AssertionError: assert np.False_
+E    +  where np.False_ = <function all at 0x7b1f70b553b0>(array([False, False, False, False, False, False]))
+E    +    where <function all at 0x7b1f70b553b0> = np.all
+E    +    and   array([False, False, False, False, False, False]) = <ufunc 'isfinite'>(array([nan, nan, nan, nan, nan, nan]))
+E    +      where <ufunc 'isfinite'> = np.isfinite
+_ TestJaxProductionGradientContract.test_matrix_log6_translational_gradient_in_the_exact_branch[0.1001] _
+tests/test_gradient_contract.py:1222: in test_matrix_log6_translational_gradient_in_the_exact_branch
+    assert_close(actual, expected, tier=log_tier(theta_val), rtol=1e-5, atol=1e-6)
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=1e-05, atol=5e-06
+E   
+E   Mismatched elements: 1 / 6 (16.7%)
+E   Mismatch at index:
+E    [4]: -0.1799910935890756 (ACTUAL), -0.17997331084318444 (DESIRED)
+E   Max absolute difference among violations: 1.77827459e-05
+E   Max relative difference among violations: 9.88076832e-05
+E    ACTUAL: array([ 0.      ,  0.      ,  1.      , -0.60667 , -0.179991,  0.      ])
+E    DESIRED: array([ 0.      ,  0.      ,  1.      , -0.606676, -0.179973,  0.      ])
+_ TestJaxProductionGradientContract.test_matrix_log6_translational_gradient_in_the_exact_branch[3.0] _
+tests/test_gradient_contract.py:1222: in test_matrix_log6_translational_gradient_in_the_exact_branch
+    assert_close(actual, expected, tier=log_tier(theta_val), rtol=1e-5, atol=1e-6)
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=1e-05, atol=5e-06
+E   
+E   Mismatched elements: 3 / 6 (50%)
+E   Mismatch at indices:
+E    [2]: 0.9999795868825458 (ACTUAL), 0.9999999996734842 (DESIRED)
+E    [3]: -0.8873073316335649 (ACTUAL), -0.8873257053787497 (DESIRED)
+E    [4]: 0.661962821133784 (ACTUAL), 0.6619771168392408 (DESIRED)
+E   Max absolute difference among violations: 2.04127909e-05
+E   Max relative difference among violations: 2.15954677e-05
+E    ACTUAL: array([ 0.      ,  0.      ,  0.99998 , -0.887307,  0.661963,  0.      ])
+E    DESIRED: array([ 0.      ,  0.      ,  1.      , -0.887326,  0.661977,  0.      ])
+_ TestJaxProductionGradientContract.test_matrix_log6_translational_gradient_at_zero_is_exact _
+tests/test_gradient_contract.py:1399: in test_matrix_log6_translational_gradient_at_zero_is_exact
+    assert_close(actual[:3], _LOG6_AXIS, tier=tier, rtol=1e-9, atol=1e-12)
+tests/_tpu_tolerance.py:150: in assert_close
+    np.testing.assert_allclose(actual, desired, err_msg=err_msg, **tol)
+E   AssertionError: 
+E   Not equal to tolerance rtol=0.0001, atol=0.0001
+E   
+E   nan location mismatch:
+E    ACTUAL: array([nan, nan, nan])
+E    DESIRED: array([0., 0., 1.])
+_ TestJaxProductionGradientContract.test_extrapolate_from_current_gradient_keeps_the_angular_part _
+tests/test_gradient_contract.py:1437: in test_extrapolate_from_current_gradient_keeps_the_angular_part
+    assert np.all(np.isfinite(grad))
+E   AssertionError: assert np.False_
+E    +  where np.False_ = <function all at 0x7b1f70b553b0>(array([False, False, False, False, False, False]))
+E    +    where <function all at 0x7b1f70b553b0> = np.all
+E    +    and   array([False, False, False, False, False, False]) = <ufunc 'isfinite'>(array([nan, nan, nan, nan, nan, nan]))
+E    +      where <ufunc 'isfinite'> = np.isfinite
+------------ generated xml file: /root/ManipulaPy/tpu-gradients.xml ------------
+============================= slowest 10 durations =============================
+13.90s call     tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_zero_velocity[zero]
+12.76s call     tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_condition_number_gradient_matches_finite_difference
+11.23s call     tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_extrapolate_from_current_gradient_keeps_the_angular_part
+9.40s call     tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[zero]
+7.32s call     tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-b]
+7.28s call     tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[pi-over-two]
+7.21s call     tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[pi]
+7.17s call     tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-a]
+4.52s call     tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_mass_matrix_cache_is_bypassed_under_jax
+3.71s call     tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[x-low]
+=========================== short test summary info ============================
+FAILED tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[arbitrary-high]
+FAILED tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_nonzero_velocity
+FAILED tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[0.0]
+FAILED tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[0.0]
+FAILED tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[0.0]
+FAILED tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_in_the_exact_branch[0.1001]
+FAILED tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_in_the_exact_branch[3.0]
+FAILED tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_at_zero_is_exact
+FAILED tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_extrapolate_from_current_gradient_keeps_the_angular_part
+========== 9 failed, 110 passed, 142 deselected in 144.90s (0:02:24) ===========
+JUnit validation passed: /root/ManipulaPy/tpu-gradients.xml reports zero skipped tests
+
+=================== op probe (informational)
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=4.97e-08
+float32 matmul             ok rel_err=4.97e-08
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=1.24e-07
+float32 inv(spd)           ok rel_err=1.24e-07
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=1.44e-07
+float32 solve(spd)         ok rel_err=1.44e-07
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=7.02e-04
+float32 solve(ill)         ok rel_err=7.02e-04
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=5.55e-08
+float32 cholesky           ok rel_err=5.55e-08
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=1.10e-07
+float32 qr.R               ok rel_err=1.10e-07
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=7.72e-08
+float32 svd.s              ok rel_err=7.72e-08
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+F1213 00:16:41.771009   12942 shape.h:847] Check failed: buffer != nullptr ((null) vs. (null)) 
+*** Check failure stack trace: ***
+    @     0x7ae3de794bd4  absl::log_internal::LogMessage::SendToLog()
+    @     0x7ae3de794b98  absl::log_internal::LogMessage::Flush()
+    @     0x7ae3d31a9875  std::__u::__function::__policy_func<>::__call_func<>()
+    @     0x7ae3dbc90103  xla::PostOrderDFS<>()
+    @     0x7ae3dbc8ceaa  xla::HloInstruction::Accept<>()
+    @     0x7ae3cd69e1e3  xla::HloComputation::Accept<>()
+    @     0x7ae3d31a798c  xla::TransposeFolding::RunImpl()
+    @     0x7ae3dbbd8417  xla::HloPassInterface::Run()
+    @     0x7ae3d9e9a041  xla::HloPassPipeline::RunPassesInternal<>()
+    @     0x7ae3d9e99555  xla::HloPassPipeline::RunImpl()
+    @     0x7ae3cf89212a  xla::HloPassFix<>::RunOnChangedComputationsOnce()
+    @     0x7ae3cf891a12  xla::HloPassFix<>::RunToFixPoint()
+    @     0x7ae3cf8915dd  xla::HloPassFix<>::RunImpl()
+    @     0x7ae3dbbd8417  xla::HloPassInterface::Run()
+    @     0x7ae3d9e9a041  xla::HloPassPipeline::RunPassesInternal<>()
+    @     0x7ae3d9e99555  xla::HloPassPipeline::RunImpl()
+    @     0x7ae3dbbd8417  xla::HloPassInterface::Run()
+    @     0x7ae3cf883885  xla::jellyfish::(anonymous namespace)::HloOptimizeThroughLayoutAssignment()::$_0::operator()()
+    @     0x7ae3d6f89ff3  absl::internal_any_invocable::LocalInvoker<>()
+    @     0x7ae3de5bbaf6  Thread::ThreadBody()
+    @     0x7ae439e73b64  (unknown)
+    @     0x7ae439f00e8c  (unknown)
+https://symbolize.stripped_domain/r/?trace=7ae3de794bd3,7ae3de794b97,7ae3d31a9874,7ae3dbc90102,7ae3dbc8cea9,7ae3cd69e1e2,7ae3d31a798b,7ae3dbbd8416,7ae3d9e9a040,7ae3d9e99554,7ae3cf892129,7ae3cf891a11,7ae3cf8915dc,7ae3dbbd8416,7ae3d9e9a040,7ae3d9e99554,7ae3dbbd8416,7ae3cf883884,7ae3d6f89ff2,7ae3de5bbaf5,7ae439e73b63,7ae439f00e8b&map= 
+https://symbolize.stripped_domain/r/?trace=7ae439e75bec,7ae439e1c32f,7ae439e1c27d,7ae439dff8fe,7ae3dea7f80b,7ae3de794c38,7ae3de794b97,7ae3d31a9874,7ae3dbc90102,7ae3dbc8cea9,7ae3cd69e1e2,7ae3d31a798b,7ae3dbbd8416,7ae3d9e9a040,7ae3d9e99554,7ae3cf892129,7ae3cf891a11,7ae3cf8915dc,7ae3dbbd8416,7ae3d9e9a040,7ae3d9e99554,7ae3dbbd8416,7ae3cf883884,7ae3d6f89ff2,7ae3de5bbaf5,7ae439e73b63,7ae439f00e8b&map= 
+*** SIGABRT received by PID 12713 (TID 12942) on cpu 0, si_code=-6, from PID 12713; ***
+E1213 00:16:41.859012   12942 coredump_hook.cc:309] RAW: Remote crash data gathering hook invoked.
+E1213 00:16:41.859022   12942 client.cc:261] RAW: Coroner client retries enabled, will retry for up to 30 sec.
+E1213 00:16:41.859025   12942 coredump_hook.cc:404] RAW: Sending fingerprint to remote end.
+E1213 00:16:41.859036   12942 coredump_hook.cc:414] RAW: Cannot send fingerprint to Coroner: [NOT_FOUND] stat failed on crash reporting socket /var/google/services/logmanagerd/remote_coredump.socket (Is the listener running?): No such file or directory
+E1213 00:16:41.859038   12942 coredump_hook.cc:466] RAW: Dumping core locally.
+F1213 00:16:41.771009   12942 shape.h:847] Check failed: buffer != nullptr ((null) vs. (null)) 
+E1213 00:16:43.936039   12942 process_state.cc:794] RAW: Raising signal 6 with default behavior
+float32 svd(full)          CRASH signal 6
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+F1213 00:16:48.577723   13188 shape.h:847] Check failed: buffer != nullptr ((null) vs. (null)) 
+*** Check failure stack trace: ***
+    @     0x78d04a794bd4  absl::log_internal::LogMessage::SendToLog()
+    @     0x78d04a794b98  absl::log_internal::LogMessage::Flush()
+    @     0x78d03f1a9875  std::__u::__function::__policy_func<>::__call_func<>()
+    @     0x78d047c90103  xla::PostOrderDFS<>()
+    @     0x78d047c8ceaa  xla::HloInstruction::Accept<>()
+    @     0x78d03969e1e3  xla::HloComputation::Accept<>()
+    @     0x78d03f1a798c  xla::TransposeFolding::RunImpl()
+    @     0x78d047bd8417  xla::HloPassInterface::Run()
+    @     0x78d045e9a041  xla::HloPassPipeline::RunPassesInternal<>()
+    @     0x78d045e99555  xla::HloPassPipeline::RunImpl()
+    @     0x78d03b89212a  xla::HloPassFix<>::RunOnChangedComputationsOnce()
+    @     0x78d03b891a12  xla::HloPassFix<>::RunToFixPoint()
+    @     0x78d03b8915dd  xla::HloPassFix<>::RunImpl()
+    @     0x78d047bd8417  xla::HloPassInterface::Run()
+    @     0x78d045e9a041  xla::HloPassPipeline::RunPassesInternal<>()
+    @     0x78d045e99555  xla::HloPassPipeline::RunImpl()
+    @     0x78d047bd8417  xla::HloPassInterface::Run()
+    @     0x78d03b883885  xla::jellyfish::(anonymous namespace)::HloOptimizeThroughLayoutAssignment()::$_0::operator()()
+    @     0x78d042f89ff3  absl::internal_any_invocable::LocalInvoker<>()
+    @     0x78d04a5bbaf6  Thread::ThreadBody()
+    @     0x78d0a5474b64  (unknown)
+    @     0x78d0a5501e8c  (unknown)
+https://symbolize.stripped_domain/r/?trace=78d04a794bd3,78d04a794b97,78d03f1a9874,78d047c90102,78d047c8cea9,78d03969e1e2,78d03f1a798b,78d047bd8416,78d045e9a040,78d045e99554,78d03b892129,78d03b891a11,78d03b8915dc,78d047bd8416,78d045e9a040,78d045e99554,78d047bd8416,78d03b883884,78d042f89ff2,78d04a5bbaf5,78d0a5474b63,78d0a5501e8b&map= 
+https://symbolize.stripped_domain/r/?trace=78d0a5476bec,78d0a541d32f,78d0a541d27d,78d0a54008fe,78d04aa7f80b,78d04a794c38,78d04a794b97,78d03f1a9874,78d047c90102,78d047c8cea9,78d03969e1e2,78d03f1a798b,78d047bd8416,78d045e9a040,78d045e99554,78d03b892129,78d03b891a11,78d03b8915dc,78d047bd8416,78d045e9a040,78d045e99554,78d047bd8416,78d03b883884,78d042f89ff2,78d04a5bbaf5,78d0a5474b63,78d0a5501e8b&map= 
+*** SIGABRT received by PID 12958 (TID 13188) on cpu 5, si_code=-6, from PID 12958; ***
+E1213 00:16:48.676502   13188 coredump_hook.cc:309] RAW: Remote crash data gathering hook invoked.
+E1213 00:16:48.676513   13188 client.cc:261] RAW: Coroner client retries enabled, will retry for up to 30 sec.
+E1213 00:16:48.676516   13188 coredump_hook.cc:404] RAW: Sending fingerprint to remote end.
+E1213 00:16:48.676526   13188 coredump_hook.cc:414] RAW: Cannot send fingerprint to Coroner: [NOT_FOUND] stat failed on crash reporting socket /var/google/services/logmanagerd/remote_coredump.socket (Is the listener running?): No such file or directory
+E1213 00:16:48.676529   13188 coredump_hook.cc:466] RAW: Dumping core locally.
+F1213 00:16:48.577723   13188 shape.h:847] Check failed: buffer != nullptr ((null) vs. (null)) 
+E1213 00:16:50.938578   13188 process_state.cc:794] RAW: Raising signal 6 with default behavior
+float32 pinv(ill)          CRASH signal 6
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=1.17e-15
+float64 matmul             ok rel_err=1.17e-15
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=5.44e-15
+float64 inv(spd)           ok rel_err=5.44e-15
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=6.53e-15
+float64 solve(spd)         ok rel_err=6.53e-15
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=4.80e-11
+float64 solve(ill)         ok rel_err=4.80e-11
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=8.28e-15
+float64 cholesky           ok rel_err=8.28e-15
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=6.88e-15
+float64 qr.R               ok rel_err=6.88e-15
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=6.65e-15
+float64 svd.s              ok rel_err=6.65e-15
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=3.64e-09
+float64 svd(full)          ok rel_err=3.64e-09
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok rel_err=7.60e-05
+float64 pinv(ill)          ok rel_err=7.60e-05
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+FAIL JaxRuntimeError: UNIMPLEMENTED: While rewriting computation to not contain X{64|128} element types, XLA encountered an HLO for 
+int64 dot                  FAIL JaxRuntimeError: UNIMPLEMENTED: While rewriting computation to not contain X{64|128} element types, XLA encountered an HLO for
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ok
+int32 dot                  ok
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ManipulaPy 1.4.2 loaded - run ManipulaPy.check_dependencies() for available features (set MANIPULAPY_QUIET=1 to hide this message)
+ok
+JaxBackend.matmul int64    ok
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ManipulaPy 1.4.2 loaded - run ManipulaPy.check_dependencies() for available features (set MANIPULAPY_QUIET=1 to hide this message)
+ok rel_err=1.35e-04
+JaxBackend.pinv float32    ok rel_err=1.35e-04
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+ManipulaPy 1.4.2 loaded - run ManipulaPy.check_dependencies() for available features (set MANIPULAPY_QUIET=1 to hide this message)
+F1213 00:18:35.883085   17025 shape.h:847] Check failed: buffer != nullptr ((null) vs. (null)) 
+*** Check failure stack trace: ***
+    @     0x780cae794bd4  absl::log_internal::LogMessage::SendToLog()
+    @     0x780cae794b98  absl::log_internal::LogMessage::Flush()
+    @     0x780ca31a9875  std::__u::__function::__policy_func<>::__call_func<>()
+    @     0x780cabc90103  xla::PostOrderDFS<>()
+    @     0x780cabc8ceaa  xla::HloInstruction::Accept<>()
+    @     0x780c9d69e1e3  xla::HloComputation::Accept<>()
+    @     0x780ca31a798c  xla::TransposeFolding::RunImpl()
+    @     0x780cabbd8417  xla::HloPassInterface::Run()
+    @     0x780ca9e9a041  xla::HloPassPipeline::RunPassesInternal<>()
+    @     0x780ca9e99555  xla::HloPassPipeline::RunImpl()
+    @     0x780c9f89212a  xla::HloPassFix<>::RunOnChangedComputationsOnce()
+    @     0x780c9f891a12  xla::HloPassFix<>::RunToFixPoint()
+    @     0x780c9f8915dd  xla::HloPassFix<>::RunImpl()
+    @     0x780cabbd8417  xla::HloPassInterface::Run()
+    @     0x780ca9e9a041  xla::HloPassPipeline::RunPassesInternal<>()
+    @     0x780ca9e99555  xla::HloPassPipeline::RunImpl()
+    @     0x780cabbd8417  xla::HloPassInterface::Run()
+    @     0x780c9f883885  xla::jellyfish::(anonymous namespace)::HloOptimizeThroughLayoutAssignment()::$_0::operator()()
+    @     0x780ca6f89ff3  absl::internal_any_invocable::LocalInvoker<>()
+    @     0x780cae5bbaf6  Thread::ThreadBody()
+    @     0x780d0b48db64  (unknown)
+    @     0x780d0b51ae8c  (unknown)
+https://symbolize.stripped_domain/r/?trace=780cae794bd3,780cae794b97,780ca31a9874,780cabc90102,780cabc8cea9,780c9d69e1e2,780ca31a798b,780cabbd8416,780ca9e9a040,780ca9e99554,780c9f892129,780c9f891a11,780c9f8915dc,780cabbd8416,780ca9e9a040,780ca9e99554,780cabbd8416,780c9f883884,780ca6f89ff2,780cae5bbaf5,780d0b48db63,780d0b51ae8b&map= 
+https://symbolize.stripped_domain/r/?trace=780d0b48fbec,780d0b43632f,780d0b43627d,780d0b4198fe,780caea7f80b,780cae794c38,780cae794b97,780ca31a9874,780cabc90102,780cabc8cea9,780c9d69e1e2,780ca31a798b,780cabbd8416,780ca9e9a040,780ca9e99554,780c9f892129,780c9f891a11,780c9f8915dc,780cabbd8416,780ca9e9a040,780ca9e99554,780cabbd8416,780c9f883884,780ca6f89ff2,780cae5bbaf5,780d0b48db63,780d0b51ae8b&map= 
+*** SIGABRT received by PID 16800 (TID 17025) on cpu 14, si_code=-6, from PID 16800; ***
+E1213 00:18:35.971941   17025 coredump_hook.cc:309] RAW: Remote crash data gathering hook invoked.
+E1213 00:18:35.971952   17025 client.cc:261] RAW: Coroner client retries enabled, will retry for up to 30 sec.
+E1213 00:18:35.971956   17025 coredump_hook.cc:404] RAW: Sending fingerprint to remote end.
+E1213 00:18:35.971968   17025 coredump_hook.cc:414] RAW: Cannot send fingerprint to Coroner: [NOT_FOUND] stat failed on crash reporting socket /var/google/services/logmanagerd/remote_coredump.socket (Is the listener running?): No such file or directory
+E1213 00:18:35.971970   17025 coredump_hook.cc:466] RAW: Dumping core locally.
+F1213 00:18:35.883085   17025 shape.h:847] Check failed: buffer != nullptr ((null) vs. (null)) 
+E1213 00:18:38.197807   17025 process_state.cc:794] RAW: Raising signal 6 with default behavior
+JaxBackend.svd float32     CRASH signal 6
+TOL {"test": "tests/test_tpu_contract.py::test_float64_jit_executes_on_tpu", "tier": "standard", "max_abs": 0.0, "max_rel": 0.0, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_svd_float64_matches_numpy", "tier": "standard", "max_abs": 2.4202861936828413e-14, "max_rel": 2.4202861936828413e-14, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_svd_float64_matches_numpy", "tier": "standard", "max_abs": 1.3322676295501878e-14, "max_rel": 3.330669073875469e-15, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_solve_float64_matches_numpy", "tier": "standard", "max_abs": 1.4432899320127035e-15, "max_rel": 2.4054832200211726e-15, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_inverse_operations_float64_match_numpy[inv]", "tier": "standard", "max_abs": 1.6653345369377348e-16, "max_rel": 5.551115123125783e-16, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_inverse_operations_float64_match_numpy[pinv]", "tier": "standard", "max_abs": 8.626060810090763e-09, "max_rel": 2.156516391386513e-08, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_pinv_float64_of_a_singular_jacobian_matches_numpy[space]", "tier": "near_singular", "max_abs": NaN, "max_rel": NaN, "rtol": 0.0001, "atol": 0.0001, "passed": false}
+TOL {"test": "tests/test_tpu_contract.py::test_pinv_float64_of_a_singular_jacobian_matches_numpy[body]", "tier": "near_singular", "max_abs": 30991175955516.24, "max_rel": 2287924949741655.5, "rtol": 0.0001, "atol": 0.0001, "passed": false}
+TOL {"test": "tests/test_tpu_contract.py::test_robot_kinematics_match_numpy[fk]", "tier": "standard", "max_abs": 3.176022711492976e-08, "max_rel": 4.955514015276884e-08, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_robot_kinematics_match_numpy[jacobian]", "tier": "standard", "max_abs": 1.8626452158443385e-08, "max_rel": 3.0871330998939894e-08, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_panda_mass_matrix_matches_stored_golden", "tier": "standard", "max_abs": 2.042810365310288e-14, "max_rel": 17.66722289875295, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_panda_inverse_dynamics_matches_stored_golden", "tier": "standard", "max_abs": 2.1316282072803006e-14, "max_rel": 559657426772415.6, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_jitted_forward_kinematics_matches_numpy_reference", "tier": "standard", "max_abs": 3.176022711492976e-08, "max_rel": 4.955514015276884e-08, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_jacrev_forward_kinematics_runs_on_tpu", "tier": "log_grad", "max_abs": 3.180138641312169e-08, "max_rel": 4.962084771378611e-08, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_float32_pinv_runs_and_matches_numpy_on_tpu", "tier": "standard", "max_abs": 5.960464477539063e-08, "max_rel": 1.3412272604977187e-07, "rtol": 1e-05, "atol": 1e-06, "passed": true}
+TOL {"test": "tests/test_tpu_contract.py::test_float32_pinv_runs_and_matches_numpy_on_tpu", "tier": "standard", "max_abs": 5.960464477539063e-08, "max_rel": 1.1175871561519597e-07, "rtol": 1e-05, "atol": 1e-06, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_workspace_heuristic_guess_builds_a_vector_under_jax", "tier": "standard", "max_abs": 1.490116141589226e-08, "max_rel": 1.8253499095351156e-08, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_random_and_midpoint_guesses_build_vectors_under_jax", "tier": "standard", "max_abs": 0.0, "max_rel": 0.0, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_midpoint_of_limits_leaves_open_limits_at_zero", "tier": "standard", "max_abs": 0.0, "max_rel": 0.0, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_clip_to_limits_accepts_a_backend_array_under_jax", "tier": "standard", "max_abs": 0.0, "max_rel": 0.0, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_clip_to_limits_keeps_a_host_numpy_seed_on_the_host", "tier": "standard", "max_abs": 0.0, "max_rel": 0.0, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_pinv_float32_cutoff_matches_numpy", "tier": "standard", "max_abs": 0.0, "max_rel": 0.0, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_clip_to_limits_ignores_limits_beyond_the_vector", "tier": "standard", "max_abs": 0.0, "max_rel": 0.0, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_runs_under_jax", "tier": "standard", "max_abs": 7.634071187978542e-07, "max_rel": 2.544693178251489e-06, "rtol": 1e-06, "atol": 1e-07, "passed": false}
+TOL {"test": "tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_weighted_twist_scales_both_halves", "tier": "standard", "max_abs": 7.350682474926984e-07, "max_rel": 2.4502328135612578e-06, "rtol": 1e-06, "atol": 1e-07, "passed": false}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_dls_solver_matches_numpy_under_jax", "tier": "standard", "max_abs": 2.6189304058732432e-09, "max_rel": 6.559546277222359e-09, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_solve_runs_through_the_slsqp_boundary_under_jax", "tier": "standard", "max_abs": 1.1079937639602022e-07, "max_rel": 6.2416449915896e-07, "rtol": 1e-06, "atol": 1e-05, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_solve_runs_through_the_slsqp_boundary_under_jax", "tier": "standard", "max_abs": 3.490334107569826e-07, "max_rel": 2.5443133735457925e-06, "rtol": 1e-06, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[x]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[x]", "tier": "near_singular", "max_abs": 3.141593651889707e-10, "max_rel": 1.000000317768732e-10, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[x]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638868556701e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[x]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638867425838e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[x]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[y]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[y]", "tier": "near_singular", "max_abs": 3.141593651889707e-10, "max_rel": 1.000000317768732e-10, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[y]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638868556701e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[y]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638867425838e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[y]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[z]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[z]", "tier": "near_singular", "max_abs": 3.141593651889707e-10, "max_rel": 1.000000317768732e-10, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[z]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638868556701e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[z]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638867425838e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[z]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k0]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k0]", "tier": "near_singular", "max_abs": 2.0106227793803555e-10, "max_rel": 8.000013850694424e-11, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k0]", "tier": "near_singular", "max_abs": 3.774758283725532e-15, "max_rel": 2.770367365073651e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k0]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638867425838e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k0]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k1]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k1]", "tier": "near_singular", "max_abs": 2.0106227793803555e-10, "max_rel": 8.000013850694424e-11, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k1]", "tier": "near_singular", "max_abs": 3.774758283725532e-15, "max_rel": 2.770367365073651e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k1]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638867425838e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k1]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k2]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k2]", "tier": "near_singular", "max_abs": 2.010618338488257e-10, "max_rel": 7.99999971489584e-11, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k2]", "tier": "near_singular", "max_abs": 3.774758283725532e-15, "max_rel": 2.9834725470023927e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k2]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638867425838e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_trac_ik_half_turn_axis_matches_numpy[oblique-k2]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[fk]", "tier": "standard", "max_abs": 3.176022711492976e-08, "max_rel": 4.955514015276884e-08, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[jacobian]", "tier": "standard", "max_abs": 1.8626452158443385e-08, "max_rel": 3.0871330998939894e-08, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[mass_matrix]", "tier": "standard", "max_abs": 9.539559941984521e-08, "max_rel": 9.603364318426277e-08, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[gravity_forces]", "tier": "standard", "max_abs": 1.4618037003089057e-08, "max_rel": 1.1912762728732022e-08, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[velocity_quadratic_forces]", "tier": "standard", "max_abs": 0.0012916973470000759, "max_rel": 0.05877109460131311, "rtol": 1e-06, "atol": 1e-07, "passed": false}
+TOL {"test": "tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[inverse_dynamics]", "tier": "standard", "max_abs": 0.0012916963947415816, "max_rel": 0.001371429095006592, "rtol": 1e-06, "atol": 1e-07, "passed": false}
+TOL {"test": "tests/test_jax_call_sites.py::test_core_math_matches_numpy_under_jax[forward_dynamics]", "tier": "standard", "max_abs": 0.009593667481379242, "max_rel": 0.0004477314854450982, "rtol": 1e-06, "atol": 1e-07, "passed": false}
+TOL {"test": "tests/test_jax_call_sites.py::test_extract_screw_list_matches_numpy_under_jax", "tier": "standard", "max_abs": 1.6653345369377348e-16, "max_rel": 5.551115123125783e-16, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_condition_number_keeps_a_host_seed_on_the_host", "tier": "standard", "max_abs": 6.315756806429818e-10, "max_rel": 4.707103110328016e-10, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_singularity_metrics_match_numpy_under_jax[condition_number]", "tier": "standard", "max_abs": 6.315756806429818e-10, "max_rel": 4.707103110328016e-10, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_singularity_metrics_match_numpy_under_jax[near_singularity_detection]", "tier": "standard", "max_abs": 0.0, "max_rel": 0.0, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_exact_half_turn_branch[axis0]", "tier": "near_singular", "max_abs": 0.29982766909290004, "max_rel": 0.28568532231916544, "rtol": 0.0001, "atol": 0.0001, "passed": false}
+TOL {"test": "tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_exact_half_turn_branch[axis1]", "tier": "near_singular", "max_abs": 3.616832000563619e-09, "max_rel": 2.1557312298077835e-08, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_iterative_inverse_kinematics_exact_half_turn_branch[axis2]", "tier": "near_singular", "max_abs": 5.9441496447210085e-09, "max_rel": 1.228858435594651e-07, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_tpu_float32_pinv_matches_numpy_shapes_and_cutoff", "tier": "standard", "max_abs": 0.0, "max_rel": 0.0, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_tpu_float32_pinv_matches_numpy_shapes_and_cutoff", "tier": "standard", "max_abs": 5.960464477539063e-08, "max_rel": 1.3412272604977187e-07, "rtol": 1e-05, "atol": 1e-06, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_tpu_float32_pinv_matches_numpy_shapes_and_cutoff", "tier": "standard", "max_abs": 5.960464477539063e-08, "max_rel": 1.1175871561519597e-07, "rtol": 1e-05, "atol": 1e-06, "passed": true}
+TOL {"test": "tests/test_jax_call_sites.py::test_tpu_float32_pinv_under_jit", "tier": "standard", "max_abs": 0.0, "max_rel": 0.0, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[zero]", "tier": "standard", "max_abs": 6.661338147750939e-16, "max_rel": 9.516197353929913e-16, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[zero]", "tier": "log_grad", "max_abs": 4.9760195963699516e-11, "max_rel": 2.488009798803993e-10, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[pi-over-two]", "tier": "standard", "max_abs": 6.661338147750939e-16, "max_rel": 1.0, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[pi-over-two]", "tier": "log_grad", "max_abs": 2.6755486715046572e-11, "max_rel": 0.9999999048569634, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[pi]", "tier": "standard", "max_abs": 3.5527136788005136e-15, "max_rel": 29.010108720931225, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[pi]", "tier": "log_grad", "max_abs": 1.3961143352503314e-10, "max_rel": 29.010108718233305, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-a]", "tier": "standard", "max_abs": 3.0108087689662e-08, "max_rel": 5.257388759156846e-08, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-a]", "tier": "log_grad", "max_abs": 3.01433304983334e-08, "max_rel": 9.187169907172816e-08, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-b]", "tier": "standard", "max_abs": 2.980232305382913e-08, "max_rel": 5.183846561255109e-07, "rtol": 1e-06, "atol": 1e-07, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[fixed-random-b]", "tier": "log_grad", "max_abs": 4.366966166458042e-08, "max_rel": 4.506158045323794e-07, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[x-zero]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[x-zero]", "tier": "near_singular", "max_abs": 5e-151, "max_rel": 1.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[x-zero]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[z-zero]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[z-zero]", "tier": "near_singular", "max_abs": 5e-151, "max_rel": 1.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[z-zero]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[x-pi]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[x-pi]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638867425838e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[x-pi]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638867425838e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[z-pi]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[z-pi]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638867425838e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_singular_endpoints_have_forward_parity[z-pi]", "tier": "near_singular", "max_abs": 3.552713678800501e-15, "max_rel": 1.1308638867425838e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[x-low]", "tier": "log_grad", "max_abs": 1.2337939558904054e-08, "max_rel": 1.2337939558549268e-08, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[z-mid]", "tier": "log_grad", "max_abs": 2.8754776337791554e-11, "max_rel": 2.875477633696469e-11, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_jax_log_gradient_matches_finite_difference_in_smooth_interior[arbitrary-high]", "tier": "log_grad", "max_abs": 1.8253822446467893e-05, "max_rel": 2.235627593296442e-05, "rtol": 1e-05, "atol": 5e-06, "passed": false}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.0-MatrixLog6-jax]", "tier": "near_singular", "max_abs": 8.881784197001252e-16, "max_rel": 5.551115123125783e-16, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.0-logm-jax]", "tier": "near_singular", "max_abs": 8.881784197001252e-16, "max_rel": 5.551115123125783e-16, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[5e-07-MatrixLog6-jax]", "tier": "near_singular", "max_abs": 8.881784197001252e-16, "max_rel": 1.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[5e-07-logm-jax]", "tier": "near_singular", "max_abs": 8.881784197001252e-16, "max_rel": 4.111222640095495e-11, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[9.99e-07-MatrixLog6-jax]", "tier": "near_singular", "max_abs": 2.220446049250313e-15, "max_rel": 1.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[9.99e-07-logm-jax]", "tier": "near_singular", "max_abs": 2.220446049250313e-15, "max_rel": 2.8630391922677514e-11, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1e-06-MatrixLog6-jax]", "tier": "near_singular", "max_abs": 1.3322676295501878e-15, "max_rel": 1.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1e-06-logm-jax]", "tier": "near_singular", "max_abs": 1.3322676295501878e-15, "max_rel": 4.104954596286328e-11, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1.01e-06-MatrixLog6-jax]", "tier": "near_singular", "max_abs": 2.6645352591003757e-15, "max_rel": 1.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1.01e-06-logm-jax]", "tier": "near_singular", "max_abs": 2.6645352591003757e-15, "max_rel": 3.919561098924661e-11, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.001-MatrixLog6-jax]", "tier": "log_grad", "max_abs": 2.886579864025407e-15, "max_rel": 1.0, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.001-logm-jax]", "tier": "log_grad", "max_abs": 2.886579864025407e-15, "max_rel": 3.2092384305572376e-14, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.01-MatrixLog6-jax]", "tier": "log_grad", "max_abs": 1.1112083475595114e-12, "max_rel": 1.0, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.01-logm-jax]", "tier": "log_grad", "max_abs": 1.1111077335979047e-12, "max_rel": 1.1111077335979103e-10, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.0999-MatrixLog6-jax]", "tier": "log_grad", "max_abs": 4.9960036108132044e-15, "max_rel": 1.0, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.0999-logm-jax]", "tier": "log_grad", "max_abs": 4.9960036108132044e-15, "max_rel": 5.0010046154286335e-14, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1-MatrixLog6-jax]", "tier": "log_grad", "max_abs": 1.117587645538265e-06, "max_rel": 1.0, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1-logm-jax]", "tier": "log_grad", "max_abs": 1.117587645538265e-06, "max_rel": 1.096749581549986e-06, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1001-MatrixLog6-jax]", "tier": "log_grad", "max_abs": 8.922832499536071e-07, "max_rel": 1.0, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[0.1001-logm-jax]", "tier": "log_grad", "max_abs": 8.922832499536071e-07, "max_rel": 8.75802575852126e-07, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1.0-MatrixLog6-jax]", "tier": "log_grad", "max_abs": 3.8795149315262734e-08, "max_rel": 1.0, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[1.0-logm-jax]", "tier": "log_grad", "max_abs": 3.8795149315262734e-08, "max_rel": 2.9881667913956225e-08, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[2.0-MatrixLog6-jax]", "tier": "log_grad", "max_abs": 3.378398361064683e-08, "max_rel": 1.0, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[2.0-logm-jax]", "tier": "log_grad", "max_abs": 3.378398361064683e-08, "max_rel": 2.4778270345207244e-08, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[3.0-MatrixLog6-jax]", "tier": "log_grad", "max_abs": 8.940693874137651e-08, "max_rel": 1.0, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_translation_matches_scipy_with_fixed_translation[3.0-logm-jax]", "tier": "log_grad", "max_abs": 8.940693874137651e-08, "max_rel": 8.109172661780492e-08, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[1e-08-MatrixLog6-jax]", "tier": "near_singular", "max_abs": 1.0000003197622626e-08, "max_rel": 1.0000003135932636, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[1e-08-logm-jax]", "tier": "near_singular", "max_abs": 1.0000003197622626e-08, "max_rel": 1.0000003135932636, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[0.0001-MatrixLog6-jax]", "tier": "near_singular", "max_abs": 1.0261283014912845e-07, "max_rel": 0.0010261283031980763, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[0.0001-logm-jax]", "tier": "near_singular", "max_abs": 1.0261283014912845e-07, "max_rel": 0.0010261283031980763, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[0.0-MatrixLog6-jax]", "tier": "near_singular", "max_abs": 3.258397334910284e-15, "max_rel": 26.606833392116872, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_se3_log_is_exact_near_pi_with_fixed_translation[0.0-logm-jax]", "tier": "near_singular", "max_abs": 3.258397334910284e-15, "max_rel": 26.606833392116872, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[0.0-jax]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[0.0-jax]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[5e-07-jax]", "tier": "near_singular", "max_abs": 8.470329472543003e-22, "max_rel": 5.646886315028669e-16, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[5e-07-jax]", "tier": "near_singular", "max_abs": 8.470329472543003e-22, "max_rel": 5.646886315028669e-16, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[1e-06-jax]", "tier": "near_singular", "max_abs": 3.8116482626443515e-21, "max_rel": 1.9058241313221758e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[1e-06-jax]", "tier": "near_singular", "max_abs": 3.8116482626443515e-21, "max_rel": 1.9058241313221758e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[1e-05-jax]", "tier": "near_singular", "max_abs": 2.879912020664621e-20, "max_rel": 2.8799120206646208e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[1e-05-jax]", "tier": "near_singular", "max_abs": 2.879912020664621e-20, "max_rel": 2.8799120206646208e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[0.001-jax]", "tier": "log_grad", "max_abs": 1.3010426069826053e-17, "max_rel": 1.3010426069826053e-14, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[0.001-jax]", "tier": "log_grad", "max_abs": 1.3010426069826053e-17, "max_rel": 1.3010426069826053e-14, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[1.0-jax]", "tier": "log_grad", "max_abs": 5.3625008433755283e-08, "max_rel": 3.03216367569803e-08, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::test_matrix_log6_round_trip_is_exact_at_small_angles[1.0-jax]", "tier": "log_grad", "max_abs": 5.3625008433755283e-08, "max_rel": 3.03216367569803e-08, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_matches_finite_difference[zero]", "tier": "log_grad", "max_abs": 3.33288951992472e-13, "max_rel": 1.6664447599626376e-13, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_matches_finite_difference[pi-over-two]", "tier": "log_grad", "max_abs": 8.22666379463044e-11, "max_rel": 8.22666379530722e-11, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_matches_finite_difference[random-a]", "tier": "log_grad", "max_abs": 4.347159610063045e-08, "max_rel": 1.0522585349454945e-07, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_matches_finite_difference[random-b]", "tier": "log_grad", "max_abs": 1.9747496082800353e-08, "max_rel": 4.090067075791063e-08, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_matches_finite_difference[random-c]", "tier": "log_grad", "max_abs": 2.0126217137317326e-08, "max_rel": 1.9063170796780455e-07, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_zero_velocity[zero]", "tier": "log_grad", "max_abs": 1.397779669787269e-10, "max_rel": 1.3977796695918903e-10, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_zero_velocity[pi-over-two]", "tier": "log_grad", "max_abs": 1.1122551768494304e-09, "max_rel": 1.1685644537571333e-08, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_zero_velocity[random-a]", "tier": "log_grad", "max_abs": 5.052042695297132e-07, "max_rel": 5.345280765278258e-08, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_zero_velocity[random-b]", "tier": "log_grad", "max_abs": 4.175018286645127e-08, "max_rel": 1.431602450242691e-08, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_zero_velocity[random-c]", "tier": "log_grad", "max_abs": 1.9858140376527444e-07, "max_rel": 2.1930274958631417e-08, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_inverse_dynamics_jacobian_nonzero_velocity", "tier": "log_grad", "max_abs": 0.0008296825172067201, "max_rel": 0.00010935041837459444, "rtol": 1e-05, "atol": 5e-06, "passed": false}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_is_correct_at_exactly_zero_angle", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[1e-08]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[1e-06]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[0.0001]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[0.001]", "tier": "log_grad", "max_abs": 5.5067062021407764e-14, "max_rel": 5.5067062021407764e-14, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_is_correct_near_the_identity[0.01]", "tier": "log_grad", "max_abs": 5.555795823397602e-10, "max_rel": 5.555795823397602e-10, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[0.0]", "tier": "near_singular", "max_abs": 0.0, "max_rel": 0.0, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[5e-07]", "tier": "near_singular", "max_abs": 8.470329472543003e-22, "max_rel": 5.646886315028669e-16, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[5e-07]", "tier": "near_singular", "max_abs": 8.881784197001252e-16, "max_rel": 4.440892098500626e-16, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[1e-06]", "tier": "near_singular", "max_abs": 3.8116482626443515e-21, "max_rel": 1.9058241313221758e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[1e-06]", "tier": "near_singular", "max_abs": 3.1086244689504383e-15, "max_rel": 1.5543122344752192e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[0.001]", "tier": "log_grad", "max_abs": 1.3010426069826053e-17, "max_rel": 1.3010426069826053e-14, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[0.001]", "tier": "log_grad", "max_abs": 5.5067062021407764e-14, "max_rel": 5.5067062021407764e-14, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[0.5]", "tier": "log_grad", "max_abs": 1.2265939464128905e-07, "max_rel": 1.2265939464128905e-07, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_recovers_the_screw[0.5]", "tier": "log_grad", "max_abs": 2.2640380947791527e-07, "max_rel": 1.1320190473895764e-07, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[5e-07]", "tier": "near_singular", "max_abs": 2.2870594307278225e-13, "max_rel": 9.559025021525944e-13, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[9.99e-07]", "tier": "near_singular", "max_abs": 1.7363888105137448e-13, "max_rel": 2.8939810296251856e-13, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[1e-06]", "tier": "near_singular", "max_abs": 1.8340884366807586e-13, "max_rel": 9.170451353846734e-13, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[1.01e-06]", "tier": "near_singular", "max_abs": 4.383160501220118e-13, "max_rel": 2.191582464113152e-12, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[0.001]", "tier": "log_grad", "max_abs": 7.880363028789361e-13, "max_rel": 3.944125640182102e-12, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[0.01]", "tier": "log_grad", "max_abs": 5.845239847701578e-09, "max_rel": 5.845805474112029e-09, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[0.0999]", "tier": "log_grad", "max_abs": 1.5505568606855036e-08, "max_rel": 1.640248155006315e-08, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_with_fixed_translation[0.1]", "tier": "log_grad", "max_abs": 3.1007809653260665e-09, "max_rel": 3.1143910967723735e-09, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_in_the_exact_branch[0.1001]", "tier": "log_grad", "max_abs": 1.778274589117612e-05, "max_rel": 9.88076832496053e-05, "rtol": 1e-05, "atol": 5e-06, "passed": false}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_in_the_exact_branch[0.5]", "tier": "log_grad", "max_abs": 5.41985281529711e-07, "max_rel": 5.465811339792824e-06, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_in_the_exact_branch[1.5]", "tier": "log_grad", "max_abs": 4.0176397750335546e-08, "max_rel": 3.22821332057693e-07, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_in_the_exact_branch[3.0]", "tier": "log_grad", "max_abs": 2.041279093834003e-05, "max_rel": 2.1595467717984198e-05, "rtol": 1e-05, "atol": 5e-06, "passed": false}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_has_the_right_value_near_pi[0.01-0.0001]", "tier": "log_grad", "max_abs": 1.8098807674782336e-08, "max_rel": 1.8098807347216626e-08, "rtol": 0.0001, "atol": 1e-05, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_gradient_has_the_right_value_near_pi[0.0001-1e-06]", "tier": "near_singular", "max_abs": 5.629632937598217e-08, "max_rel": 7.582836710015686e-08, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log6_translational_gradient_at_zero_is_exact", "tier": "near_singular", "max_abs": NaN, "max_rel": NaN, "rtol": 0.0001, "atol": 0.0001, "passed": false}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_condition_number_gradient_matches_finite_difference", "tier": "log_grad", "max_abs": 3.397308923069886e-08, "max_rel": 0.8918575, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_near_pi_matches_finite_difference[1e-07]", "tier": "near_singular", "max_abs": 6.283184766919803e-08, "max_rel": 1.5707962046229158e-07, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_near_pi_matches_finite_difference[1e-05]", "tier": "near_singular", "max_abs": 3.1415626505215677e-06, "max_rel": 7.853906600563367e-06, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_log3_gradient_near_pi_matches_finite_difference[0.001]", "tier": "near_singular", "max_abs": 1.2212453270876722e-15, "max_rel": 2.0354088718085637e-15, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[1e-08]", "tier": "near_singular", "max_abs": 7.992778373588037e-12, "max_rel": 0.0007999171934432454, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[1e-06]", "tier": "near_singular", "max_abs": 2.2121719952687474e-11, "max_rel": 2.2122209334010832e-05, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[1.001e-06]", "tier": "near_singular", "max_abs": 2.2920997790545233e-11, "max_rel": 2.2898624025833956e-05, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[1e-05]", "tier": "near_singular", "max_abs": 8.27570434056013e-13, "max_rel": 8.27570365582534e-08, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[0.0001]", "tier": "near_singular", "max_abs": 8.440703431339402e-12, "max_rel": 8.440702732952527e-08, "rtol": 0.0001, "atol": 0.0001, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[0.001]", "tier": "log_grad", "max_abs": 2.814872814005387e-11, "max_rel": 2.814873362386025e-08, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_matrix_exp3_gradient_sweep_matches_finite_difference[0.01]", "tier": "log_grad", "max_abs": 1.609379296496627e-11, "max_rel": 1.609406117207654e-09, "rtol": 1e-05, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_survives_jit[zero]", "tier": "log_grad", "max_abs": 0.0, "max_rel": 0.0, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_survives_jit[pi-over-two]", "tier": "log_grad", "max_abs": 1.7151245311318798e-15, "max_rel": 0.500000009238104, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_survives_jit[random-a]", "tier": "log_grad", "max_abs": 1.1298141311399945e-08, "max_rel": 5.504809569232162e-08, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_survives_jit[random-b]", "tier": "log_grad", "max_abs": 0.0, "max_rel": 0.0, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+TOL {"test": "tests/test_gradient_contract.py::TestJaxProductionGradientContract::test_forward_kinematics_jacobian_survives_jit[random-c]", "tier": "log_grad", "max_abs": 5.495647892317379e-08, "max_rel": 8.244369280846112e-07, "rtol": 5e-06, "atol": 5e-06, "passed": true}
+
+Tolerance summary by tier
+  log_grad       count=63 failed=4 unmeasured=0 max_rel=2.901e+01 max_abs=8.297e-04 worst_rel_test=tests/test_gradient_contract.py::test_jax_fk_full_jacobian_matches_finite_difference[pi]
+  near_singular  count=94 failed=4 unmeasured=0 max_rel=nan max_abs=3.099e+13 worst_rel_test=tests/test_tpu_contract.py::test_pinv_float64_of_a_singular_jacobian_matches_numpy[space]
+  standard       count=45 failed=5 unmeasured=0 max_rel=5.597e+14 max_abs=9.594e-03 worst_rel_test=tests/test_tpu_contract.py::test_panda_inverse_dynamics_matches_stored_golden
+RESULT: FAIL (contract, callsites, gradients)
+[colab] Stopping session 'run-6f5977'...
+[colab] Session terminated.

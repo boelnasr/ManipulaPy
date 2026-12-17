@@ -11,9 +11,6 @@ This page documents **ManipulaPy.singularity**, the module for comprehensive sin
 
 ---
 
-Quick Navigation
-================
-
 .. contents::
    :local:
    :depth: 2
@@ -36,10 +33,6 @@ Singularity Class
 
    .. automethod:: __init__
 
-   **Parameters:**
-   
-   - **serial_manipulator** (*SerialManipulator*) -- Instance of SerialManipulator for kinematic computations
-
 ---
 
 Singularity Detection
@@ -50,29 +43,15 @@ Primary Detection Methods
 
 .. automethod:: Singularity.singularity_analysis
 
-   Analyzes if the manipulator is at a singularity by computing the determinant of the Jacobian matrix.
-   Uses a threshold of 1e-4 for determinant comparison.
-
-   **Parameters:**
-   
-   - **thetalist** (*numpy.ndarray*) -- Array of joint angles in radians
-
-   **Returns:**
-   
-   - **bool** -- True if at singularity (:math:`\lvert \det(J) \rvert` < 1e-4), False otherwise
+   Analyzes if the manipulator is at a singularity from the singular values of the space-frame Jacobian
+   (works for any Jacobian shape). Flags a singularity when the smallest singular value is below 1e-4.
 
 .. automethod:: Singularity.near_singularity_detection
 
    Detects proximity to singularities using condition number analysis.
    
-   **Parameters:**
-   
-   - **thetalist** (*numpy.ndarray*) -- Array of joint angles in radians
-   - **threshold** (*float, optional*) -- Condition number threshold (default: 1e3; was 1e-2 before 1.4.2)
-
-   **Returns:**
-   
-   - **bool** -- True if near singularity (condition number > threshold), False otherwise
+   A singular Jacobian has an infinite condition number and always returns True.
+   The condition number mixes linear (m/s) and angular (rad/s) rows, so it depends on the length unit.
 
 Condition Analysis
 ------------------
@@ -81,13 +60,7 @@ Condition Analysis
 
    Computes the condition number of the Jacobian matrix using singular value decomposition.
    
-   **Parameters:**
-   
-   - **thetalist** (*numpy.ndarray*) -- Array of joint angles in radians
-
-   **Returns:**
-   
-   - **float** -- Condition number of the Jacobian matrix
+   Returns ``inf`` when the ratio is NaN (for example a fully rank-deficient Jacobian).
 
 ---
 
@@ -102,16 +75,15 @@ Ellipsoid Visualization
    Generates and plots manipulability ellipsoids for linear and angular velocity components.
    Uses SVD to compute ellipsoid radii and orientations from Jacobian submatrices.
 
-   **Parameters:**
-   
-   - **thetalist** (*numpy.ndarray*) -- Array of joint angles in radians
-   - **ax** (*matplotlib.axes._subplots.Axes3DSubplot, optional*) -- 3D axis for plotting
-
    **Technical Details:**
    
-   - Separates Jacobian into linear (J[:3,:]) and angular (J[3:,:]) components
+   - Splits the space Jacobian ``[ω; v]`` into the angular rows ``J[:3,:]`` and the
+     end-effector linear Jacobian ``J[3:,:] - [p]× J[:3,:]``, where ``p`` is the
+     end-effector position from forward kinematics
    - Computes SVD for each component: U, S, V = svd(J_component)
-   - Ellipsoid radii calculated as 1/sqrt(singular_values)
+   - Ellipsoid radii are the singular values: ``J v_i = σ_i u_i``, so the image of
+     unit joint rates has semi-axes ``σ_i`` along ``u_i`` (m/s per rad/s for the
+     linear block); a direction with ``σ_i = 0`` is flat
    - Generates sphere points and transforms using U and radii
    - Creates dual plot with blue (linear) and red (angular) ellipsoids
 
@@ -125,15 +97,14 @@ Monte Carlo Methods
 
 .. automethod:: Singularity.plot_workspace_monte_carlo
 
-   Estimates robot workspace using CUDA-accelerated Monte Carlo sampling.
+   Estimates robot workspace using Monte Carlo sampling.
    Generates random joint configurations and computes reachable end-effector positions.
+   The samples are drawn on the GPU when CUDA is available
+   (``ManipulaPy.cuda_kernels.CUDA_AVAILABLE``) and with
+   ``numpy.random.default_rng(1234)`` otherwise, so the method also runs on
+   CPU-only machines.
 
-   **Parameters:**
-   
-   - **joint_limits** (*list*) -- List of (min, max) tuples for each joint
-   - **num_samples** (*int, optional*) -- Number of Monte Carlo samples (default: 10000)
-
-   **CUDA Implementation Details:**
+   **CUDA Path Details:**
    
    - Uses numba.cuda for GPU acceleration
    - Random number generation via xoroshiro128p_uniform_float32
@@ -143,12 +114,12 @@ Monte Carlo Methods
 
    **Processing Pipeline:**
    
-   1. Initialize CUDA device arrays for joint samples
-   2. Generate random states with create_xoroshiro128p_states
-   3. Launch CUDA kernel for parallel sampling
-   4. Copy samples to host and compute forward kinematics
-   5. Generate convex hull from workspace points
-   6. Visualize using matplotlib plot_trisurf
+   1. Draw uniform joint samples within the limits: a CUDA kernel with
+      xoroshiro128+ states, or NumPy without CUDA
+   2. Copy the samples to the host (CUDA path only)
+   3. Compute forward kinematics for every sample on the host
+   4. Generate convex hull from workspace points
+   5. Visualize using matplotlib plot_trisurf
 
 ---
 
@@ -164,23 +135,23 @@ All methods rely on the Jacobian matrix computation from the SerialManipulator:
 
 - **Dimensions**: 6×n matrix (6 DOF × n joints)
 
-- **Components**: Upper 3 rows (linear), lower 3 rows (angular)
+- **Components**: Rows 0-2 are the angular velocity and rows 3-5 the linear velocity of the point at the space-frame origin, in the screw-axis ordering [ω; v] (see :doc:`kinematics`). The end effector moves at v + ω × p, so ``manipulability_ellipsoid`` uses ``J[3:,:] - [p]× J[:3,:]`` as its linear block
 
-Determinant Computation
+Singularity Threshold
 -----------------------
 
-Singularity detection uses numpy.linalg.det() with absolute value comparison:
+Singularity detection uses the smallest singular value of the Jacobian (backend ``svdvals``):
 
 - **Threshold**: 1e-4 (configurable in source)
 
-- **Method**: Direct determinant calculation
+- **Method**: Smallest singular value below the threshold
 
 - **Precision**: Double precision floating point
 
 Condition Number Calculation
 ----------------------------
 
-Uses numpy.linalg.cond() which implements:
+Matches numpy.linalg.cond() (2-norm condition number):
 
 - **Method**: Ratio of largest to smallest singular values
 
@@ -195,7 +166,7 @@ Manipulability ellipsoid generation uses numpy.linalg.svd():
 
 - **Decomposition**: J = U @ diag(S) @ V.T
 
-- **Radii computation**: 1.0 / sqrt(S)
+- **Radii computation**: S (the singular values)
 
 - **Transformation**: Ellipsoid points = U @ diag(radii) @ sphere_points
 
@@ -229,7 +200,7 @@ Computational Complexity
      - Primary Operations
    * - ``singularity_analysis``
      - O(n³)
-     - Jacobian + determinant
+     - Jacobian + SVD (singular values only)
    * - ``condition_number``
      - O(n³)
      - Jacobian + SVD
@@ -243,7 +214,7 @@ Computational Complexity
 Memory Requirements
 -------------------
 
-CUDA kernel memory allocation:
+CUDA kernel memory allocation (CUDA path only):
 
 - **joint_samples**: num_samples × num_joints × float32
 
@@ -254,7 +225,7 @@ CUDA kernel memory allocation:
 Thread Configuration
 --------------------
 
-CUDA kernel execution parameters:
+CUDA kernel execution parameters (CUDA path only):
 
 - **threads_per_block**: 256 (fixed)
 
@@ -274,7 +245,7 @@ Singularity Analysis Pipeline
 
 2. **Jacobian Computation**: SerialManipulator.jacobian()
 
-3. **Analysis**: Determinant or condition number calculation
+3. **Analysis**: Smallest singular value or condition number calculation
 
 4. **Output**: Boolean or float result
 
@@ -294,11 +265,11 @@ Manipulability Ellipsoid Pipeline
 Workspace Analysis Pipeline
 ---------------------------
 
-1. **CUDA Setup**: Initialize device memory and random states
+1. **Sampling setup**: Device memory and random states on the GPU, or a seeded NumPy generator without CUDA
 
-2. **Parallel Sampling**: Generate random joint configurations
+2. **Sampling**: Generate random joint configurations
 
-3. **Host Transfer**: Copy samples from GPU to CPU
+3. **Host Transfer**: Copy samples from GPU to CPU (CUDA path only)
 
 4. **Forward Kinematics**: Batch computation of end-effector positions
 
@@ -325,7 +296,7 @@ Numerical Stability
 
 - **Singular matrices**: Handled gracefully in condition number computation
 
-- **Zero determinants**: Managed with absolute value thresholding
+- **Zero singular values**: Reported as an infinite condition number
 
 - **Ill-conditioned systems**: SVD provides robust decomposition
 
@@ -336,7 +307,7 @@ CUDA Error Management
 
 - **Thread synchronization**: Implicit synchronization after kernel launch
 
-- **Device compatibility**: Runtime detection of CUDA availability
+- **Device compatibility**: Runtime detection of CUDA availability; without it the samples come from NumPy
 
 ---
 

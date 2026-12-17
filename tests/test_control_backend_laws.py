@@ -35,8 +35,8 @@ class _LawSpyBackend(NumpyBackend):
     def concatenate(self, arrays, axis=0):
         return self._record("concatenate", super().concatenate(arrays, axis=axis))
 
-    def inv(self, a):
-        return self._record("inv", super().inv(a))
+    def solve(self, a, b):
+        return self._record("solve", super().solve(a, b))
 
     def clip(self, x, a_min, a_max):
         return self._record("clip", super().clip(x, a_min, a_max))
@@ -65,7 +65,8 @@ class _Dynamics:
         return np.ones(len(q)) * 0.2
 
     def jacobian(self, q):
-        return np.eye(3, len(q))
+        # Space Jacobian [omega; v] of a purely translational stand-in.
+        return np.vstack([np.zeros((3, len(q))), np.eye(3, len(q))])
 
     def forward_dynamics(self, q, dq, tau, g, ftip):
         return np.ones(len(q)) * 0.5
@@ -154,11 +155,11 @@ def test_pid_and_computed_torque_use_backend_state_and_functional_clip():
             [0.5, 0.5],
             i_clamp=0.15,
         ),
-        [4.55, -4.05],
+        [4.45, -3.95],
     )
 
     assert np.issubdtype(controller.eint.dtype, np.floating)
-    assert spy.calls["zeros"] == 1
+    assert spy.calls["zeros"] == 3  # Two integrals and the default tip wrench.
     assert spy.calls["clip"] == 2
 
 
@@ -251,7 +252,7 @@ def test_caller_replaced_state_does_not_use_stale_owner_metadata(state_name):
 
 def test_adaptive_normalizes_state_and_every_dynamics_result():
     controller = ManipulatorController(_Dynamics())
-    args = ([0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.1, -0.2], 0.5)
+    args = ([0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.1, -0.2], 0.5)
     controller.adaptive_control(*args)
 
     spy = _LawSpyBackend()
@@ -279,7 +280,7 @@ def test_kalman_uses_backend_construction_linalg_and_normalizes_state_transition
 
     assert spy.calls["concatenate"] >= 1
     assert spy.calls["eye"] >= 2
-    assert spy.calls["inv"] == 1
+    assert spy.calls["solve"] == 1
     assert spy.calls["asarray"] >= 10
     be.set_backend("numpy")
     controller.kalman_filter_update(np.ones(4) * 0.03, np.eye(4) * 0.1)
@@ -310,11 +311,18 @@ def test_kalman_predict_and_update_preserve_analytic_equations():
         [1, 2], [3, 4], [0, 0], [0, 0, -9.81], [0] * 6, 0.1, np.eye(4)
     )
     np.testing.assert_allclose(controller.x_hat, [1.3, 2.4, 3.05, 3.9])
-    np.testing.assert_allclose(controller.P, np.eye(4) * 2.0)
+    F = np.eye(4)
+    F[:2, 2:] = 0.1 * np.eye(2)
+    predicted = F @ F.T + np.eye(4)
+    np.testing.assert_allclose(controller.P, predicted)
 
     controller.kalman_filter_update([0, 1, 2, 3], np.eye(4) * 3.0)
-    np.testing.assert_allclose(controller.x_hat, [0.78, 1.84, 2.63, 3.54])
-    np.testing.assert_allclose(controller.P, np.eye(4) * 1.2)
+    # Independent information-form update for full-state observations.
+    precision = np.linalg.inv(predicted)
+    posterior = np.linalg.inv(precision + np.eye(4) / 3)
+    mean = posterior @ (precision @ [1.3, 2.4, 3.05, 3.9] + np.arange(4) / 3)
+    np.testing.assert_allclose(controller.x_hat, mean)
+    np.testing.assert_allclose(controller.P, posterior)
 
 
 def test_all_stateless_laws_return_backend_native_results_with_numpy_parity():
@@ -325,7 +333,7 @@ def test_all_stateless_laws_return_backend_native_results_with_numpy_parity():
     results = [
         controller.pd_control([1, 1], [0, 0], [0, 0], [0, 0], [2, 2], [1, 1]),
         controller.robust_control(
-            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.2, 0.2], [0.5, 0.5]
+            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.2, 0.2], [0.5, 0.5]
         ),
         controller.feedforward_control([0, 0], [0, 0], [0, 0], [0, 0, -9.81], [0] * 6),
         controller.pd_feedforward_control(
@@ -363,7 +371,8 @@ def test_cartesian_control_preserves_jacobian_transpose_and_gain_semantics(kp, k
             return transform
 
         def jacobian(self, q):
-            return np.array([[1, 0], [0, 2], [1, 1]])
+            # [omega; v] with no rotation, so the linear block is used as given.
+            return np.array([[0, 0], [0, 0], [0, 0], [1, 0], [0, 2], [1, 1]])
 
     controller = ManipulatorController(_CartesianDynamics())
     tau = controller.cartesian_space_control([1, 0, 0], [0, 0], [0.2, -0.1], kp, kd)
@@ -379,7 +388,7 @@ def test_limits_and_metrics_dispatch_hot_array_operations_and_return_scalars():
         [-2, 2], [0.1, 0.2], [-5, 5], [[-1, 1], [-1, 1]], [[-3, 3], [-3, 3]]
     )
     np.testing.assert_array_equal(q, [-1, 1])
-    np.testing.assert_array_equal(dq, [0.1, 0.2])
+    np.testing.assert_array_equal(dq, [0.1, 0.0])
     np.testing.assert_array_equal(tau, [-3, 3])
     assert spy.calls["clip"] == 2
 
@@ -403,30 +412,31 @@ def test_metric_edge_contracts_are_preserved():
     assert controller.calculate_settling_time([0, 1, 2], [0, -1, -1], -1.0) == 1.0
 
 
-def test_ultimate_gain_optimizer_is_scoped_to_host_backend_and_restores_caller():
+def test_ultimate_gain_trials_use_host_arrays_and_preserve_backend():
+    spy = _LawSpyBackend()
+    be._active = spy
+    controller = ManipulatorController(_Dynamics())
+    t = np.arange(600) * 0.01
+    wave = np.cos(2 * np.pi * t)
+    trials = {k: (1 - wave * np.exp((k - 2) * 0.2 * t))[:, None] for k in (1, 2, 3)}
+    ku, tu, *_ = controller.find_ultimate_gain_and_period(
+        [0.0], [1.0], 0.01, gain_trials=trials
+    )
+
+    assert (ku, tu) == pytest.approx((2.0, 1.0))
+    assert be.get_backend() is spy
+    assert spy.calls["asarray"] == 0
+    assert controller.eint is None
+
+
+def test_ultimate_gain_preserves_exact_backend_on_exception():
     spy = _LawSpyBackend()
     be._active = spy
     controller = ManipulatorController(_Dynamics())
 
-    controller.find_ultimate_gain_and_period([0.0, 0.0], [0.1, 0.1], 0.01, max_steps=1)
-
-    assert be.get_backend() is spy
-    assert spy.calls["asarray"] == 0
-    assert controller._state_owners["eint"].backend is be.get_registered("numpy")
-
-
-def test_ultimate_gain_optimizer_restores_exact_backend_on_exception():
-    class _FailingDynamics(_Dynamics):
-        def mass_matrix(self, q):
-            raise RuntimeError("optimizer failed")
-
-    spy = _LawSpyBackend()
-    be._active = spy
-    controller = ManipulatorController(_FailingDynamics())
-
-    with pytest.raises(RuntimeError, match="optimizer failed"):
+    with pytest.raises(ValueError, match="trial positions"):
         controller.find_ultimate_gain_and_period(
-            [0.0, 0.0], [0.1, 0.1], 0.01, max_steps=1
+            [0.0, 0.0], [0.1, 0.1], 0.01, gain_trials={1.0: np.ones((10, 1))}
         )
 
     assert be.get_backend() is spy
@@ -470,6 +480,25 @@ def test_plot_response_restores_exact_backend_when_plotting_raises():
     assert be.get_backend() is spy
 
 
+def test_plot_marks_the_overshoot_peak_for_a_nonzero_initial_response():
+    # Percent overshoot is relative to the step set_point - response[0], so
+    # the marked level is set_point + step * overshoot / 100: the peak, 2.2.
+    controller = ManipulatorController(_Dynamics())
+    with (
+        patch("matplotlib.pyplot.axhline") as axhline,
+        patch("matplotlib.pyplot.plot"),
+        patch("matplotlib.pyplot.show"),
+    ):
+        controller.plot_steady_state_response([0.0, 1.0, 2.0], [1.0, 2.2, 2.0], 2.0)
+
+    (overshoot,) = [
+        call.kwargs["y"]
+        for call in axhline.call_args_list
+        if call.kwargs.get("label", "").startswith("Overshoot")
+    ]
+    assert overshoot == pytest.approx(2.2)
+
+
 def test_remaining_control_laws_have_real_cupy_native_parity_when_available():
     cp = pytest.importorskip("cupy")
     cupy_array_type = getattr(cp, "ndarray", None)
@@ -487,10 +516,10 @@ def test_remaining_control_laws_have_real_cupy_native_parity_when_available():
     numpy_controller = ManipulatorController(_Dynamics())
     expected = [
         numpy_controller.robust_control(
-            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.2, 0.2], [0.5, 0.5]
+            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.2, 0.2], [0.5, 0.5]
         ),
         numpy_controller.adaptive_control(
-            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.1, -0.2], 0.5
+            [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.1, -0.2], 0.5
         ),
         numpy_controller.feedforward_control(
             [0, 0], [0, 0], [0, 0], [0, 0, -9.81], [0] * 6
@@ -516,10 +545,10 @@ def test_remaining_control_laws_have_real_cupy_native_parity_when_available():
     with be.use_backend("cupy"):
         actual = [
             cupy_controller.robust_control(
-                [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.2, 0.2], [0.5, 0.5]
+                [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.2, 0.2], [0.5, 0.5]
             ),
             cupy_controller.adaptive_control(
-                [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0, 0, 0], [0.1, -0.2], 0.5
+                [0, 0], [0, 0], [1, 1], [0, 0, -9.81], [0] * 6, [0.1, -0.2], 0.5
             ),
             cupy_controller.feedforward_control(
                 [0, 0], [0, 0], [0, 0], [0, 0, -9.81], [0] * 6

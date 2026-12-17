@@ -3,7 +3,7 @@ name: CI Tests
 on:
   push:
     branches: [main, develop, release/v1.4]
-    tags: ["v1.4.*"]
+    tags: ["v*.*.*"]
   pull_request:
     branches: [main, develop, release/v1.4]
 
@@ -24,13 +24,13 @@ jobs:
         include:
           - name: numpy-cpu
             backend: numpy
-            extra: ""
+            lock: test-numpy
           - name: torch-cpu
             backend: torch
-            extra: ",pytorch"
+            lock: test-torch
           - name: jax-cpu
             backend: jax
-            extra: ",jax-cpu"
+            lock: test-jax
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,7 +41,12 @@ jobs:
           python-version: "3.12"
 
       - name: Install backend and test dependencies
-        run: python -m pip install -e ".[dev${{ matrix.extra }}]"
+        # Hash-locked (see .github/requirements/gen.sh); the lock carries
+        # setuptools/wheel, so the project installs with --no-deps and no
+        # build isolation.
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/${{ matrix.lock }}.txt
+          python -m pip install --no-deps --no-build-isolation -e .
 
       - name: Assert hosted CPU device
         env:
@@ -100,7 +105,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,21 +114,20 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       # tests/test_docs_design.py builds the docs with Sphinx, so the docs extra
-      # has to be present for that contract to run rather than fail. Sphinx 8
-      # requires Python >= 3.10, so 3.9 installs the base set and the one
-      # Sphinx-invoking test skips there.
+      # has to be present for that contract to run rather than fail.
       - name: Install regression dependencies
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
         run: |
-          if python -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)"; then
-            # nbsphinx shells out to pandoc to convert the notebooks' markdown
-            # cells. It is a system binary, not a wheel, so installing the docs
-            # extra alone leaves the build failing with PandocMissing.
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends pandoc
-            python -m pip install -e ".[dev,docs]"
-          else
-            python -m pip install -e ".[dev]"
-          fi
+          # nbsphinx shells out to pandoc to convert the notebooks' markdown
+          # cells. It is a system binary, not a wheel, so installing the docs
+          # extra alone leaves the build failing with PandocMissing.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pandoc
+          # One lock per interpreter: 3.11 installs regression-py311.txt, etc.
+          python -m pip install --require-hashes \
+            -r ".github/requirements/regression-py${PYTHON_VERSION//./}.txt"
+          python -m pip install --no-deps --no-build-isolation -e .
       - name: Run the complete non-TPU regression suite
         run: |
           python -m pytest tests --ignore=tests/test_tpu_contract.py \
@@ -148,7 +152,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install CuPy backend
-        run: python -m pip install -e ".[dev,cuda]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/gpu-cupy.txt
+          python -m pip install --no-deps --no-build-isolation -e .
       - name: Assert a live CUDA device
         run: |
           python - <<'PY'
@@ -163,10 +169,14 @@ jobs:
         run: python -m pytest tests/test_public_api_freeze.py -q
       - name: Run CuPy and CUDA contracts without skips
         run: |
-          python -m pytest tests/test_backend_dispatch.py -k cupy \
+          python -m pytest tests/test_backend_dispatch.py -k "cupy or joint_trajectory" \
             --junitxml=cupy-backend.xml -q
           python scripts/assert_junit_no_skips.py cupy-backend.xml
-          python -m pytest tests/test_cuda_kernels.py --junitxml=cupy-gpu.xml -q
+          # The CPU-mode contracts run here too: with a live device they check
+          # the GPU-mode surface and re-run the CPU-mode checks in a child with
+          # CUDA disabled (tests/_cpu_mode.py), so nothing skips (issue #86).
+          python -m pytest tests/test_cuda_kernels.py tests/test_cuda_kernels_cpu.py \
+            tests/test_cuda_kernels_restructure_compat.py --junitxml=cupy-gpu.xml -q
           python scripts/assert_junit_no_skips.py cupy-gpu.xml
 
   torch-cuda:
@@ -193,7 +203,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Torch backend
-        run: python -m pip install -e ".[dev,pytorch]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/test-torch.txt
+          python -m pip install --no-deps --no-build-isolation -e .
       - name: Assert Torch core math on a live CUDA device
         run: |
           python - <<'PY'
@@ -250,7 +262,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install JAX CUDA backend
-        run: python -m pip install -e ".[dev,jax-cuda]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/gpu-jax.txt
+          python -m pip install --no-deps --no-build-isolation -e .
       - name: Assert JAX core math on a live CUDA device
         run: |
           python - <<'PY'
@@ -295,7 +309,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install both backends
-        run: python -m pip install -e ".[dev,pytorch,jax-cpu]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/test-parity.txt
+          python -m pip install --no-deps --no-build-isolation -e .
 
       - name: Assert both backends are importable
         env:
@@ -337,7 +353,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install the optional runtime dependencies
-        run: python -m pip install -e ".[dev,vision,ml,simulation,urdf]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/gpu-optional.txt
+          python -m pip install --no-deps --no-build-isolation -e .
       - name: Assert the real libraries are importable, not stand-ins
         run: |
           python - <<'PY'
@@ -397,7 +415,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install test dependencies
-        run: python -m pip install -e ".[dev]"
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/test-numpy.txt
+          python -m pip install --no-deps --no-build-isolation -e .
 
       - name: Run the non-TPU regression suite with coverage
         run: |
@@ -420,6 +440,7 @@ jobs:
 
   build-check:
     name: build-check
+    # Builds on the Python 3.11 floor.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -427,16 +448,20 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: "3.9"
+          python-version: "3.11"
       - name: Install build tools
         run: |
-          python -m pip install --upgrade pip==26.0.1 build==1.4.4 wheel==0.47.0
-          pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --require-hashes -r .github/requirements/build-check.txt
+          python -m pip install --require-hashes --no-deps \
+            --index-url https://download.pytorch.org/whl/cpu \
+            -r .github/requirements/torch-cpu.txt
       - name: Build and inspect package
         run: |
-          python -m build
+          # The backend and the runtime dependencies come from build-check.txt's
+          # hashes: no isolated build env, and the wheel installs with --no-deps.
+          python -m build --no-isolation
           python scripts/check_sdist_tracked.py dist/*.tar.gz
-          python -m pip install dist/*.whl
+          python -m pip install --no-deps dist/*.whl
           python -c "import ManipulaPy; print(ManipulaPy.__version__)"
       - name: Upload build artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

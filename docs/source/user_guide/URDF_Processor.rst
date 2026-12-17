@@ -35,7 +35,7 @@ Simple URDF Loading
    
    # Use the robot for computations
    import numpy as np
-   theta = np.array([0.1, 0.3, -0.2])
+   theta = np.array([0.1, 0.3, -0.2])  # one angle per joint (a 3-DOF robot here)
    T = robot.forward_kinematics(theta)
    
    print(f"End-effector position: {T[:3, 3]}")
@@ -61,12 +61,21 @@ Class Constructor
 
 .. code-block:: python
 
-   URDFToSerialManipulator(urdf_name, use_pybullet_limits=True)
+   URDFToSerialManipulator(
+       urdf_name,
+       use_pybullet_limits=False,
+       backend="builtin",
+       load_meshes=False,
+       validate=False,
+   )
 
 **Parameters:**
 
 - ``urdf_name`` (str): Path to the URDF file
-- ``use_pybullet_limits`` (bool): Extract joint limits from PyBullet simulation
+- ``use_pybullet_limits`` (bool, default ``False``): Override the URDF joint limits with the ones PyBullet reports
+- ``backend`` (str, default ``"builtin"``): URDF parser backend, ``"builtin"`` or ``"pybullet"``
+- ``load_meshes`` (bool, default ``False``): Load mesh geometry
+- ``validate`` (bool, default ``False``): Validate the URDF structure and warn about issues
 
 **Attributes:**
 
@@ -155,7 +164,7 @@ Creates the ManipulatorDynamics object:
    dynamics = processor.dynamics
 
    # Use dynamics for computations
-   theta = np.array([0.1, 0.3, -0.2])
+   theta = np.array([0.1, 0.3, -0.2])  # one angle per joint (a 3-DOF robot here)
    theta_dot = np.array([0.5, -0.3, 0.8])
    
    M = dynamics.mass_matrix(theta)
@@ -172,16 +181,18 @@ Joint Limit Handling
 PyBullet Integration
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-When ``use_pybullet_limits=True``, the processor extracts joint limits from PyBullet:
+When ``use_pybullet_limits=True``, the processor extracts joint limits from PyBullet.
+By default it uses the URDF limits. A continuous joint without ``lower`` and
+``upper`` bounds gets ``(-π, π)``:
 
 .. code-block:: python
 
    import numpy as np
 
-   # With PyBullet limits (default)
+   # With PyBullet limits (opt-in; the default is False)
    processor_pyb = URDFToSerialManipulator("robot.urdf", use_pybullet_limits=True)
    
-   # Without PyBullet limits (uses default ±π)
+   # Without PyBullet limits (default: uses the limits from the URDF)
    processor_default = URDFToSerialManipulator("robot.urdf", use_pybullet_limits=False)
    
    # Compare limits
@@ -303,7 +314,7 @@ Complete Robot Setup
        print(f"- IK test: {'Success' if success else 'Failed'} ({iterations} iter)")
        
        # Test dynamics
-       theta_test = np.array([0.1, 0.3, -0.2])[:len(robot.joint_limits)]
+       theta_test = np.full(len(robot.joint_limits), 0.1)
        M = dynamics.mass_matrix(theta_test)
        print(f"- Mass matrix condition: {np.linalg.cond(M):.2e}")
        
@@ -506,7 +517,7 @@ The URDF Processor provides seamless conversion from URDF robot descriptions to 
 
 - **Automatic parameter extraction**: Kinematic and dynamic properties
 
-- **Joint limit handling**: PyBullet integration for realistic limits
+- **Joint limit handling**: URDF limits by default, optional PyBullet override
 
 - **Object creation**: SerialManipulator and ManipulatorDynamics instances
 
@@ -521,7 +532,7 @@ The URDF Processor provides seamless conversion from URDF robot descriptions to 
 **Best Practices:**
 
 - Validate URDF files before processing
-- Use PyBullet limits for realistic joint constraints
+- Check the joint limits in the URDF; pass ``use_pybullet_limits=True`` only if you want PyBullet's limits instead
 - Cache processors for repeated use
 - Check extracted parameters for consistency
 

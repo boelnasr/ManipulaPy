@@ -28,9 +28,6 @@ This page documents **ManipulaPy.sim**, the module for PyBullet-based simulation
 
 ---
 
-Quick Navigation
-================
-
 .. contents::
    :local:
    :depth: 2
@@ -52,15 +49,6 @@ Simulation Class
    .. rubric:: Constructor
 
    .. automethod:: __init__
-
-   **Parameters:**
-   
-   - **urdf_file_path** (*str*) -- Path to the URDF file describing the robot
-   - **joint_limits** (*list*) -- List of tuples representing joint angle limits
-   - **torque_limits** (*list, optional*) -- List of tuples representing torque limits
-   - **time_step** (*float, optional*) -- Simulation time step (default: 0.01)
-   - **real_time_factor** (*float, optional*) -- Real-time scaling factor (default: 1.0)
-   - **physics_client** (*int, optional*) -- PyBullet physics client ID
 
 ---
 
@@ -91,18 +79,6 @@ Joint Control
 
 .. automethod:: Simulation.set_joint_positions
 
-.. py:method:: Simulation.set_joint_positions(joint_positions, forces=None)
-   :noindex:
-
-   :param joint_positions: Target joint positions, one per non-fixed joint.
-   :param forces: Per-joint maximum motor force passed to PyBullet's
-      ``POSITION_CONTROL``. When ``None`` (the default), the value is
-      auto-derived from ``self.torque_limits``: if ``torque_limits`` is a
-      list of ``(min, max)`` pairs, each pair is collapsed to its
-      ``max(|min|, |max|)`` so the motor can both push and pull within the
-      configured limits. If ``torque_limits`` is unset, a default of
-      ``1000.0 N`` per joint is used.
-
    .. versionchanged:: 1.3.2
       Added the ``forces`` keyword argument and the auto-derivation of
       per-joint force magnitudes from ``self.torque_limits`` when
@@ -125,20 +101,6 @@ Controller Integration
 ----------------------
 
 .. automethod:: Simulation.run_controller
-
-.. py:method:: Simulation.run_controller(desired_positions)
-   :noindex:
-
-   Drive the robot through ``desired_positions`` in open-loop position
-   control, one configuration per simulation step.
-
-   :param desired_positions: Array-like with shape ``(N, DOF)`` — one row per
-      waypoint, one column per non-fixed joint. Empty input or a row width
-      that does not match ``len(self.non_fixed_joints)`` raises
-      :class:`ValueError`.
-   :returns: The end-effector world position after the final waypoint, as
-      returned by ``p.getLinkState(...)[4]``.
-   :rtype: numpy.ndarray
 
    .. versionchanged:: 1.3.2
       The signature was reduced to a single positional argument. The previous
@@ -178,18 +140,6 @@ Trajectory Visualization
 ------------------------
 
 .. automethod:: Simulation.plot_trajectory
-
-.. py:method:: Simulation.plot_trajectory(ee_positions, line_width=3, color=None)
-   :noindex:
-
-   :param ee_positions: List of end-effector positions ``[[x, y, z], ...]``
-      to render as a 3D capsule spline.
-   :param line_width: Thickness factor for the trajectory; scales the
-      underlying capsule radius and the number of parallel capsules drawn
-      per segment.
-   :param color: RGB triplet ``[r, g, b]`` (values in ``0..1``) for the
-      trajectory. Defaults to ``None``, in which case a red colour
-      (``[1, 0, 0]``) is selected at call time.
 
    .. versionchanged:: 1.3.2
       The default value of ``color`` changed from a mutable list/tuple

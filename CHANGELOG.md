@@ -5,6 +5,465 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] — 2026-12-15
+
+### Added
+- **Official JAX TPU support: `pip install "ManipulaPy[jax-tpu]"`.** The
+  extra needs Linux and Python 3.12 or newer (`jax[tpu]>=0.11.2`). It is
+  validated on Google Cloud TPU v5e; TPU v6e is not validated. The float64 API
+  is unchanged, but float64 is emulated on TPU, so TPU results carry the
+  accuracy tiers below. The TPU-only code paths leave CPU and GPU results
+  unchanged, and the `[all]` extra still installs CPU JAX only.
+  Tolerances are `rtol / atol`, and the tier is chosen by the inputs, not by
+  the result:
+  - **Standard, 1e-6 / 2e-7:** well-conditioned kinematics, Jacobians,
+    dynamics, `inv` / `solve` / `pinv` and IK results (cond(J) < 1e4).
+  - **Logarithms and gradients, 5e-6 / 2e-5:** SO(3) / SE(3) log and exp, and
+    autodiff output (`jacrev`, `grad`), away from the near-singular angles.
+  - **Near-singular, 1e-4 / 1e-4:** a rotation angle within 1e-4 rad of 0 or
+    within 1e-3 rad of pi, half-turn IK branches, or cond(J) >= 1e4.
+
+  Error grows with the condition number; the near-singular tier is weaker
+  than on CPU or GPU. See the Backends guide
+  (`docs/source/user_guide/Backends.rst`) for the TPU float64 properties.
+- **`Benchmark/backend_speed_benchmark.py`** times forward kinematics, the
+  space Jacobian, the mass matrix and inverse dynamics of the bundled Panda on
+  one backend: NumPy, CuPy, PyTorch (`--device cpu` or `cuda`), or JAX on
+  whatever device it finds (CPU, CUDA or TPU). It times eager calls and Python
+  loops, `torch.func.vmap` batches and `torch.compile` for PyTorch, and `jit`,
+  `jit(vmap)` batches and `jit(jacrev)` for JAX. The first call, which includes
+  compilation, is reported apart from the steady-state median; a row that fails
+  (say, out of device memory) is recorded and the run goes on. `--pip` installs
+  ManipulaPy at a given commit first, for Colab runs.
+- **Constrained joint-space MPC, experimental
+  (`ManipulaPy.control.MPCController`).** At each sample it evaluates the
+  inertia and the zero-acceleration inverse dynamics at the measured state,
+  holds both over a fixed horizon, and optimizes joint accelerations against
+  the position and velocity tracking errors. It takes a joint target or a
+  `(horizon, joints)` reference preview and optional finite position,
+  velocity and torque limits, and raises `RuntimeError` when a solve fails or
+  is infeasible. The solve runs on the host with NumPy and SciPy and supports
+  neither differentiation nor JIT. Limits bound only the predicted samples, so
+  hardware needs its own limit enforcement.
+
+### Changed
+- **Runtime messages no longer promise a 40x GPU speedup.** No measured GPU
+  path is 40x faster than the CPU, and a default planner runs on the CPU, yet
+  the planner, the CUDA device check, `print_performance_recommendations` and
+  the CUDA-missing error quoted 40x, 10-20x or a heuristic "expected speedup"
+  range. They now say whether a problem fills the GPU and point at the
+  published measurements. Names and keys that carry the figure, such as
+  `setup_cuda_environment_for_40x_speedup` and the `recommended_for_40x`
+  config key, are unchanged.
+- **Joint gain shapes are stricter.** For an `n`-joint error vector, use a
+  scalar, a length-one array, a vector of length `n` or an `(n, n)` gain
+  matrix. Other shapes such as `(n, 1)` now raise `ValueError` instead of
+  silently broadcasting the result to multiple dimensions.
+- **Planner joint limits use float64.** `OptimizedTrajectoryPlanning` and
+  `TrajectoryPlanning` store `joint_limits` in float64 so validation can
+  catch violations before the float32 trajectory kernel conversion.
+  Trajectory outputs retain their existing precision.
+- **Ultimate-gain estimation requires recorded step responses.**
+  `find_ultimate_gain_and_period` accepts a `gain_trials` mapping from
+  proportional gain to sampled joint positions. The default `max_steps`
+  changed from 1,000 to `None` to use each full recording. An explicit
+  positive integer limits analysis and returned errors to that many initial
+  samples per trial. Dense grids can contain several sustained trials between
+  decay and growth. The estimator selects the tested gain with the least
+  fractional amplitude drift per second. It raises `RuntimeError` when no
+  joint has a unique, bracketed estimate. Only the analysed samples must be
+  finite, so a NaN past `max_steps` no longer raises. A step followed by a
+  flat segment is no longer counted as a turning point.
+- **Optional tracking feedback for robust and adaptive control.** The
+  robust law accepts position and velocity errors, a disturbance bound
+  and a boundary layer. Both `disturbance_bound` and `boundary_layer`
+  accept positive finite scalars or per-joint vectors of shape `(n,)`.
+  The adaptive law uses velocity error and an explicit sample period to
+  estimate a constant joint load. Switching between adaptive tracking
+  and legacy compensation resets the load estimate. Omitting `velocity_error`
+  retains the legacy integral correction, which is unstable on its own
+  for an undamped rigid joint and requires a separate stabilizing loop.
+  **Behaviour change:** in that legacy mode a per-joint `adaptation_gain` now
+  acts per joint; it used its first element for every joint (gain `[1, 2]`,
+  error `[1, 1]` gave `[1, 1]`, now `[1, 2]`). Tracking mode rejects
+  nonfinite position or velocity errors with `ValueError`. Both modes apply
+  a matrix `adaptation_gain` as `(G + G.T) / 2`; tracking mode also checks
+  that this matrix is positive definite, and legacy mode used to apply the
+  matrix as given.
+- **Python 3.11–3.14 are supported; 3.9 and 3.10 are dropped.**
+  `requires-python` is now `>=3.11`, and the classifiers and the CI
+  regression matrix cover 3.11, 3.12, 3.13 and 3.14. Python 3.9 reached end
+  of life in October 2025 and 3.10 in October 2026; pip keeps users on those
+  versions at 1.4.x. The `python_version` markers that existed only for them
+  (on the JAX extras and `tomli`) are gone. Python 3.15 waits for CuPy and
+  numba to publish 3.15 wheels.
+- **NumPy 2.5 is supported: `numba` is now bounded `>=0.60,<0.68`** in
+  `pyproject.toml` (core and `minimal` extras), `setup.py` and
+  `requirements.txt`. This is the deliberate raise that 1.4.1 promised.
+  numba 0.67 admits NumPy 2.5 (Python 3.12+), and NumPy 2.5 renders
+  `NDArray[np.float64]` by name, as `NDArray[numpy.float64]`, instead of
+  expanding it. The golden-signature tests now canonicalise that spelling
+  like the earlier ones, so the API freeze still catches real drift (a dtype
+  change, or an ndarray return replaced by `torch.Tensor`) while ignoring
+  NumPy's rendering. numba 0.68 is not yet validated and stays excluded.
+  CI's Python 3.12 jobs now test numba 0.67 with NumPy 2.5.5 (#87).
+- **Inverse and forward dynamics, the Coriolis term and gravity use the
+  recursive Newton-Euler algorithm.** `velocity_quadratic_forces`, and
+  through it `inverse_dynamics` and `forward_dynamics`, took the Coriolis
+  term from a central-difference derivative of the mass matrix, 2n
+  mass-matrix evaluations per call, and `gravity_forces` summed a CoM
+  Jacobian per link. All four now make one recursive Newton-Euler pass
+  (Modern Robotics §8.3) on the same model: the link CoM frames
+  `Mlist_per_link`, the inertias `Glist` and the base accelerated by `-g`.
+  `inverse_dynamics` still adds the tip wrench as `J_s^T Ftip`, and
+  `forward_dynamics` still solves with `mass_matrix`. For the same link
+  inertias, results agree with 1.4 to within 1e-9 of the largest torque
+  (measured 1.5e-10 on the bundled Panda and UR5, the finite difference's own
+  error; gravity to rounding). The inertias of URDF-built robots change
+  separately: see the centre-of-mass inertia fix under Fixed.
+  Gravity now comes from the full spatial inertia `G_k`, as the mass matrix
+  already did; for a centre-of-mass inertia `[[I, 0], [0, m I]]` that equals
+  the old mass-only result, and only a hand-built `Glist` with other coupling
+  terms gives different gravity torques.
+  NumPy `inverse_dynamics` on the 8-joint Panda takes 1.1 ms per call instead
+  of 45 ms, about 40× faster (`Benchmark/backend_speed_benchmark.py --backend
+  numpy`, median of one call, 669af3d against dc08fc5). Robots built without
+  `Mlist_per_link` keep the legacy path, its results (apart from the inertia
+  fix under Fixed) and its warnings. Otherwise these methods no longer take
+  `jax.jacfwd` of the mass matrix on a TPU; `partial_derivative` still does.
+- **The planner keeps trajectories on the CPU unless a GPU threshold is
+  given.** With the default `cuda_threshold=None`, `joint_trajectory`,
+  `batch_joint_trajectory` and `cartesian_trajectory` take their CPU paths
+  on a GPU host too: no GPU path is 1.2x faster than its CPU path at every
+  size measured. Before, the default sent problems above an SM-based
+  threshold to the GPU, `get_performance_stats()` re-tuned that threshold,
+  and batches went to the GPU whenever one was available. Now
+  `get_performance_stats()` no longer affects routing, and
+  `create_optimized_planner` passes `None` instead of its own SM-based
+  threshold. An integer `cuda_threshold` still routes these three methods
+  (#117, under Fixed). `inverse_dynamics_trajectory` and
+  `forward_dynamics_trajectory` always take the CPU path and ignore
+  `cuda_threshold`: their GPU kernels are placeholders (see Deprecated) that
+  fail to compile with Numba 0.67, so every GPU attempt fell back to the CPU
+  after the failed compile. `benchmark_performance` compares a case with the
+  CPU only when the case ran on the GPU, so it no longer reports CPU-vs-CPU
+  speedups, and `benchmark_all_kernels` times the GPU path directly (see
+  Fixed). Measured on an RTX 5070 Ti under `use_backend("cupy")`, 6
+  joints, results left on the device, medians of interleaved calls after a
+  warm-up (GPU path vs CPU path): `joint_trajectory` 3.2 vs 1.7 ms at
+  N = 10,000, 19 vs 4.1 ms at 100,000 and 121 vs 30 ms at 1,000,000;
+  `batch_joint_trajectory` with 3 trajectories 1.3 vs 1.1 ms at 500 points
+  and 2.5 vs 1.9 ms at 10,000; `cartesian_trajectory` 147 vs 168 ms at
+  10,000 points and 1.46 vs 1.69 s at 100,000. The Cartesian GPU path moves
+  only the velocities and accelerations to the GPU; over three runs it was
+  1.01-1.20x faster at 10,000 points and 1.09-1.15x at 100,000 (the
+  benchmark sweep, which copies results to the host, gave 1.15x and 1.17x).
+  **Behaviour change** on GPU hosts only: with the default threshold, a
+  large Cartesian trajectory under CuPy takes up to about 20% longer than
+  before; pass `cuda_threshold=0` to keep its GPU path. Without a GPU
+  nothing changes.
+
+### Deprecated
+- **`ManipulaPy.cuda_kernels.inverse_dynamics_kernel` and
+  `forward_dynamics_kernel` are deprecated.** Both are placeholders, not
+  inverse or forward dynamics: per joint they use one diagonal inertia entry
+  and `0.1 g_z` as gravity. They do not compile with Numba 0.67, and the
+  planner no longer launches them. They stay importable so existing imports
+  keep working, and will be removed in a later release.
+
+### Fixed
+- **Iterative IK and TRAC-IK step toward the end-effector point.** The
+  position error is the end effector's, but each step solved against the
+  space Jacobian's linear rows, which move the body point at the space-frame
+  origin. Steps now use `J_v - [p]x J_w`. On 20 seeded UR5 targets the median
+  falls from 11.5 to 8 iterations, and for a 0.4 rad turn in place from 8 to
+  5. **Behaviour change:** from the same start the solver can reach a
+  different joint solution. **For direct `TracIKSolver` users:** with the
+  default error function, `jacobian_func` must return the end-effector
+  point's Jacobian (linear rows `J_v - [p]x J_w`), not `robot.jacobian`;
+  `trac_ik_solve` builds it. A solver given the space Jacobian still runs
+  but steps toward the wrong point.
+- **A half-turn orientation error uses the true axis.** At an angle of pi the
+  iterative IK took the coordinate axis nearest to the rotation axis, which
+  is exact only for x, y or z. The axis now comes from the symmetric part of
+  `R_err`. Its sign is the shortest direction, from `vee(R_err - R_err^T)`,
+  when that vector's norm is at least 1e-7 (a target just short of a half turn,
+  which a joint limit may allow in one direction only). Only at a half turn
+  within rounding noise (a few 1e-8 on a TPU), where `n` and `-n` are the same
+  rotation and the sign could send two backends opposite ways, does the step
+  take the sign of the selected axis column. Within the 1e-6 rad band a wrong
+  overall sign misstates the error by at most 2e-6 rad, which the next
+  iteration removes.
+- **`weight_position` and `weight_orientation` weight the least-squares step.**
+  They scaled the error but not the Jacobian's rows, so a weight of `w` asked
+  for `w` times the motion the error needs. With a weight of 3 or more, none
+  of 10 UR5 targets converged in 2000 iterations; now each takes about 7.
+- **`URDF.to_manipulator_dynamics()` passes the CoM frames.** It built
+  `ManipulatorDynamics` without `Mlist_per_link`, so the CoM-frame inertia
+  went through the legacy link-origin path and lost every CoM offset: a 2 kg
+  link with its CoM 1 m from a z joint and `Izz = 0.3` gave a mass matrix of
+  0.3 instead of 2.3 kg m^2. `URDFToSerialManipulator.get_manipulator_dynamics()`
+  delegates to it. Both URDF conversions now build the same model.
+- **Links on fixed joints add their mass to the moving link.** A tool,
+  flange or payload fixed below a chain link moves with it, but only the
+  joint's child link was counted. Each joint's inertia and CoM frame now
+  merge the child with every link fixed below it (parallel-axis theorem).
+  Static links before the first joint and links behind other moving joints,
+  such as gripper fingers, are unchanged. Of the bundled robots this changes
+  only `xarm6_with_gripper` (its 0.54 kg gripper base on `link6`). The merge
+  does not depend on `tip_link`: links fixed below the tip link's body still
+  move with it, so `xarm6_with_gripper` with `tip_link="link6"` carries the
+  gripper base too. A URDF whose fixed joints form a cycle now raises
+  `ValueError` when it loads instead of looping forever (see the next
+  entry).
+- **URDF loading rejects link graphs that are not trees.** A link that is
+  the child of two joints, joints that form a cycle, or a joint that names a
+  parent or child link that is not defined now raise `ValueError` when the
+  URDF loads. Such files used to load and then give wrong kinematics, or
+  loop forever in `extract_screw_axes` for a fixed-joint cycle. Several
+  roots still load, with a warning. **Behaviour change:** a URDF whose joint
+  names an undefined link (for example a `world` parent with no
+  `<link name="world"/>`) no longer loads.
+- **Manipulability ellipsoid radii are the singular values.** They were
+  `1/sqrt(sigma)`, which put the longest axis on the least mobile direction
+  and had the wrong units. The radii are now `sigma_i`, the semi-axes of the
+  image of unit joint rates.
+- **The backend speed benchmark synchronizes the requested CUDA device.**
+  With `--device cuda:N`, `Benchmark/backend_speed_benchmark.py` waited on the
+  current device instead, so the timer could stop before the measured work
+  finished.
+- **`benchmark_all_kernels` times the GPU kernels whatever `cuda_threshold`
+  is.** It calls the GPU trajectory path directly, so a default planner no
+  longer returns `{}`, and a threshold above `N * joints` no longer records
+  CPU timings under kernel names. A run that falls back to the CPU counts as
+  a failed run. The planner's ordinary routing is unchanged.
+- **Planner host paths keep NumPy when another thread switches the backend
+  mid-call.** `@on_host` methods and `cartesian_trajectory` enter the host
+  scope with the backend they converted their inputs with. A switch from CuPy
+  to another backend in between skipped the NumPy override.
+- **`forward_dynamics_trajectory` removes outward velocity at a stop when an
+  integer state refuses the position update.** That branch had already
+  applied the velocity update, so an outward velocity at a stop could be
+  returned. The docstring now also states that the first acceleration row is
+  zero and that a failed step records a zero row.
+- **`Singularity.plot_workspace_monte_carlo` works under the CuPy backend.**
+  Forward-kinematics positions are converted to host arrays before
+  `ConvexHull`. The NumPy sampler (for example with `NUMBA_DISABLE_CUDA=1`)
+  combined with CuPy forward kinematics raised `TypeError` before plotting.
+- **Continuous URDF joints with only effort and velocity limits get
+  `(-pi, pi)` instead of `(0, 0)`.** The parser's 0 defaults for the missing
+  bounds locked such joints at 0, so IK clipped them to 0; the bundled Kinova
+  Gen3 was affected. Explicit continuous bounds, such as the Jaco's +-2 pi,
+  are kept.
+- **Control under load and at joint stops.** `computed_torque_control`
+  accepts a keyword-only `Ftip` wrench that defaults to zero. `enforce_limits`
+  removes outward velocity at either joint limit and preserves inward motion.
+  Settling time uses the step magnitude, or peak excursion for a response
+  that starts at its target, so a zero target can have a nonzero band.
+- **Joint trajectory endpoints and joint stops.** Single and batch requests
+  now raise `ValueError` for nonfinite or out-of-range start or end angles.
+  Previously a clipped position could disagree with the reported velocity
+  and acceleration. Forward dynamics zeros outward velocity at a joint stop
+  on initialization and after each integration substep.
+  A `joint_limits` table needs a `[min, max]` row for each planned joint; a
+  one-row table for several joints now raises `ValueError` on every path.
+  In 1.4.2 the GPU kernel path raised `IndexError` and the CPU path applied
+  the one row to every joint.
+- **Controller math and state.** Joint controllers apply matrix gains to
+  vectors. Switching between PID and computed torque resets the integral,
+  and invalid clamps leave it unchanged. Adaptive torque correction accepts
+  a sample period. Kalman prediction linearizes the dynamics, and the update
+  uses the Joseph covariance form. Step metrics handle decreasing targets,
+  and `plot_steady_state_response` draws the overshoot line at the peak,
+  `set_point + (set_point - response[0]) * overshoot / 100`, matching the
+  step-relative percentage. PI tuning uses `Ki = 0.54 Ku / Tu`.
+- **`torch.compile` can trace the torch backend's array conversion.**
+  Compiling `mass_matrix` or `inverse_dynamics` on the CPU torch backend
+  with a NumPy argument failed with `AttributeError: 'torch.dtype' object
+  has no attribute 'byteorder'`: TorchDynamo traces an ndarray as a tensor,
+  and the conversion asked it for NumPy-only host properties. It now hands
+  a traced ndarray straight to `torch.from_numpy`.
+- **URDF-built dynamics use each link's inertia about its centre of mass.**
+  `URDF.extract_screw_axes` places each link's dynamics frame
+  (`Mlist_per_link`) at its centre of mass, oriented by the `<inertial>`
+  origin's rpy, but filled `G_list` with `Inertial.spatial_inertia`, the
+  rotational inertia moved to the link origin by the parallel-axis theorem.
+  So a link whose centre of mass sits at `r` from its origin had
+  `m (|r|^2 I - r r^T)` too much rotational inertia. `G_list` now holds
+  `Inertial.spatial_inertia_at_com`, the URDF inertia in the frame it is
+  given in; `Inertial.spatial_inertia` itself is unchanged.
+  **Behaviour change:** for such robots built with
+  `URDFToSerialManipulator` (its `dynamics` attribute), the mass matrix,
+  `inverse_dynamics`, `forward_dynamics` and `velocity_quadratic_forces`
+  change; gravity torques do not. On the bundled UR5 the mass matrix was up
+  to 19% off and inverse dynamics 1.5%; both now match PyBullet to about
+  1e-12 (relative to the largest entry, 5 random configurations).
+  `URDF.to_manipulator_dynamics()` (also reached through
+  `URDFToSerialManipulator.get_manipulator_dynamics()`) now passes
+  `Mlist_per_link` too, so its mass matrix and gravity torques change in
+  the same way. Robots whose links have no centre-of-mass offset, and
+  URDFs without `<inertial>` elements such as the bundled Panda, are
+  unchanged.
+- **The planner's CPU paths no longer run on small CuPy arrays under the CuPy
+  backend.** With `set_backend("cupy")` or `use_backend("cupy")`,
+  `cartesian_trajectory`, `inverse_dynamics_trajectory` and
+  `forward_dynamics_trajectory` (and the joint and batch CPU paths) did their
+  per-point and per-step math as one GPU launch per tiny operation, 30-60x
+  slower than on NumPy. They now compute on NumPy and convert once at the
+  boundary, so the returned arrays are the same CuPy float32 arrays as before.
+  Measured on an RTX 5070 Ti, 2-joint planar arm: `cartesian_trajectory`
+  with N = 2,000 took 7.5 s and now takes 0.17 s (NumPy: 0.17 s), and
+  `_inverse_dynamics_cpu` with N = 200 took 3.3 s and now takes 0.06 s
+  (NumPy: 0.06 s). This applies to the CuPy backend only: NumPy, PyTorch
+  (autograd) and JAX (`grad`, tracing) behave as before. The NumPy scope is
+  local to the calling thread and context, so other threads keep their
+  backend, and the caller's planner and robot objects are not modified. A
+  hand-built robot that holds CuPy arrays (also inside `Glist` and
+  `Mlist_per_link`) is read through host copies made on each call.
+- **`Singularity.condition_number` no longer raises for a Jacobian holding
+  `inf` on NumPy 2.5.4+.** From 2.5.4, NumPy's SVD raises for any non-finite
+  input; earlier releases returned NaN singular values when the input held
+  `inf` but no NaN. The NumPy backend's `svdvals` now keeps the earlier
+  result, per matrix: in a batch, a matrix holding `inf` gives NaN singular
+  values and the finite matrices keep theirs. So `condition_number` still
+  reports an infinite condition number, as `np.linalg.cond` does. A NaN
+  Jacobian still raises `LinAlgError` on every NumPy version (NumPy 2.5.4's
+  own `np.linalg.cond` returns NaN there). A 1-D or 0-D input holding `inf`
+  raises `LinAlgError` from the NumPy backend's `svdvals` again.
+- **`cross` accepts 2-component vectors on the NumPy, JAX and Torch
+  backends.** NumPy 2.0 deprecated and 2.5 removed 2-component operands in
+  `np.cross`, and JAX 0.12 removed them from `jnp.cross`. `cross` keeps their
+  earlier meaning on every NumPy version and on all three backends: a missing
+  z component is 0, and two 2-vectors give the scalar z-component. So the
+  backends agree again, and NumPy 2.0–2.4 no longer warn. The results match
+  NumPy's pre-2.5 ones exactly, including for non-finite inputs
+  (`[1, 2] x [inf, 4, 5]` gives `[10, -5, -inf]`) and the silent wraparound
+  of unsigned integer inputs on NumPy. The Torch backend's NumPy fallback for
+  bool, unsigned and complex inputs uses the same rule.
+- **`pip install -r requirements.txt` now gives a working URDF loader.**
+  `requirements.txt` lists `defusedxml`, which the loader imports, and
+  `pillow`, the other core dependency it lacked.
+- **`ManipulatorController.cartesian_space_control` and
+  `Singularity.manipulability_ellipsoid` use the end-effector linear Jacobian
+  (#116).** Both took rows 0–2 of the space Jacobian as the linear-velocity
+  Jacobian, but ManipulaPy orders it `[ω; v]`: rows 0–2 are the angular
+  velocity, and rows 3–5 the velocity of the point at the space-frame origin.
+  Both now use `J_v = J[3:] - [p]× J[:3]`, the velocity of the end-effector
+  point at position `p`, and the ellipsoid's angular block is `J[:3]`.
+  **Behaviour change:** `cartesian_space_control` returns different torques
+  for every robot, and both ellipsoid plots change. A custom `dynamics` given
+  to `ManipulatorController` must return a 6-row `[ω; v]` space Jacobian, as
+  `ManipulatorDynamics.jacobian` does, and `manipulability_ellipsoid` now also
+  calls the manipulator's `forward_kinematics`.
+- **`OptimizedTrajectoryPlanning` uses an explicit `cuda_threshold` exactly
+  (#117).** On a GPU the planner raised any value to
+  `SM count × 1000 / joints` (500 below `target_speedup=40`), and
+  `get_performance_stats()` re-tuned it into 50–5000 as a side effect. So
+  `cuda_threshold=0` did not send small problems to the GPU, including in the
+  planner's own benchmarks. An integer is now used as given and never
+  re-tuned. It covers joint, batch and Cartesian trajectories only: a call
+  goes to the GPU when its points times joints (every trajectory's points
+  for a batch, 3 per point for Cartesian) reach the threshold, so 0 sends
+  every such call there. `batch_joint_trajectory` used to go to the GPU
+  whenever one was available, whatever the threshold. Inverse and forward
+  dynamics ignore the threshold, and the default `None` keeps all of these
+  methods on the CPU (see the routing entry under Changed).
+  **Behaviour change** on GPU hosts only: code that passes `cuda_threshold`
+  now gets exactly that threshold. Without a GPU nothing changes.
+- **`Singularity.plot_workspace_monte_carlo` runs without a CUDA GPU
+  (#118).** It always allocated CUDA device arrays, so it failed on CPU-only
+  machines, including the default install, and in some environments crashed
+  the interpreter. When `ManipulaPy.cuda_kernels.CUDA_AVAILABLE` is false,
+  which includes `NUMBA_DISABLE_CUDA=1`, NumPy now draws the joint samples
+  uniformly within the limits from `numpy.random.default_rng(1234)`. The CUDA
+  path is unchanged. The two paths give different samples.
+- **`Benchmark/performance_benchmark.py` timed the CPU in its GPU rows on 1.4
+  and later.** The CUDA kernels launch only under a GPU backend, and the script
+  never selected one. GPU rows now run under `use_backend("cupy")` and CPU rows
+  under `use_backend("numpy")`. Each row records the path that actually ran,
+  and a row that ran on the other path is marked failed. Times are now the
+  median after an untimed warm-up call (before: a mean that included the first
+  call, with Numba compilation), results are copied to the host inside the
+  timed region, and the inputs are seeded.
+- **Cartesian and joint trajectory generation on NumPy are no slower than
+  1.1.3 again.** `cartesian_trajectory` took the matrix logarithm of the
+  start-to-end rotation at every point, and 1.5.0's logarithm is a smooth,
+  backend-generic one that is many times dearer than 1.1.3's; it is now taken
+  once, which gives bit-identical results. The joint path clipped the
+  `(N, joints)` array against per-joint limits through the backend, making a
+  temporary per joint and a stacked copy on every call; at 100,000 points
+  each of those is a fresh allocation that page-faults. It now clips the
+  kernel's own output in place, one column at a time, before handing it to
+  the backend: 1,733 minor page faults per call at N = 100,000 with 6
+  joints, against 2,906 before and 1,928 for 1.1.3. On the benchmark's
+  6-joint synthetic robot (medians), the Cartesian path takes 0.15 s at
+  N = 10,000 (1.5.0 before: 0.69 s; 1.1.3: 0.20 s), 0.74 s at 50,000 (3.4 s;
+  0.97 s) and 1.5 s at 100,000 (2.05 s for 1.1.3). Outputs are unchanged.
+
+### Documentation
+- **GPU routing docs match the code.** Trajectories reach the CUDA kernels
+  only with the CuPy backend and an integer `cuda_threshold`; the default
+  `None` keeps every trajectory on the CPU. Batch routing compares
+  `batch_size * N * joints` with the threshold, and
+  `inverse_dynamics_trajectory` and `forward_dynamics_trajectory` always run
+  on the CPU. The removed `_inverse_dynamics_gpu` and `_forward_dynamics_gpu`
+  are no longer autodocumented, examples label each row by where it ran, and
+  unmeasured speedup and per-GPU threshold tables are gone.
+- **Control, tutorial and architecture docs.** `ARCHITECTURE.md` describes
+  the control laws as following the active backend. The control examples
+  convert results to NumPy once with `get_backend().to_numpy()`. The dynamics
+  tutorial builds a seven-joint Panda model with `tip_link="panda_hand"` and
+  says its torques come from placeholder inertias. `benchmark_kernel_performance`
+  is documented as needing the CuPy backend.
+- **Speed claims corrected from measurements.** The README,
+  `Benchmark/README.MD` and the CUDA-kernel and path-planning guides claimed
+  GPU speedups (40×+, 10–100×, 3,624× for inverse dynamics) that a 2026-12-15
+  run on an RTX 5070 Ti does not reproduce: the CPU path is faster for every
+  planner workload except Cartesian trajectories, whose GPU path is at most
+  about 1.2× faster, in 1.1.3 and in 1.5.0 (see the routing entry under
+  Changed). They now show the measured timings. The GPU inverse-dynamics
+  kernel is a simplified placeholder that does not compile with Numba 0.67,
+  so the planner no longer launches it (see Deprecated); the
+  3,624× figure timed that placeholder. Against 1.1.3 on the same machine,
+  1.5.0 (35825a3) is faster for Cartesian trajectories (1.24-1.27× on the
+  CPU, 1.32-1.35× on the GPU) and for inverse dynamics with 6 joints
+  (1.33-1.42×), about 5-7% slower for inverse dynamics with 3 joints, level
+  with 1.1.3 for joint trajectories on the CPU (0.81-1.11×, at most 1.76 ms),
+  and slower on the GPU for joint trajectories at 100,000 points (1.46-1.55×
+  as long).
+  Method and raw data:
+  `docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md`.
+
+### Security
+- **URDF and xacro XML is parsed through `defusedxml`, and subprocess calls
+  are hardened.** **Behaviour change:** XML that declares entities is refused
+  with `ValueError` instead of being expanded.
+- **Exception handlers that Bandit flagged as swallowing errors are now
+  justified or log.**
+- **`rotation_matrix_to_euler_angles` raises `ValueError` for an input that
+  is not 3 × 3.** **Behaviour change:** callers that passed another shape
+  now get the error.
+- **Every CI workflow except the TPU contract run installs its dependencies
+  from hash-locked requirements.** The exception is
+  `scripts/run_tpu_contract_colab.py`, which `tpu-colab.yml` (and
+  `tpu-release.yml`, on its TPU VM) runs on a remote Colab or TPU VM: it
+  installs `.[dev,jax-tpu]` there with a plain `pip install -e`, without
+  `--require-hashes`.
+- **Bandit runs in CI and uploads its SARIF report to code scanning.** It
+  also runs on pull requests from forks.
+- **Package builds use the hash-locked build backend.** The build runs with
+  `--no-isolation`, and the built wheel is installed with `--no-deps` from a
+  hash-locked runtime set.
+- **The Colab TPU job has an on/off switch, like the GPU jobs.**
+  `tpu-colab.yml` runs only while the repository variable
+  `TPU_RUNNER_ENABLED` is `true`. The docs no longer claim that the jobs'
+  head-repository guard keeps fork code off the self-hosted runners: a fork
+  pull request can add a workflow that targets them, and only the
+  fork-workflow approval policy stops it.
+- **The GPU release gate counts only the GitHub Actions app's
+  `gpu-axes-passed`.** A check-run of that name posted by another installed
+  app no longer passes it.
+
 ## [1.4.2] — 2026-10-13
 
 > **Summary:** Five correctness fixes in URDF conversion, singularity

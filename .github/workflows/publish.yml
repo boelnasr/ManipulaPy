@@ -22,14 +22,18 @@ jobs:
 
       - name: Install build backend
         run: |
-          python -m pip install --upgrade pip==26.1.2 build==1.5.0
+          python -m pip install --require-hashes -r .github/requirements/build-publish.txt
 
       - name: Install PyTorch (build dependency)
         run: |
-          pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --require-hashes --no-deps \
+            --index-url https://download.pytorch.org/whl/cpu \
+            -r .github/requirements/torch-cpu.txt
 
+      # --no-isolation: setuptools and wheel come from build-publish.txt's
+      # hashes, not from an unpinned download into an isolated build env.
       - name: Build sdist and wheel
-        run: python -m build
+        run: python -m build --no-isolation
 
       # The sdist is assembled from the working tree, not from git, so any
       # untracked file matching a MANIFEST.in include is published. This is the
@@ -44,12 +48,11 @@ jobs:
           name: dist
           path: dist/
 
-  # The TPU contract (tpu-release.yml) is deliberately not wired in: TPUs are
-  # not a supported target — XLA:TPU has no float64 LU decomposition, and this
-  # backend is float64-only — so there is no TPU extra and nothing to gate on.
-  # Publishing requires live GPU evidence. If TPU support is ever built, swap
-  # this job to `uses: ./.github/workflows/tpu-release.yml` (which calls the
-  # same GPU gate itself) and grant it `id-token: write`.
+  # The TPU contract is deliberately not wired in. TPU v5e is supported from
+  # 1.5.0 through the `jax-tpu` extra. Its evidence for the release SHA comes
+  # from the TPU Colab Contract workflow, which runs unattended on a
+  # self-hosted runner. The GCP route (tpu-release.yml) is still blocked on TPU
+  # quota. Publishing is gated on live GPU evidence alone.
   gpu-release-gate:
     name: GPU release gate
     uses: ./.github/workflows/gpu-release-gate.yml

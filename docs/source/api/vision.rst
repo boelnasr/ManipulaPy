@@ -11,9 +11,6 @@ This page documents **ManipulaPy.vision**, the module for computer vision capabi
 
 ---
 
-Quick Navigation
-================
-
 .. contents::
    :local:
    :depth: 2
@@ -36,30 +33,10 @@ Vision Class
 
    .. automethod:: __init__
 
-   **Parameters:**
-   
-   - **camera_configs** (*list of dict, optional*) -- Camera configuration dictionaries
-   - **stereo_configs** (*tuple(dict, dict), optional*) -- Left and right camera configurations for stereo
-   - **use_pybullet_debug** (*bool, optional*) -- Enable PyBullet debug sliders (default: False)
-   - **show_plot** (*bool, optional*) -- Display debug camera feed in matplotlib (default: True)
-   - **logger_name** (*str, optional*) -- Logger identifier (default: "VisionSystemLogger")
-   - **physics_client** (*int, optional*) -- PyBullet client ID for simulation integration
-
    **Camera Configuration Structure:**
    
    Each camera_config dictionary contains:
    
-   - **name** (*str*) -- Camera identifier
-   - **translation** (*list*) -- [x, y, z] position in world coordinates
-   - **rotation** (*list*) -- [roll_deg, pitch_deg, yaw_deg] orientation angles
-   - **fov** (*float*) -- Field of view in degrees
-   - **near** (*float*) -- Near clipping plane distance
-   - **far** (*float*) -- Far clipping plane distance
-   - **intrinsic_matrix** (*np.ndarray*) -- 3×3 camera intrinsic matrix
-   - **distortion_coeffs** (*np.ndarray*) -- 5-element distortion coefficient array
-   - **use_opencv** (*bool*) -- Enable OpenCV device capture
-   - **device_index** (*int*) -- OpenCV device identifier
-
 ---
 
 Camera Management
@@ -173,23 +150,9 @@ YOLO Integration
 
    YOLO-based object detection with 3D position estimation using depth information.
 
-   **Parameters:**
-   
-   - **depth_image** (*np.ndarray*) -- Depth image for 3D positioning
-   - **rgb_image** (*np.ndarray*) -- RGB image for YOLO detection
-   - **depth_threshold** (*float, optional*) -- Maximum depth (m) to consider for obstacles. Default: 5.0.
-
    .. versionchanged:: 1.3.2
       Default raised from 0.0 → 5.0 — the prior default silently filtered
       every detection.
-
-   - **camera_index** (*int, optional*) -- Camera for intrinsic parameters (default: 0)
-   - **step** (*int, optional*) -- Depth downsampling stride (default: 5)
-
-   **Returns:**
-   
-   - **positions** (*np.ndarray*) -- Shape (N, 3) 3D object positions
-   - **orientations** (*np.ndarray*) -- Shape (N,) XY-plane orientation angles
 
    **Detection Pipeline:**
    

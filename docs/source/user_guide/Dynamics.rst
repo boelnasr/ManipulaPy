@@ -1,10 +1,10 @@
 Dynamics User Guide
 ===================
 
-This comprehensive guide covers robot dynamics computations in ManipulaPy, optimized for Python 3.10.12.
+This comprehensive guide covers robot dynamics computations in ManipulaPy, on Python 3.11 or newer.
 
 .. note::
-   This guide is written for Python 3.10.12 users and includes version-specific optimizations and performance improvements.
+   This guide is written for Python 3.11+ users and includes performance improvements.
 
 .. note::
    **New in v1.4:** ``ManipulatorDynamics`` dispatches through the compute
@@ -197,15 +197,26 @@ For custom robots or when URDF is not available:
        
        Glist.append(G)
 
+   # Link CoM transforms at the zero configuration (space frame), one 4x4 per link.
+   # Without them the mass matrix and gravity use a legacy approximation and
+   # warn that it is incorrect for non-trivial robots. Replace these placeholder
+   # offsets with your robot's real CoM poses.
+   Mlist_per_link = []
+   for x in (0.0, 0.25, 0.5):
+       T_com = np.eye(4)
+       T_com[:3, 3] = [x, 0.0, 0.2]
+       Mlist_per_link.append(T_com)
+
    # Create dynamics object
    dynamics = ManipulatorDynamics(
        M_list=M_list,
        omega_list=S_list[:3, :],  # Rotation axes
        r_list=None,  # Will be computed from S_list
-       b_list=None,  # Body frame (optional)
+       b_list=None,  # Body frame points (optional)
        S_list=S_list,
-       B_list=None,  # Will be computed
-       Glist=Glist
+       B_list=None,  # Not derived from S_list; only needed for frame="body"
+       Glist=Glist,
+       Mlist_per_link=Mlist_per_link
    )
 
 Mass Matrix Computation
@@ -393,7 +404,9 @@ Analyzing Velocity Effects
 Centrifugal vs Coriolis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Separate centrifugal (velocity²) and Coriolis (cross-coupling) effects:
+Separate centrifugal (velocity²) and Coriolis (cross-coupling) effects.
+``partial_derivative(i, j, k, theta)`` returns :math:`\partial M_{ij}/\partial\theta_k`,
+so the Christoffel symbols :math:`\Gamma_{ijk}` are built from three of its values:
 
 .. code-block:: python
 
@@ -404,19 +417,20 @@ Separate centrifugal (velocity²) and Coriolis (cross-coupling) effects:
        centrifugal = np.zeros(n)
        coriolis = np.zeros(n)
        
-       # Centrifugal forces (diagonal terms: i=j=k)
-       for i in range(n):
-           for j in range(n):
-               if i == j:
-                   christoffel = dynamics.partial_derivative(i, j, j, theta)
-                   centrifugal[i] += christoffel * theta_dot[j] * theta_dot[j]
-       
-       # Coriolis forces (off-diagonal coupling: i≠j or j≠k)
        for i in range(n):
            for j in range(n):
                for k in range(n):
-                   if not (i == j == k):
-                       christoffel = dynamics.partial_derivative(i, j, k, theta)
+                   # Gamma_ijk = 1/2 (dM_ij/dth_k + dM_ik/dth_j - dM_jk/dth_i)
+                   christoffel = 0.5 * (
+                       dynamics.partial_derivative(i, j, k, theta)
+                       + dynamics.partial_derivative(i, k, j, theta)
+                       - dynamics.partial_derivative(j, k, i, theta)
+                   )
+                   if j == k:
+                       # Centrifugal: the squared-velocity terms
+                       centrifugal[i] += christoffel * theta_dot[j] * theta_dot[k]
+                   else:
+                       # Coriolis: the cross-coupling terms
                        coriolis[i] += christoffel * theta_dot[j] * theta_dot[k]
        
        return centrifugal, coriolis
@@ -863,8 +877,8 @@ Simulation with Forward Dynamics
 
    # Run simulation
    initial_state = {
-       'theta': np.array([0, 0, 0]),
-       'theta_dot': np.array([0, 0, 0])
+       'theta': np.zeros(3),  # float arrays: the loop updates them in place
+       'theta_dot': np.zeros(3)
    }
 
    simulation_results = simulate_robot_motion(
@@ -1264,7 +1278,9 @@ Control System Integration
                    g=[0, 0, -9.81],
                    Ftip=[0, 0, 0, 0, 0, 0],
                    measurement_error=measurement_error,
-                   adaptation_gain=0.1
+                   velocity_error=theta_dot_desired - theta_dot_current,
+                   adaptation_gain=0.1,
+                   dt=dt,
                )
        
        else:

@@ -4,7 +4,7 @@
 Installation Guide
 ==================
 
-ManipulaPy 1.4.0 ships with a **lightweight default install** and a set
+ManipulaPy 1.5.0 ships with a **lightweight default install** and a set
 of **optional extras** that pull in heavy or platform-specific
 dependencies on demand. Most workflows only need one or two extras.
 
@@ -18,11 +18,11 @@ System Requirements
    * - Component
      - Requirement
    * - Python
-     - 3.9 -- 3.12 (3.12 added in v1.3.2)
+     - 3.11 -- 3.14 (3.13 and 3.14 added, 3.9 and 3.10 dropped in v1.5.0)
    * - OS
      - Linux, macOS, Windows
    * - GPU (optional)
-     - NVIDIA CUDA 11.x (driver >= 470) or 12.x (driver >= 535)
+     - NVIDIA CUDA 11.x (driver >= 470) or 12.x (driver >= 525)
    * - PyBullet (optional)
      - Required only for simulation; CPU-only, no GPU needed
 
@@ -33,7 +33,8 @@ Default install
 
    pip install ManipulaPy
 
-This pulls in only **NumPy 2.x, SciPy, Matplotlib, Numba, and Pillow**.
+This pulls in only **NumPy 2.x, SciPy, Matplotlib, Numba, Pillow, and
+defusedxml** (the URDF/xacro XML parser's hardening layer).
 Kinematics, dynamics, control, native URDF parsing, and CPU trajectory
 generation work out of the box.
 
@@ -68,10 +69,10 @@ Optional extras
      - PyTorch + scikit-learn (DBSCAN clustering for perception)
      - ``pip install "ManipulaPy[ml]"``
    * - ``[cuda]``
-     - CuPy 12.x for GPU-accelerated kernels (default, driver >= 525)
+     - CuPy 13.x (``cupy-cuda12x``) for GPU-accelerated kernels (default, driver >= 525)
      - ``pip install "ManipulaPy[cuda]"``
    * - ``[gpu-cuda11]``
-     - CuPy 11.x for legacy CUDA 11.x toolchains (driver 470 - 524)
+     - CuPy 13.x (``cupy-cuda11x``) for legacy CUDA 11.x toolchains (driver 470 - 524)
      - ``pip install "ManipulaPy[gpu-cuda11]"``
    * - ``[gpu-cuda12]``
      - Explicit CUDA 12.x alias for ``[cuda]``
@@ -91,6 +92,9 @@ Optional extras
    * - ``[jax-cuda]``
      - JAX compute backend, CUDA 12 build (Linux only)
      - ``pip install "ManipulaPy[jax-cuda]"``
+   * - ``[jax-tpu]``
+     - JAX compute backend, TPU build (Linux, Python 3.12+ only)
+     - ``pip install "ManipulaPy[jax-tpu]"``
    * - ``[all]``
      - All runtime extras, including CPU JAX
      - ``pip install "ManipulaPy[all]"``
@@ -117,10 +121,14 @@ GPU extras detail
 =================
 
 The default ``[cuda]`` extra installs ``cupy-cuda12x`` — the version
-that ships with Ubuntu 22.04's NVIDIA apt repos. Every v1.4.0 release
+that ships with Ubuntu 22.04's NVIDIA apt repos. Every release
 candidate runs the CuPy, PyTorch-CUDA and JAX-CUDA contracts on live
-CUDA hardware before it can be published. For older CUDA 11.x toolchains
-(driver 470 – 524), use the ``[gpu-cuda11]`` extra:
+CUDA hardware before it can be published. CuPy compiles its kernels at run
+time with NVRTC, so ``cupy-cuda12x`` also needs a system CUDA 12 toolkit
+(12.8 or newer for Blackwell GPUs). The CI GPU runner uses the CUDA 12.9
+toolkit; its PyTorch lock is built for CUDA 13.2, which needs driver 580 or
+newer and a GPU of compute capability 7.5 (Turing) or newer. For older
+CUDA 11.x toolchains (driver 470 – 524), use the ``[gpu-cuda11]`` extra:
 
 .. code-block:: bash
 
@@ -158,25 +166,35 @@ imported until a backend is explicitly requested.
    pip install "ManipulaPy[pytorch]"     # + PyTorch >= 2.7.1
    pip install "ManipulaPy[jax-cpu]"     # + JAX >= 0.6 (CPU)
    pip install "ManipulaPy[jax-cuda]"    # + JAX >= 0.6 (CUDA 12, Linux only)
+   pip install "ManipulaPy[jax-tpu]"     # + JAX >= 0.11.2 (TPU, Linux, Python 3.12+)
    pip install "ManipulaPy[cuda]"        # + CuPy 13.x (CUDA 12)
-
-.. warning::
-
-   **TPUs are not supported and there is no TPU extra.** Running the contract on
-   a real one-chip TPU v5e found two blocking limits. XLA:TPU implements neither
-   float64 ``LuDecomposition`` nor int64 ``dot``, so ``inv``, ``solve`` and the
-   dynamics paths built on them raise ``UNIMPLEMENTED``. The float64 matmuls that
-   do run return float32-level accuracy — forward kinematics deviates from NumPy
-   by roughly ``3e-8`` even with ``Precision.HIGHEST``, since the MXU is
-   bf16-native. Because the JAX backend enables ``jax_enable_x64``
-   unconditionally, TPU cannot meet its contract. Installing ``jax[tpu]``
-   yourself will import, but the core math will crash or silently lose
-   precision.
 
 The PyTorch and JAX backends make ``utils``, ``kinematics``, ``dynamics``
 and ``singularity`` differentiable; the remaining modules run under every
 backend through host-boundary conversion and carry no gradient
 guarantee. See :doc:`user_guide/Backends` for the full contract.
+
+TPU extra
+=========
+
+.. versionadded:: 1.5.0
+
+The ``[jax-tpu]`` extra installs ``jax[tpu]>=0.11.2``, which pins
+``libtpu==0.0.48.*``. Its marker is
+``sys_platform == 'linux' and python_version >= '3.12'``, so it is for
+Linux and Python 3.12 or newer only; elsewhere it installs no JAX.
+``[all]`` keeps CPU JAX only.
+
+.. code-block:: bash
+
+   pip install "ManipulaPy[jax-tpu]"
+
+It is validated on Google Cloud TPU v5e; TPU v6e is not validated. The
+float64 API is unchanged, but float64 is emulated on TPU, so TPU results
+carry accuracy tiers. Error grows with the condition number; the
+near-singular tier is weaker than on CPU or GPU. The Backends guide
+lists :ref:`the tiers <tpu-accuracy-tiers>` and the inputs each one
+covers.
 
 Apple Silicon (M1 / M2 / M3)
 ============================

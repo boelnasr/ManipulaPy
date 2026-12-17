@@ -3,12 +3,12 @@ Simulation Module User Guide
 
 The Simulation Module provides a comprehensive PyBullet-based environment for visualizing,
 testing, and interacting with your ManipulaPy-powered robot models. It supports
-real-time control, trajectory playback, collision checking, data logging, and GPU-accelerated
-computations through CuPy integration.
+real-time control, trajectory playback, collision checking, and data logging. The physics
+runs in PyBullet on the CPU.
 
 .. note::
-   This guide assumes Python 3.10+, PyBullet 3.2.5+, CuPy 12.0+, and Matplotlib 3.5+.
-   For optimal performance, CUDA-capable GPU is recommended but not required.
+   This guide assumes Python 3.11+, PyBullet 3.2.5+, and Matplotlib 3.9+ (CuPy 13.0+ only if you
+   use the CuPy backend). The simulation itself does not need a GPU.
 
 .. note::
    **New in v1.4:** simulation runs under every backend, but PyBullet is an
@@ -33,9 +33,12 @@ Before using the Simulation module, ensure you have the following dependencies:
 
 .. code-block:: bash
 
-   pip install ManipulaPy[simulation] pybullet>=3.2.5 matplotlib>=3.9 "numpy>=2.0,<3.0"
+   pip install "ManipulaPy[simulation]"
 
-**GPU Acceleration (Optional but Recommended)**
+**GPU Backend (Optional)**
+
+The simulation does not use CuPy; install it only to run ManipulaPy's compute backend on CuPy
+(extras: ``gpu-cuda11``, ``gpu-cuda12`` or ``cuda``).
 
 .. code-block:: bash
 
@@ -55,18 +58,18 @@ Verify your installation with this simple test:
 
 .. code-block:: python
 
-   import pybullet as p
-   import ManipulaPy.sim as sim
-   import cupy as cp
+   from importlib.metadata import version
 
-   print("PyBullet version:", p.__version__)
-   print("CuPy version:", cp.__version__)
-   print("CUDA available:", cp.cuda.is_available())
+   import ManipulaPy.sim as sim
+
+   # pybullet has no __version__ attribute; read the installed package metadata
+   print("PyBullet version:", version("pybullet"))
    print("Simulation module loaded:", hasattr(sim, "Simulation"))
 
 .. tip::
-   If CUDA is not available, the simulation will automatically fall back to CPU computation
-   with slightly reduced performance.
+   CUDA is not needed for the simulation. If no display is available, ``Simulation`` falls
+   back from the PyBullet GUI to a headless DIRECT client; set
+   ``MANIPULAPY_PYBULLET_CONNECT=DIRECT`` (or ``GUI``) to force one.
 
 Quick Start
 -----------
@@ -153,12 +156,12 @@ Constructor Parameters
    :param list torque_limits: Optional list of (min, max) torques in N⋅m. If None, uses unlimited torques
    :param float time_step: Physics simulation time step in seconds (default: 0.01)
    :param float real_time_factor: Playback speed multiplier (1.0 = real-time, 0.5 = half-speed)
-   :param int physics_client: Existing PyBullet client ID, or None to create new GUI client
+   :param int physics_client: Existing PyBullet client ID, or None to create a new client (GUI, falling back to DIRECT when no display is available)
    :param bool enable_self_collision: When True, passes PyBullet's ``URDF_USE_SELF_COLLISION`` flag to ``loadURDF``, enabling self-contact detection (default: False)
    :param list disable_pairs: Optional list of ``(link_name_a, link_name_b)`` tuples whose collision response is disabled via ``setCollisionFilterPair`` after loading (default: None)
 
-   :raises FileNotFoundError: If URDF file doesn't exist
-   :raises ValueError: If joint_limits and URDF DOF don't match
+   :raises ImportError: If pybullet is not installed
+   :raises pybullet.error: If PyBullet cannot load the URDF file
 
 Core Simulation Methods
 ^^^^^^^^^^^^^^^^^^^^^^^
@@ -171,8 +174,8 @@ Core Simulation Methods
    Execute a sequence of joint configurations with physics simulation and visualization.
 
    :param list joint_trajectory: List of joint angle arrays, each matching robot DOF
-   :return: Final end-effector position [x, y, z]
-   :rtype: np.ndarray
+   :return: Final end-effector position (x, y, z)
+   :rtype: tuple
 
    .. code-block:: python
 
@@ -196,8 +199,8 @@ Core Simulation Methods
    Execute open-loop position tracking with real-time visualization. For closed-loop torque control, drive PyBullet's ``p.TORQUE_CONTROL`` mode directly. See ``CHANGELOG.md`` for the v1.3.2 migration notes.
 
    :param array_like desired_positions: Sequence of joint configurations to visit in open-loop position control, shape (N, n_joints)
-   :return: Final end-effector position
-   :rtype: np.ndarray
+   :return: Final end-effector position (x, y, z)
+   :rtype: tuple
 
 **Manual Control and Interaction**
 
@@ -212,7 +215,7 @@ Core Simulation Methods
    - Physics time step
    - Reset button for returning to home position
 
-   :raises KeyboardInterrupt: Exit manual mode with Ctrl+C
+   Exit manual mode with Ctrl+C (the simulation is closed) or by pressing the Reset button.
 
 Initialization and Setup Methods
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -233,10 +236,9 @@ Initialization and Setup Methods
 
    Initialize trajectory planning and control modules.
 
-   Creates:
-   - TrajectoryPlanning instance for path generation
-   - ManipulatorController for closed-loop control
-   - Collision checking and potential field modules
+   Creates (after ``initialize_robot()``):
+   - ``sim.trajectory_planner``, a TrajectoryPlanning instance for path generation
+   - ``sim.controller``, a ManipulatorController
 
 State Management and Monitoring
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -261,8 +263,9 @@ State Management and Monitoring
 
    Check for self-collisions and log contact points.
 
-   Queries PyBullet contact detection and logs warnings for any detected collisions
-   between robot links.
+   Queries PyBullet contact detection, logs a warning for every contact between robot
+   links, and returns them as a list of ``(link_a, link_b, position)`` tuples (empty if
+   none).
 
 Data Logging and Analysis
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -378,14 +381,13 @@ Combine trajectory execution, manual control, and data logging:
    
    print(f"Trajectory analysis complete. Final EE positions saved.")
 
-GPU-Accelerated Batch Simulation
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Batch Simulation
+~~~~~~~~~~~~~~~~
 
-Leverage CuPy for high-performance batch processing:
+Run many generated trajectories in one session (PyBullet executes them on the CPU):
 
 .. code-block:: python
 
-   import cupy as cp
    import time
 
    # Generate large batch of test trajectories
@@ -545,7 +547,11 @@ Optimize memory usage for long-running simulations:
 
    import gc
    import psutil
-   import cupy as cp
+
+   try:
+       import cupy as cp  # optional, only for the CuPy backend
+   except ImportError:
+       cp = None
 
    def monitor_memory():
        """Monitor CPU and GPU memory usage."""
@@ -554,7 +560,7 @@ Optimize memory usage for long-running simulations:
        print(f"CPU Memory: {cpu_memory.percent:.1f}% used")
        
        # GPU memory (if available)
-       if cp.cuda.is_available():
+       if cp is not None and cp.cuda.is_available():
            mempool = cp.get_default_memory_pool()
            print(f"GPU Memory: {mempool.used_bytes() / 1024**3:.2f} GB used")
 
@@ -564,7 +570,7 @@ Optimize memory usage for long-running simulations:
        gc.collect()
        
        # Clear GPU memory pool
-       if cp.cuda.is_available():
+       if cp is not None and cp.cuda.is_available():
            mempool = cp.get_default_memory_pool()
            mempool.free_all_blocks()
        
@@ -724,6 +730,7 @@ Reduce time step and increase solver iterations:
    # Profile simulation performance
    import time
    import cProfile
+   import pstats
 
    def profile_trajectory(sim, trajectory):
        """Profile trajectory execution."""
@@ -741,7 +748,8 @@ Reduce time step and increase solver iterations:
        print(f"FPS: {len(trajectory) / execution_time:.1f}")
        
        # Print top time consumers
-       profiler.print_stats(sort='cumtime', lines=10)
+       # cProfile.Profile.print_stats takes no line limit; use pstats
+       pstats.Stats(profiler).sort_stats('cumtime').print_stats(10)
 
 **5. CUDA/CuPy errors**
 
@@ -814,10 +822,6 @@ Typical performance metrics for reference:
      - 100-200
      - 500-1000
      - Quick visualization
-   * - GPU accelerated
-     - +20-50%
-     - +30-70%
-     - With CuPy controller
 
 Best Practices
 --------------------
@@ -832,7 +836,7 @@ Best Practices
 
 5. **Save simulation data** for post-analysis
 
-6. **Use GPU acceleration** for compute-intensive controllers
+6. **Run headless (DIRECT)** for batch jobs; the GUI only slows them down
 
 7. **Profile performance** to identify bottlenecks
 

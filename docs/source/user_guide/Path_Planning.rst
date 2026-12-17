@@ -7,7 +7,9 @@ This guide covers the highly optimized trajectory planning capabilities in Manip
    **New in v1.4:** the array math here dispatches through the compute backend
    and runs on NumPy, CuPy, PyTorch or JAX, but carries **no gradient
    guarantee** — the Numba CUDA kernels and the collision stage are host-bound.
-   See the :doc:`Compute Backends guide <Backends>`.
+   The GPU path is taken only while the ``cupy`` backend is active; with
+   ``use_cuda=True`` and any other backend the constructor raises
+   ``RuntimeError``. See the :doc:`Compute Backends guide <Backends>`.
 
 Introduction
 --------------
@@ -33,7 +35,7 @@ The optimized `TrajectoryPlanning` class (now `OptimizedTrajectoryPlanning`) pro
 **Enhanced Features:**
 
 - Automatic performance tuning and statistics collection
-- Smart threshold adaptation based on execution patterns
+- Size-based GPU routing once you pass an integer ``cuda_threshold``
 - Comprehensive error handling and graceful degradation
 - Advanced profiling and benchmarking capabilities
 - Backward compatibility with existing `TrajectoryPlanning` interface
@@ -93,7 +95,7 @@ Basic Setup with Optimizations
        joint_limits=joint_limits,
        torque_limits=torque_limits,
        use_cuda=None,            # Auto-detect (None/True/False)
-       cuda_threshold=100,       # Min problem size for GPU
+       cuda_threshold=100,       # GPU from N*joints >= 100; default None: always CPU
        memory_pool_size_mb=256,  # GPU memory pool size
        enable_profiling=False    # Disable profiling for production
    )
@@ -436,7 +438,9 @@ Optimized Dynamics Integration
 Enhanced inverse_dynamics_trajectory()
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-GPU-accelerated dynamics computation with optimized memory management:
+Torques along a trajectory. ``inverse_dynamics_trajectory`` and
+``forward_dynamics_trajectory`` always run on the CPU path, whatever
+``cuda_threshold`` is:
 
 .. code-block:: python
 
@@ -505,7 +509,7 @@ GPU-accelerated dynamics computation with optimized memory management:
 Enhanced forward_dynamics_trajectory()
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Optimized forward dynamics simulation with adaptive execution:
+Forward dynamics simulation, always on the CPU path:
 
 .. code-block:: python
 
@@ -599,7 +603,12 @@ Optimized Cartesian Trajectories
 Enhanced cartesian_trajectory()
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-GPU-accelerated Cartesian trajectory generation with adaptive execution:
+Cartesian trajectory generation. Positions and orientations never run in the
+CUDA kernel: they are interpolated with the active backend's array operations
+(NumPy under the CuPy backend; native PyTorch or JAX arrays under those
+backends). Velocities and accelerations use the Numba CUDA kernel only with the
+CuPy backend and an integer ``cuda_threshold`` of at most ``N * 3``; with the
+default ``planner`` every call below takes the CPU path:
 
 .. code-block:: python
 
@@ -1085,10 +1094,16 @@ Optimized trajectory planning for multiple robots with collision avoidance:
 Advanced Optimization Techniques
 --------------------------------
 
-Adaptive Performance Tuning
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+GPU Routing Threshold
+~~~~~~~~~~~~~~~~~~~~~
 
-The planner automatically adapts its execution strategy based on performance history:
+With the default ``cuda_threshold=None``, the planner keeps every trajectory on
+the CPU. ``get_performance_stats()`` sees no GPU timings, so it never changes
+the threshold. To route trajectories to the
+GPU, select the CuPy backend and pass an integer ``cuda_threshold``, such as the
+``100`` of ``planner_custom`` above. The planner uses that value exactly and
+never re-tunes it. The demo below reports the path that each problem size
+takes; with the default ``planner`` every call runs on the CPU:
 
 .. code-block:: python
 
@@ -1096,20 +1111,17 @@ The planner automatically adapts its execution strategy based on performance his
    import time
 
    def adaptive_tuning_demo():
-       """Demonstrate automatic performance tuning capabilities."""
-       
-       print("Adaptive Performance Tuning Demonstration")
+       """Report the execution path for several problem sizes."""
+
+       print("Execution Path by Problem Size")
        print("=" * 50)
-       
-       # Test various problem sizes to trigger adaptive behavior
+
+       # Test various problem sizes; joints must match the planner's 6 joint limits
        problem_sizes = [
            (50, 6), (100, 6), (200, 6), (500, 6), (1000, 6),
-           (2000, 6), (5000, 6), (1000, 12), (2000, 12)
+           (2000, 6), (5000, 6)
        ]
-       
-       print("Testing adaptive threshold adjustment...")
-       print(f"Initial threshold: {planner.cpu_threshold}")
-       
+
        for i, (N, joints) in enumerate(problem_sizes):
            print(f"\nTest {i+1}: N={N}, joints={joints}")
            
@@ -1132,8 +1144,7 @@ The planner automatically adapts its execution strategy based on performance his
            
            print(f"  Execution: {'GPU' if used_gpu else 'CPU'}")
            print(f"  Time: {elapsed:.4f}s")
-           print(f"  Updated threshold: {planner.cpu_threshold}")
-           
+
            # Show efficiency metrics
            if stats['avg_gpu_time'] > 0 and stats['avg_cpu_time'] > 0:
                efficiency = stats['avg_cpu_time'] / stats['avg_gpu_time']
@@ -1144,11 +1155,10 @@ The planner automatically adapts its execution strategy based on performance his
        print(f"- Total GPU calls: {final_stats['gpu_calls']}")
        print(f"- Total CPU calls: {final_stats['cpu_calls']}")
        print(f"- GPU usage: {final_stats['gpu_usage_percent']:.1f}%")
-       print(f"- Final threshold: {planner.cpu_threshold}")
-       
+
        return final_stats
-   
-   # Run adaptive tuning demonstration
+
+   # Run the execution-path demonstration
    tuning_stats = adaptive_tuning_demo()
 
 Memory Profiling and Optimization
@@ -1257,12 +1267,12 @@ Comprehensive performance analysis and visualization:
        print("Performance Analysis Suite")
        print("=" * 30)
        
-       # Collect performance data across various scenarios
+       # Collect performance data across various scenarios; joints must match
+       # the planner's 6 joint limits
        test_scenarios = [
            {"name": "Small Problems", "sizes": [(50, 6), (100, 6), (150, 6)]},
            {"name": "Medium Problems", "sizes": [(500, 6), (750, 6), (1000, 6)]},
            {"name": "Large Problems", "sizes": [(2000, 6), (3000, 6), (5000, 6)]},
-           {"name": "Many Joints", "sizes": [(500, 12), (1000, 12), (1500, 12)]},
        ]
        
        all_results = []
@@ -1662,7 +1672,7 @@ Step-by-step migration guide for existing code:
        print("\n7. TROUBLESHOOTING:")
        print("   • GPU not detected? Check CUDA installation")
        print("   • Memory errors? Reduce memory_pool_size_mb")
-       print("   • Performance regression? Check cuda_threshold")
+       print("   • Performance regression? Check planner.cpu_threshold")
        print("   • Need CPU-only? Set use_cuda=False")
        
        return True
@@ -1687,7 +1697,7 @@ Real-world configuration examples for different use cases:
        print("1. HIGH-THROUGHPUT BATCH PROCESSING:")
        batch_config = {
            'use_cuda': True,              # Force GPU usage
-           'cuda_threshold': 50,          # Low threshold for maximum GPU usage
+           'cuda_threshold': 50,          # GPU from batch_size*N*joints >= 50 (N*joints for one trajectory), used exactly
            'memory_pool_size_mb': 2048,   # Large memory pool for batch ops
            'enable_profiling': True       # Monitor performance
        }
@@ -1710,7 +1720,7 @@ Real-world configuration examples for different use cases:
        # Configuration 2: Real-time control system  
        print("\n2. REAL-TIME CONTROL SYSTEM:")
        realtime_config = {
-           'use_cuda': None,              # Adaptive based on timing
+           'use_cuda': None,              # Auto-detect CUDA; the GPU also needs the CuPy backend
            'cuda_threshold': 200,         # Conservative threshold for reliability
            'memory_pool_size_mb': 256,    # Moderate memory usage
            'enable_profiling': False      # No profiling overhead
@@ -1724,13 +1734,12 @@ Real-world configuration examples for different use cases:
            **realtime_config
        )
        print("   ✓ Real-time planner configured")
-       print(f"   Adaptive execution: {realtime_planner.cuda_available}")
+       print(f"   GPU path available: {realtime_planner.cuda_available}")
        
        # Configuration 3: Memory-constrained embedded system
        print("\n3. MEMORY-CONSTRAINED EMBEDDED:")
        embedded_config = {
-           'use_cuda': False,             # CPU-only for embedded
-           'cuda_threshold': float('inf'), # Never use GPU
+           'use_cuda': False,             # CPU-only: never routes to the GPU
            'memory_pool_size_mb': None,   # No GPU memory pool
            'enable_profiling': False      # Minimal overhead
        }
@@ -1812,11 +1821,14 @@ The optimized `TrajectoryPlanning` class provides significant performance improv
 
 - **Adaptive execution**: Automatically chooses optimal CPU/GPU strategy
 
-- **Batch processing**: Up to 10x speedup for multiple trajectories  
+- **Batch processing**: several trajectories in one GPU call (about 2 ms for
+  3 × 500 points on an RTX 5070 Ti)
 
-- **Memory pooling**: Reduces allocation overhead by 50-80%
+- **Memory pooling**: reuses GPU allocations between calls
 
-- **CUDA acceleration**: 2-20x speedup for large problems
+- **CUDA acceleration**: optional; on an RTX 5070 Ti the CPU path is faster
+  for joint trajectories (4 to 14 times) and the GPU is at most 1.2 times faster
+  for Cartesian trajectories (`GPU benchmark <https://github.com/boelnasr/ManipulaPy/blob/main/docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md>`__)
 
 - **Intelligent fallback**: Graceful degradation when GPU unavailable
 
@@ -1828,7 +1840,7 @@ The optimized `TrajectoryPlanning` class provides significant performance improv
 
 3. **Pinned Memory**: Faster host-device transfers for large datasets
 
-4. **Adaptive Thresholds**: Automatic tuning based on performance history
+4. **Explicit Thresholds**: An integer ``cuda_threshold`` decides GPU routing; the default ``None`` keeps every trajectory on the CPU
 
 5. **Memory Pooling**: Reuse of GPU arrays to eliminate allocation overhead
 
@@ -1860,9 +1872,9 @@ The optimized `TrajectoryPlanning` class provides significant performance improv
 
 **Configuration Guidelines:**
 
-- **High-throughput**: `cuda_threshold=50`, large `memory_pool_size_mb`
+- **High-throughput**: `use_cuda=True`, large `memory_pool_size_mb`; `cuda_threshold=0` sends every trajectory to the GPU (an explicit `cuda_threshold` is used exactly, while the default `None` keeps every trajectory on the CPU)
 
-- **Real-time**: `cuda_threshold=200`, moderate memory pool
+- **Real-time**: moderate memory pool; raise `cuda_threshold` (for example 200) to keep small problems on the CPU
 
 - **Embedded**: `use_cuda=False`, minimal memory footprint
 

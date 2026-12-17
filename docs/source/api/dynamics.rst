@@ -10,10 +10,6 @@ adds full rigid-body dynamics to :py:class:`~ManipulaPy.kinematics.SerialManipul
 .. tip::
    Looking for a conceptual tour?  See :doc:`../user_guide/Dynamics`.
 
------------------
-Quick Navigation
------------------
-
 .. contents::
    :local:
    :depth: 2
@@ -49,13 +45,18 @@ ManipulatorDynamics Class
       ``S_list``            6 × *n* screw axes in the space frame
       ``B_list``            6 × *n* screw axes in the body frame
       ``Glist``             list of 6 × 6 spatial inertia matrices
+      ``Mlist_per_link``    optional list of 4 × 4 link-CoM home transforms (default ``None``)
       ===================== ===========================================================
 
    .. rubric:: Mass matrix :math:`\mathbf{M}(\boldsymbol{\theta})`
 
    .. automethod:: mass_matrix
 
-      *Caching:*  results are memoised per joint configuration.
+      *Caching:*  results are memoised per joint configuration for concrete
+      backends (NumPy, CuPy); the cache is bypassed under PyTorch and JAX.
+      Without ``Mlist_per_link`` a legacy approximation is used and a warning
+      is emitted; build the model with ``URDFToSerialManipulator`` or
+      ``URDF.to_manipulator_dynamics()`` for accurate results.
 
    .. rubric:: Partial-derivative helper
 
@@ -180,7 +181,7 @@ Troubleshooting
 
 *Large torques?*  Check your gravity vector and link inertias.  
 *Singularities?*  Watch the Jacobian condition number (see Kinematics guide).  
-*Slow first call?*  Numba JIT compiles on demand; subsequent calls are much faster.
+*Slow repeated calls?*  The mass-matrix cache only applies on NumPy and CuPy; the PyTorch and JAX backends recompute it on every call.
 
 -----------------
 See Also

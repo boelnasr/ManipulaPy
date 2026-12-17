@@ -14,7 +14,7 @@ Key optimizations:
 - Fused kernels to minimize memory bandwidth
 - Intelligent fallback to CPU when beneficial
 - 2D parallelization for better GPU utilization
-- Advanced kernel selection for 40x+ speedups
+- Kernel selection by problem size
 
 Copyright (c) 2025 Mohamed Aboelnasr
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
@@ -118,7 +118,7 @@ class OptimizedTrajectoryPlanning(
 ):
     """
     Highly optimized trajectory planning class with adaptive GPU/CPU execution,
-    memory pooling, and batch processing capabilities for 40x+ speedups.
+    memory pooling, and batch processing.
     """
 
     def __init__(
@@ -130,7 +130,7 @@ class OptimizedTrajectoryPlanning(
         torque_limits=None,
         *,  # ――― everything after * is keyword-only ―――
         use_cuda: Optional[bool] = None,
-        cuda_threshold: int = 10,
+        cuda_threshold: Optional[int] = None,
         memory_pool_size_mb: Optional[int] = None,
         enable_profiling: bool = False,
         auto_optimize: bool = True,
@@ -153,8 +153,14 @@ class OptimizedTrajectoryPlanning(
             • True  → force GPU (raise if CUDA absent)
             • False → force CPU
 
-        cuda_threshold     : int
+        cuda_threshold     : None | int
             Min. (N × joints) before we bother launching the GPU.
+            • None → (default) joint, batch and Cartesian trajectories run on
+            the CPU path, which their GPU paths do not beat by 1.2x at any
+            measured size
+            • int  → used exactly as given for joint, batch and Cartesian
+            trajectories; 0 sends every problem to the GPU
+            Inverse and forward dynamics always run on the CPU path.
 
         memory_pool_size_mb: int | None
             If set, resize the global CUDA memory pool (in MB).
@@ -215,7 +221,8 @@ class OptimizedTrajectoryPlanning(
         # ------------------------------------------------------------
         self.serial_manipulator = serial_manipulator
         self.dynamics = dynamics
-        self.joint_limits = np.asarray(joint_limits, dtype=np.float32)
+        # Validate requests at full precision before the float32 kernel boundary.
+        self.joint_limits = np.asarray(joint_limits, dtype=np.float64)
         self.torque_limits = (
             np.asarray(torque_limits, dtype=np.float32)
             if torque_limits is not None
@@ -258,16 +265,20 @@ class OptimizedTrajectoryPlanning(
             _runtime.get_gpu_properties() if self.cuda_available else None
         )
 
-        # Adaptive threshold based on target speedup
-        if self.cuda_available and self.gpu_properties:
+        # Only an explicit value routes to the GPU (_should_use_gpu); the
+        # default's adaptive cpu_threshold no longer decides anything.
+        self._adaptive_threshold = cuda_threshold is None
+        if not self._adaptive_threshold:
+            self.cpu_threshold = cuda_threshold
+        elif self.cuda_available and self.gpu_properties:
             sm_count = self.gpu_properties["multiprocessor_count"]
             # Calculate threshold for target speedup
             min_elements_per_sm = 1000 if target_speedup >= 40 else 500
             self.cpu_threshold = max(
-                cuda_threshold, int(sm_count * min_elements_per_sm / len(joint_limits))
+                10, int(sm_count * min_elements_per_sm / len(joint_limits))
             )
         else:
-            self.cpu_threshold = cuda_threshold
+            self.cpu_threshold = 10
 
         # optionally resize a global memory-pool
         if memory_pool_size_mb is not None and self.cuda_available:
@@ -301,12 +312,6 @@ class OptimizedTrajectoryPlanning(
             _runtime.logger.info(
                 f"🚀 OptimizedTrajectoryPlanning initialized for {num_joints} joints"
             )
-            if target_speedup >= 40:
-                min_N_for_target = self.cpu_threshold // num_joints
-                _runtime.logger.info(
-                    f"💡 For {target_speedup}x speedup, use N ≥ "
-                    f"{min_N_for_target:,} trajectory points"
-                )
 
         _runtime.logger.info(
             "Optimised planner – CUDA enabled: %s (threshold %d, kernel: %s)",
@@ -356,10 +361,11 @@ class OptimizedTrajectoryPlanning(
     def _should_use_gpu(self, N: int, num_joints: int) -> bool:
         """Decide whether to dispatch a problem to the GPU.
 
-        Returns ``False`` when CUDA is unavailable or the total work
-        (``N * num_joints``) is below ``self.cpu_threshold``. Otherwise logs a
-        debug hint when the per-SM element count is unlikely to reach the
-        configured target speedup, then approves GPU execution.
+        Returns ``False`` for the default ``cuda_threshold=None``, when CUDA
+        is unavailable, or when the total work (``N * num_joints``) is below
+        ``self.cpu_threshold``. Otherwise logs a debug hint when the per-SM
+        element count is unlikely to reach the configured target speedup,
+        then approves GPU execution.
 
         Args:
             N (int): Number of trajectory points / timesteps.
@@ -374,6 +380,13 @@ class OptimizedTrajectoryPlanning(
         # read live, and use_cuda=False stays a hard CPU pin. Bare instances
         # built without __init__ fall back to their cuda_available flag.
         if getattr(self, "_forced_cpu", False):
+            return False
+        # cuda_threshold=None: every trajectory GPU path measured slower than
+        # its CPU path, or under 1.2x faster, so the default never takes one.
+        # Deciding here, not through cpu_threshold, keeps the EWMA re-tuning in
+        # get_performance_stats() from routing anything. Bare instances built
+        # without __init__ keep the historical cpu_threshold routing.
+        if getattr(self, "_adaptive_threshold", False):
             return False
         physical = getattr(self, "_physical_cuda", self.cuda_available)
         if not _runtime._cuda_routing_enabled(physical):
@@ -392,7 +405,7 @@ class OptimizedTrajectoryPlanning(
             target_speedup_value = getattr(self, "target_speedup", 40.0)
             if target_speedup_value >= 40 and elements_per_sm < 10000:
                 _runtime.logger.debug(
-                    f"Problem size may not achieve {target_speedup_value}x speedup. "
+                    "Problem size may leave most of the GPU idle. "
                     f"Elements per SM: {elements_per_sm:.0f}, recommended: ≥10,000"
                 )
 
@@ -474,8 +487,14 @@ class OptimizedTrajectoryPlanning(
         if self.cuda_available:
             stats["memory_pool_stats"] = _runtime.get_memory_pool_stats()
 
-        # Simple EWMA auto-tune for adaptive threshold
-        if stats["avg_gpu_time"] > 0 and stats["avg_cpu_time"] > 0:
+        # Simple EWMA auto-tune, for the default (adaptive) threshold only;
+        # _should_use_gpu never routes that default on cpu_threshold.
+        # Bare instances built without __init__ keep the historical tuning.
+        if (
+            getattr(self, "_adaptive_threshold", True)
+            and stats["avg_gpu_time"] > 0
+            and stats["avg_cpu_time"] > 0
+        ):
             efficiency_ratio = stats["avg_cpu_time"] / stats["avg_gpu_time"]
             self.cpu_threshold = int(
                 0.9 * self.cpu_threshold + 0.1 * efficiency_ratio * self.cpu_threshold
@@ -529,6 +548,10 @@ class OptimizedTrajectoryPlanning(
         """
         Comprehensive benchmarking of all available kernels.
 
+        Times the GPU joint-trajectory path directly, so ``cuda_threshold``
+        does not apply and the planner's routing is unchanged. A run that
+        falls back to the CPU path counts as a failed run.
+
         Args:
             N (int): Number of trajectory points for benchmarking
             num_joints (int): Number of joints
@@ -550,8 +573,11 @@ class OptimizedTrajectoryPlanning(
         )
 
         # Generate test data
-        thetastart = np.random.uniform(-1, 1, num_joints).astype(np.float32)
-        thetaend = np.random.uniform(-1, 1, num_joints).astype(np.float32)
+        from .benchmarks import _benchmark_endpoints
+
+        if num_joints > len(self.joint_limits):
+            raise ValueError("Kernel benchmark needs limits for every requested joint")
+        thetastart, thetaend = _benchmark_endpoints(self.joint_limits[:num_joints])
 
         kernel_types = [
             "standard",
@@ -570,19 +596,17 @@ class OptimizedTrajectoryPlanning(
 
             times = []
             for run in range(num_runs):
+                cpu_calls = self.performance_stats["cpu_calls"]
                 start_time = time.time()
 
                 try:
-                    trajectory = self.joint_trajectory(
-                        thetastart,
-                        thetaend,
-                        2.0,
-                        N,
-                        5,
-                        kernel_type=kernel_type,
-                        enable_monitoring=False,
+                    self._joint_trajectory_gpu(
+                        thetastart, thetaend, 2.0, N, 5, kernel_type, False
                     )
                     elapsed = time.time() - start_time
+                    # The GPU path falls back to the CPU path on error.
+                    if self.performance_stats["cpu_calls"] > cpu_calls:
+                        raise RuntimeError("fell back to the CPU path")
                     times.append(elapsed)
 
                 except Exception as e:
@@ -654,7 +678,7 @@ class OptimizedTrajectoryPlanning(
                 _runtime.profile_stop()
             if hasattr(self, "cleanup_gpu_memory"):
                 self.cleanup_gpu_memory()
-        except Exception:
+        except Exception:  # nosec B110  # best-effort teardown cleanup
             pass  # Ignore errors during cleanup
 
     def benchmark_performance(
@@ -685,16 +709,20 @@ class OptimizedTrajectoryPlanning(
         print("\n🚀 Enhanced Performance Benchmarking")
         print("=" * 60)
 
+        from .benchmarks import _benchmark_endpoints
+
         for test_case in test_cases:
             N = test_case["N"]
             joints = test_case["joints"]
             name = test_case["name"]
+            if joints > len(self.joint_limits):
+                _runtime.logger.warning(f"Skipping {name}: missing joint limits")
+                continue
 
             _runtime.logger.info(f"Benchmarking {name} case: N={N}, joints={joints}")
 
             # Generate test data
-            thetastart = np.random.uniform(-1, 1, joints).astype(np.float32)
-            thetaend = np.random.uniform(-1, 1, joints).astype(np.float32)
+            thetastart, thetaend = _benchmark_endpoints(self.joint_limits[:joints])
 
             # Reset stats
             self.reset_performance_stats()
@@ -728,16 +756,9 @@ class OptimizedTrajectoryPlanning(
                 "elements_per_second": (N * joints) / mean_time,
             }
 
-            # CPU comparison if requested (live routing check, mirroring
-            # _should_use_gpu: a stale flag or a use_cuda=False planner must
-            # not produce a CPU-vs-CPU "speedup" comparison)
-            if (
-                include_cpu_comparison
-                and not getattr(self, "_forced_cpu", False)
-                and _runtime._cuda_routing_enabled(
-                    getattr(self, "_physical_cuda", self.cuda_available)
-                )
-            ):
+            # CPU comparison if requested, and only after the case ran on the
+            # GPU: otherwise it would report a CPU-vs-CPU "speedup".
+            if include_cpu_comparison and results[name]["used_gpu"]:
                 # Force CPU execution
                 old_threshold = self.cpu_threshold
                 self.cpu_threshold = float("inf")  # Force CPU

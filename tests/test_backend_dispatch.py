@@ -12,6 +12,7 @@ Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-
 """
 
 import builtins
+import contextvars
 import importlib
 import importlib.util
 import inspect
@@ -30,7 +31,10 @@ from ManipulaPy.kinematics import SerialManipulator
 from ManipulaPy.potential_field import CollisionChecker, PotentialField
 from ManipulaPy.potential_field import fields as potential_field_fields
 import ManipulaPy.planning.trajectory_planning as traj_impl
-from ManipulaPy.planning.trajectory_planning import OptimizedTrajectoryPlanning
+from ManipulaPy.planning.trajectory_planning import (
+    OptimizedTrajectoryPlanning,
+    create_optimized_planner,
+)
 from ManipulaPy.singularity import Singularity
 
 
@@ -610,13 +614,14 @@ def test_torch_trace_batched_matches_numpy():
 
 @requires_torch
 def test_torch_cross_two_component_matches_numpy():
-    """cross accepts 2-component vectors (scalar z-cross) like np.cross
-    while keeping the 3-vector fast path (Finding 4)."""
+    """cross accepts 2-component vectors (scalar z-cross) like NumpyBackend,
+    which keeps np.cross's pre-2.5 meaning, while keeping the 3-vector fast
+    path (Finding 4)."""
     backend = be.get_registered("torch")
     a2, b2 = np.array([1.0, 2.0]), np.array([3.0, 4.0])
     np.testing.assert_allclose(
         backend.to_numpy(backend.cross(backend.array(a2), backend.array(b2))),
-        np.cross(a2, b2),
+        NumpyBackend().cross(a2, b2),
     )
     a3, b3 = np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
     np.testing.assert_allclose(
@@ -702,6 +707,8 @@ def test_torch_cross_shapes_and_dtype_match_numpy():
             np.array([1, 0, 0], dtype=np.int64),
             np.array([0.0, 1.0, 0.0], dtype=np.float32),
         ),  # 3x3 mixed dtype
+        (np.array([1.0, 2.0]), np.array([np.inf, 4.0, 5.0])),  # 2x3, inf
+        (np.array([np.inf, 4.0, 5.0]), np.array([1.0, 2.0])),  # 3x2, inf
     ]
     for a, b in cases:
         with warnings.catch_warnings():
@@ -2167,8 +2174,8 @@ def test_singularity_hot_paths_dispatch_through_active_backend(monkeypatch):
 
 
 def test_manipulability_ellipsoid_axis_math_dispatches_through_backend(monkeypatch):
-    """The ellipsoid axis math (SVD + guarded radii) routes through the backend
-    while plotting stays host-bound."""
+    """The ellipsoid axis math (SVD, whose singular values are the radii)
+    routes through the backend while plotting stays host-bound."""
     robot = _two_joint_manipulator()
     sing = Singularity(robot)
 
@@ -2177,10 +2184,9 @@ def test_manipulability_ellipsoid_axis_math_dispatches_through_backend(monkeypat
     with patch("matplotlib.pyplot.show"):
         sing.manipulability_ellipsoid(np.array([0.2, -0.3]))
 
-    # SVD for both linear/angular parts and the guarded 1/sqrt(max(S, 1e-10)).
-    assert "svd" in spy.calls
-    assert "maximum" in spy.calls
-    assert "sqrt" in spy.calls
+    # SVD for both the linear and the angular block; the radii are its
+    # singular values.
+    assert spy.calls.count("svd") >= 2
 
 
 # ---------------------------------------------------------------------------
@@ -2486,9 +2492,200 @@ def test_condition_number_infinite_jacobian_matches_numpy_cond():
     assert np.isinf(cond)
 
 
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_numpy_svdvals_non_finite_result_is_numpy_version_independent(dtype):
+    """NumPy >= 2.5.4 raises for any non-finite SVD input; svdvals keeps the
+    earlier result: NaN singular values (input dtype) for inf without NaN,
+    and LinAlgError for NaN input, on every NumPy version."""
+    J = np.eye(6, 3, dtype=dtype)
+    J[0, 0] = np.inf
+    values = NumpyBackend().svdvals(J)
+    assert values.shape == (3,)
+    assert values.dtype == dtype
+    assert np.isnan(values).all()
+
+    J[1, 1] = np.nan
+    with pytest.raises(np.linalg.LinAlgError):
+        NumpyBackend().svdvals(J)
+
+
+def _svd_raising_on_non_finite(real_svd):
+    """np.linalg.svd as NumPy >= 2.5.4 behaves: raise for non-finite input."""
+
+    def svd(a, *args, **kwargs):
+        if not np.isfinite(np.asarray(a)).all():
+            raise np.linalg.LinAlgError("non-finite input (NumPy >= 2.5.4)")
+        return real_svd(a, *args, **kwargs)
+
+    return svd
+
+
+@pytest.mark.parametrize("numpy_254_svd", [False, True])
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_numpy_svdvals_inf_batch_keeps_its_finite_matrices(
+    monkeypatch, dtype, numpy_254_svd
+):
+    """Before NumPy 2.5.4, svd worked per matrix: in a batch, a matrix
+    holding inf gave NaN singular values and the finite matrices kept
+    theirs; a NaN anywhere raised. svdvals keeps that on every version."""
+    if numpy_254_svd:
+        monkeypatch.setattr(
+            np.linalg, "svd", _svd_raising_on_non_finite(np.linalg.svd)
+        )
+    inf_matrix = np.diag(np.array([np.inf, 1.0], dtype=dtype))
+    batch = np.stack([np.eye(2, dtype=dtype), inf_matrix])
+
+    values = NumpyBackend().svdvals(batch)
+    assert values.dtype == dtype
+    np.testing.assert_array_equal(values[0], [1.0, 1.0])
+    assert np.isnan(values[1]).all()
+
+    nested = NumpyBackend().svdvals(np.stack([batch, batch[::-1]]))
+    assert nested.shape == (2, 2, 2)
+    np.testing.assert_array_equal(nested[1, 1], [1.0, 1.0])
+    assert np.isnan(nested[1, 0]).all()
+
+    nan_matrix = np.diag(np.array([np.nan, 1.0], dtype=dtype))
+    with pytest.raises(np.linalg.LinAlgError):
+        NumpyBackend().svdvals(np.concatenate([batch, nan_matrix[None]]))
+
+
+@pytest.mark.parametrize("numpy_254_svd", [False, True])
+@pytest.mark.parametrize("a", [np.array([np.inf]), np.array(np.inf)])
+def test_numpy_svdvals_below_2d_keeps_numpys_shape_error(monkeypatch, a, numpy_254_svd):
+    """A 1-D or 0-D input raises NumPy's LinAlgError even when it holds inf:
+    the inf fallback applies to matrices only."""
+    if numpy_254_svd:
+        monkeypatch.setattr(
+            np.linalg, "svd", _svd_raising_on_non_finite(np.linalg.svd)
+        )
+    with pytest.raises(np.linalg.LinAlgError):
+        NumpyBackend().svdvals(a)
+
+
+@pytest.mark.parametrize(
+    "a, b, expected",
+    [
+        ([1.0, 2.0], [3.0, 4.0], -2.0),
+        ([1.0, 2.0], [3.0, 4.0, 5.0], [10.0, -5.0, -2.0]),
+        ([1.0, 2.0, 3.0], [4.0, 5.0], [-15.0, 12.0, -3.0]),
+        ([[1.0, 2.0], [0.0, 1.0]], [[3.0, 4.0], [1.0, 0.0]], [-2.0, -1.0]),
+    ],
+)
+def test_numpy_cross_two_component_result_is_numpy_version_independent(
+    a, b, expected
+):
+    """NumPy 2.0 deprecated and NumPy 2.5 removed 2-component operands to
+    np.cross; cross keeps their old meaning (a missing z is 0, two 2-vectors
+    give the scalar z) on every NumPy version, without a warning."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = NumpyBackend().cross(np.array(a), np.array(b))
+    np.testing.assert_array_equal(out, expected)
+
+
+def test_numpy_cross_two_component_dtype_follows_promotion():
+    """The 2-component paths keep np.cross's dtype: the promotion of both
+    operand dtypes."""
+    a, b = np.array([1, 2], dtype=np.int32), np.array([3, 4], dtype=np.int32)
+    assert NumpyBackend().cross(a, b).dtype == np.int32
+    c = np.array([3.0, 4.0, 5.0], dtype=np.float32)
+    assert NumpyBackend().cross(a, c).dtype == np.float64
+
+
+@pytest.mark.parametrize(
+    "a, b, expected",
+    [
+        ([1.0, 2.0], [np.inf, 4.0, 5.0], [10.0, -5.0, -np.inf]),
+        ([np.inf, 4.0, 5.0], [1.0, 2.0], [-10.0, 5.0, np.inf]),
+    ],
+)
+def test_numpy_cross_mixed_dimension_keeps_finite_components(a, b, expected):
+    """The old 2x3 formulas never multiply by the missing z, so an inf in
+    one component leaves the others finite (padding z with 0 gave NaN)."""
+    out = NumpyBackend().cross(np.array(a), np.array(b))
+    np.testing.assert_array_equal(out, expected)
+
+
+@pytest.mark.parametrize(
+    "a, b, expected",
+    [
+        ([1, 2], [3, 4], 254),
+        ([1, 2], [3, 4, 5], [10, 251, 254]),
+        ([3, 4, 5], [1, 2], [246, 5, 2]),
+    ],
+)
+def test_numpy_cross_two_component_unsigned_wraps_silently(a, b, expected):
+    """Like the old np.cross, unsigned results wrap around without an
+    overflow warning, even under np.errstate(over="raise")."""
+    import warnings
+
+    a, b = np.array(a, dtype=np.uint8), np.array(b, dtype=np.uint8)
+    with warnings.catch_warnings(), np.errstate(all="raise"):
+        warnings.simplefilter("error")
+        out = NumpyBackend().cross(a, b)
+    assert out.dtype == np.uint8
+    np.testing.assert_array_equal(out, expected)
+
+
+def _jnp_cross_raising_on_non_3(real_cross):
+    """jnp.cross as jax 0.12 behaves: only 3-component operands are accepted."""
+
+    def cross(a, b, *args, **kwargs):
+        if a.shape[-1] != 3 or b.shape[-1] != 3:
+            raise ValueError("Dimension must be 3 for cross product")
+        return real_cross(a, b, *args, **kwargs)
+
+    return cross
+
+
+@requires_jax
+@pytest.mark.parametrize("jax_012_cross", [False, True])
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ([1.0, 2.0], [3.0, 4.0]),
+        ([1.0, 2.0], [3.0, 4.0, 5.0]),
+        ([1.0, 2.0, 3.0], [4.0, 5.0]),
+        ([[1.0, 2.0], [0.0, 1.0]], [[3.0, 4.0], [1.0, 0.0]]),
+        ([1, 2], [3, 4]),
+        ([1, 2], [3.0, 4.0, 5.0]),
+        ([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]),
+        ([1.0, 2.0], [np.inf, 4.0, 5.0]),
+        ([np.inf, 4.0, 5.0], [1.0, 2.0]),
+    ],
+)
+@pytest.mark.parametrize("jitted", [False, True])
+def test_jax_cross_matches_numpy_for_two_component_operands(
+    monkeypatch, a, b, jax_012_cross, jitted
+):
+    """jax 0.12 removed 2-component operands from jnp.cross; JaxBackend.cross
+    keeps the NumPy result (values, shape, dtype) on every JAX version and
+    under jit."""
+    import jax
+    import jax.numpy as jnp
+
+    from ManipulaPy.backend.jax_backend import JaxBackend
+
+    if jax_012_cross:
+        monkeypatch.setattr(jnp, "cross", _jnp_cross_raising_on_non_3(jnp.cross))
+    backend = JaxBackend()
+    a, b = np.array(a), np.array(b)
+    fn = jax.jit(backend.cross) if jitted else backend.cross
+
+    out = fn(a, b)
+    expected = NumpyBackend().cross(a, b)
+    assert out.shape == expected.shape
+    assert out.dtype == expected.dtype
+    np.testing.assert_array_equal(np.asarray(out), expected)
+
+
 def test_condition_number_nan_jacobian_raises_like_numpy_cond():
-    """np.linalg.cond raises LinAlgError for NaN input (SVD does not
-    converge); the migrated path must preserve that instead of masking it."""
+    """np.linalg.cond raised LinAlgError for NaN input (SVD does not converge)
+    until NumPy 2.5.4, which returns NaN instead; the migrated path keeps the
+    raise on every NumPy version instead of masking it."""
     J = np.eye(6)[:, :3].copy()
     J[0, 0] = np.nan
     sing = Singularity(_FixedJacobianRobot(J))
@@ -2639,6 +2836,131 @@ def test_gpu_capable_backend_dispatches_joint_trajectory_to_kernel(monkeypatch):
     assert launched == [8]
 
 
+_STUB_GPU = {"multiprocessor_count": 70, "max_threads_per_block": 1024}
+
+
+def _stub_gpu(monkeypatch):
+    """Make the planner see a usable 70-SM GPU."""
+    monkeypatch.setattr(
+        traj_impl._runtime, "_cuda_routing_enabled", lambda _cuda_available: True
+    )
+    monkeypatch.setattr(
+        traj_impl._runtime, "get_gpu_properties", lambda: dict(_STUB_GPU)
+    )
+
+
+def _planner_on_stub_gpu(monkeypatch, joints=6, dynamics=None, **kwargs):
+    """Build a planner (6 joints by default) that sees a usable 70-SM GPU."""
+    _stub_gpu(monkeypatch)
+    return OptimizedTrajectoryPlanning(
+        None,
+        "nonexistent.urdf",
+        dynamics,
+        [(-5.0, 5.0)] * joints,
+        auto_optimize=False,
+        **kwargs,
+    )
+
+
+def _record_gpu_entry_points(monkeypatch, planner):
+    """Record each GPU trajectory path the planner enters, in call order.
+
+    The joint and batch launchers and the Cartesian GPU step are replaced by
+    recorders returning zeros, so routing is observable without a device.
+    """
+    launched = []
+
+    def joint(thetastart, thetaend, Tf, N, method, **kwargs):
+        launched.append("joint_trajectory")
+        zeros = np.zeros((N, len(thetastart)), dtype=np.float32)
+        return zeros, zeros.copy(), zeros.copy()
+
+    def batch(thetastart_batch, thetaend_batch, Tf, N, method, **kwargs):
+        launched.append("batch_joint_trajectory")
+        batch_size, num_joints = thetastart_batch.shape
+        zeros = np.zeros((batch_size, N, num_joints), dtype=np.float32)
+        return zeros, zeros.copy(), zeros.copy()
+
+    def cartesian(pstart, pend, Tf, N, method):
+        launched.append("cartesian_trajectory")
+        zeros = np.zeros((N, 3), dtype=np.float32)
+        return zeros, zeros.copy()
+
+    monkeypatch.setattr(
+        traj_impl._runtime, "optimized_trajectory_generation_monitored", joint
+    )
+    monkeypatch.setattr(
+        traj_impl._runtime, "optimized_batch_trajectory_generation", batch
+    )
+    monkeypatch.setattr(planner, "_cartesian_trajectory_gpu", cartesian)
+    return launched
+
+
+def _trajectory_call(planner, method, n):
+    """One 6-joint trajectory call with n points (batch: 3 trajectories)."""
+    start = np.zeros(6)
+    end = np.full(6, 0.5)
+    xend = np.eye(4)
+    xend[:3, 3] = [0.3, 0.2, 0.1]
+    calls = {
+        "joint_trajectory": lambda: planner.joint_trajectory(start, end, 1.0, n, 5),
+        "batch_joint_trajectory": lambda: planner.batch_joint_trajectory(
+            np.tile(start, (3, 1)), np.tile(end, (3, 1)), 1.0, n, 5
+        ),
+        "cartesian_trajectory": lambda: planner.cartesian_trajectory(
+            np.eye(4), xend, 1.0, n, 5
+        ),
+    }
+    return calls[method]()
+
+
+def _record_cpu_and_gpu_timings(planner):
+    """Give the stats getter one 10x-faster GPU call to tune from."""
+    planner.performance_stats.update(
+        gpu_calls=1, cpu_calls=1, total_gpu_time=0.1, total_cpu_time=1.0
+    )
+
+
+def test_explicit_cuda_threshold_is_used_exactly_on_a_gpu(monkeypatch):
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=0)
+
+    assert planner.cpu_threshold == 0
+    assert planner._should_use_gpu(1, 6)
+
+
+def test_default_cuda_threshold_is_raised_from_the_sm_count(monkeypatch):
+    planner = _planner_on_stub_gpu(monkeypatch)
+
+    assert planner.cpu_threshold == int(70 * 1000 / 6)
+
+
+def test_default_cuda_threshold_without_a_gpu_is_ten():
+    planner = OptimizedTrajectoryPlanning(
+        None, "nonexistent.urdf", None, [(-5.0, 5.0)] * 6, auto_optimize=False
+    )
+
+    assert planner.cpu_threshold == 10
+
+
+def test_performance_stats_keep_an_explicit_cuda_threshold(monkeypatch):
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=0)
+    _record_cpu_and_gpu_timings(planner)
+
+    planner.get_performance_stats()
+
+    assert planner.cpu_threshold == 0
+
+
+def test_performance_stats_retune_the_default_threshold(monkeypatch):
+    planner = _planner_on_stub_gpu(monkeypatch)
+    _record_cpu_and_gpu_timings(planner)
+
+    planner.get_performance_stats()
+
+    # EWMA 0.9 t + 0.1 * 10 * t, then clamped to [50, 5000].
+    assert planner.cpu_threshold == 5000
+
+
 def test_numpy_backend_never_launches_joint_trajectory_kernel(monkeypatch):
     """Under the default backend the GPU kernel wrapper is never invoked."""
 
@@ -2661,6 +2983,204 @@ def test_numpy_backend_never_launches_joint_trajectory_kernel(monkeypatch):
     )
     traj = planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 8, 5)
     assert traj["positions"].shape == (8, 2)
+
+
+_TRAJECTORY_METHODS = [
+    "joint_trajectory",
+    "batch_joint_trajectory",
+    "cartesian_trajectory",
+]
+
+
+@pytest.mark.parametrize("method", _TRAJECTORY_METHODS)
+def test_default_cuda_threshold_keeps_trajectories_on_the_cpu_on_a_gpu(
+    monkeypatch, method
+):
+    """cuda_threshold=None never picks a trajectory GPU path, at any size.
+
+    Each GPU path is slower than its CPU path, or less than 1.2x faster, at
+    every size measured (CHANGELOG 1.5.0). 4,000 points is above the
+    SM-raised threshold (70 SMs x 1000 / 6 joints = 11,666 elements) for all
+    three methods, so the old default sent each of them to the GPU.
+    """
+    planner = _planner_on_stub_gpu(monkeypatch)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    _trajectory_call(planner, method, 4000)
+
+    assert launched == []
+    assert planner.performance_stats["cpu_calls"] == 1
+
+
+@pytest.mark.parametrize(
+    "method,elements_per_point",
+    [
+        ("joint_trajectory", 6),  # joints
+        ("batch_joint_trajectory", 18),  # 3 trajectories x 6 joints
+        ("cartesian_trajectory", 3),  # x, y, z
+    ],
+)
+def test_explicit_cuda_threshold_routes_trajectories_by_total_work(
+    monkeypatch, method, elements_per_point
+):
+    """An int threshold (#117) sends a call to the GPU iff its work reaches it."""
+    n = 8
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=n * elements_per_point)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    _trajectory_call(planner, method, n - 1)
+    assert launched == []
+
+    _trajectory_call(planner, method, n)
+    assert launched == [method]
+
+
+def test_performance_stats_cannot_move_a_default_planner_onto_the_gpu(monkeypatch):
+    """The EWMA re-tuning of cpu_threshold cannot route a None planner.
+
+    GPU timings like those earlier batch GPU calls recorded move the SM-raised
+    threshold (11,666) to 5,000, below this joint trajectory's 6,000 elements;
+    the old default then sent the call to the GPU.
+    """
+    planner = _planner_on_stub_gpu(monkeypatch)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+    _record_cpu_and_gpu_timings(planner)
+
+    planner.get_performance_stats()
+    assert planner.cpu_threshold == 5000
+    _trajectory_call(planner, "joint_trajectory", 1000)
+
+    assert launched == []
+
+
+@pytest.mark.parametrize(
+    "method", ["inverse_dynamics_trajectory", "forward_dynamics_trajectory"]
+)
+def test_dynamics_trajectories_ignore_cuda_threshold(monkeypatch, method):
+    """ID and FD stay on the CPU path even with cuda_threshold=0.
+
+    Their kernels are deprecated placeholders, not inverse or forward
+    dynamics, so no device memory may be taken for them.
+    """
+    allocations = []
+
+    def no_device_array(shape, dtype=None):
+        allocations.append(shape)
+        raise RuntimeError("device allocation")
+
+    monkeypatch.setattr(traj_impl._runtime, "get_cuda_array", no_device_array)
+    planner = _planner_on_stub_gpu(
+        monkeypatch, joints=2, dynamics=_planar_2r_dynamics(), cuda_threshold=0
+    )
+
+    _cupy_host_path_calls(planner)[method]()
+
+    assert allocations == []
+    assert planner.performance_stats["cpu_calls"] == 1
+
+
+def test_create_optimized_planner_keeps_trajectories_on_the_cpu_on_a_gpu(
+    monkeypatch,
+):
+    """The factory passes cuda_threshold=None, so it follows the default rule.
+
+    120,000 elements is above the threshold it used to pass on a 70-SM GPU
+    (70 x 10,000 / 6 = 116,666 for the default 40x target).
+    """
+    _stub_gpu(monkeypatch)
+    monkeypatch.setattr(
+        traj_impl._runtime, "setup_cuda_environment_for_40x_speedup", lambda: None
+    )
+    planner = create_optimized_planner(
+        None, "nonexistent.urdf", None, [(-5.0, 5.0)] * 6
+    )
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    _trajectory_call(planner, "joint_trajectory", 20_000)
+
+    assert launched == []
+
+
+def test_benchmark_performance_skips_the_cpu_comparison_without_a_gpu_run(
+    monkeypatch,
+):
+    """A case that ran on the CPU gets no CPU-vs-CPU "speedup"."""
+    planner = _planner_on_stub_gpu(monkeypatch)
+
+    results = planner.benchmark_performance(
+        test_cases=[{"N": 8, "joints": 6, "name": "cpu-run"}],
+        include_cpu_comparison=True,
+    )
+
+    assert results["cpu-run"]["used_gpu"] is False
+    assert "cpu_time" not in results["cpu-run"]
+    assert "actual_speedup" not in results["cpu-run"]
+
+
+def test_benchmark_performance_compares_a_gpu_run_with_the_cpu(monkeypatch):
+    """After a GPU run the comparison call is made once, on the CPU path."""
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=0)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    results = planner.benchmark_performance(
+        test_cases=[{"N": 8, "joints": 6, "name": "gpu-run"}],
+        include_cpu_comparison=True,
+    )
+
+    assert results["gpu-run"]["used_gpu"] is True
+    assert "cpu_time" in results["gpu-run"]
+    assert launched == ["joint_trajectory"] * 3  # the timed runs only
+    assert planner.cpu_threshold == 0  # restored after the comparison
+
+
+def test_benchmark_all_kernels_keeps_the_default_routing_on_the_cpu(monkeypatch):
+    """Benchmarking a None planner leaves its ordinary calls on the CPU."""
+    planner = _planner_on_stub_gpu(monkeypatch)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    planner.benchmark_all_kernels(N=8, num_joints=6, num_runs=1)
+    launched.clear()
+    _trajectory_call(planner, "joint_trajectory", 20_000)
+
+    assert launched == []
+    assert planner.performance_stats["cpu_calls"] == 1
+
+
+# None and a threshold above N * joints (48) would route joint_trajectory to
+# the CPU; the kernel benchmark must time the GPU path regardless.
+@pytest.mark.parametrize("cuda_threshold", [None, 0, 1_000_000])
+def test_benchmark_all_kernels_times_each_kernel_on_the_gpu(
+    monkeypatch, cuda_threshold
+):
+    """Every timed run takes the GPU path, whatever the routing threshold."""
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=cuda_threshold)
+    launched = _record_gpu_entry_points(monkeypatch, planner)
+
+    results = planner.benchmark_all_kernels(N=8, num_joints=6, num_runs=2)
+
+    assert len(results) == 5
+    assert launched == ["joint_trajectory"] * 10  # 5 kernels x 2 runs
+    assert all(row["success_rate"] == 1 for row in results.values())
+    assert planner.performance_stats["cpu_calls"] == 0
+
+
+def test_benchmark_all_kernels_counts_a_cpu_fallback_as_a_failed_run(monkeypatch):
+    """A GPU launch that falls back to the CPU path is no kernel timing."""
+    planner = _planner_on_stub_gpu(monkeypatch, cuda_threshold=0)
+
+    def no_device(*_args, **_kwargs):
+        raise RuntimeError("no device")
+
+    monkeypatch.setattr(
+        traj_impl._runtime, "optimized_trajectory_generation_monitored", no_device
+    )
+
+    results = planner.benchmark_all_kernels(N=8, num_joints=6, num_runs=2)
+
+    assert len(results) == 5
+    for row in results.values():
+        assert row["success_rate"] == 0
+        assert row["all_times"] == [float("inf")] * 2
 
 
 class _TrajectorySpyBackend(NumpyBackend):
@@ -2727,6 +3247,69 @@ def test_joint_trajectory_cpu_default_backend_parity():
         assert traj[key].dtype == np.float32
 
 
+def test_joint_trajectory_cpu_clips_kernel_overshoot_exactly(monkeypatch):
+    """Positions past a limit are clipped to the float32 bound, others untouched."""
+    planner = _cpu_trajectory_planner()
+    raw = np.array([[-5.5, 4.0], [0.25, 5.5], [5.5, -5.5]], dtype=np.float32)
+    zeros = np.zeros_like(raw)
+    monkeypatch.setattr(
+        traj_impl._runtime,
+        "_traj_cpu_njit",
+        lambda *args: (raw.copy(), zeros, zeros),
+    )
+    # The kernel output must really violate the limits, or the clip is untested.
+    assert (np.abs(raw) > 5.0).any()
+
+    traj = planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 3, 5)
+
+    limits = planner.joint_limits.astype(np.float32)
+    expected = np.stack(
+        [np.clip(raw[:, j], limits[j, 0], limits[j, 1]) for j in range(2)], axis=1
+    )
+    np.testing.assert_array_equal(traj["positions"], expected)
+    assert traj["positions"].dtype == np.float32
+
+
+def test_joint_trajectory_cpu_allocates_no_position_temporaries():
+    """Clipping 100k points must not copy the position array (page-fault cost)."""
+    import tracemalloc
+
+    planner = _cpu_trajectory_planner()
+    planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 100, 5)  # JIT warm-up
+    tracemalloc.start()
+    try:
+        traj = planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 100_000, 5)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    # The kernel's three (N, joints) outputs are the only allocation allowed:
+    # a per-column clip plus stack copy would add 2x more (5x in total).
+    assert peak < 3.1 * traj["positions"].nbytes
+
+
+def test_batch_joint_trajectory_cpu_clips_kernel_overshoot_exactly(monkeypatch):
+    """Batch positions past a limit are clipped to the float32 bound per joint."""
+    planner = _cpu_trajectory_planner()
+    raw = np.array([[-5.5, 4.0], [0.25, 5.5], [5.5, -5.5]], dtype=np.float32)
+    zeros = np.zeros_like(raw)
+    monkeypatch.setattr(
+        traj_impl._runtime,
+        "_traj_cpu_njit",
+        lambda *args: (raw.copy(), zeros, zeros),
+    )
+    assert (np.abs(raw) > 5.0).any()
+    thetastart = np.zeros((2, 2), dtype=np.float32)
+
+    traj = planner.batch_joint_trajectory(thetastart, thetastart + 1.0, 1.0, 3, 5)
+
+    limits = planner.joint_limits.astype(np.float32)
+    expected = np.stack(
+        [np.stack([np.clip(raw[:, j], *limits[j]) for j in range(2)], axis=1)] * 2
+    )
+    np.testing.assert_array_equal(traj["positions"], expected)
+    assert traj["positions"].dtype == np.float32
+
+
 def test_batch_joint_trajectory_cpu_default_backend_parity():
     """Default NumPy keeps batch quintic positions, shape and float32 dtype."""
     planner = _cpu_trajectory_planner()
@@ -2788,7 +3371,11 @@ def test_cartesian_trajectory_default_backend_parity():
 
 
 def test_joint_trajectory_cpu_dispatches_through_active_backend(monkeypatch):
-    """The CPU joint path routes clipping and the njit boundary through the backend."""
+    """The CPU joint path crosses the njit boundary and re-enters the backend.
+
+    Clipping happens in place on the kernel's host output, before re-entry, so
+    it makes no backend call of its own.
+    """
     planner = _cpu_trajectory_planner()
     spy = _TrajectorySpyBackend()
     monkeypatch.setattr(be, "_active", spy)
@@ -2796,7 +3383,7 @@ def test_joint_trajectory_cpu_dispatches_through_active_backend(monkeypatch):
     planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 3, 5)
 
     assert "to_numpy" in spy.calls
-    assert "clip" in spy.calls
+    assert "asarray" in spy.calls
 
 
 def test_batch_joint_trajectory_cpu_dispatches_through_active_backend(monkeypatch):
@@ -3921,3 +4508,547 @@ class TestBrokenOptionalBackendImport:
         assert "not installed" not in message.lower(), message
         # Must give the user somewhere to go.
         assert "numpy" in message.lower(), message
+
+
+# ---------------------------------------------------------------------------
+# Planner CPU paths under the CuPy backend
+# ---------------------------------------------------------------------------
+
+# Selects the CPU path (work below the threshold) or the GPU path (threshold 0).
+_CPU_PATH_THRESHOLD = 10**12
+_GPU_PATH_THRESHOLD = 0
+
+
+def _native_cupy():
+    """Return the CuPy module when a real device is usable, else skip."""
+    if importlib.util.find_spec("cupy") is None:
+        pytest.skip("CuPy is not installed")
+    import cupy as cp
+
+    if not isinstance(getattr(cp, "ndarray", None), type):
+        pytest.skip("CuPy test double does not provide native array types")
+    try:
+        cp.asarray([0.0])
+    except Exception as exc:  # pragma: no cover - device/runtime dependent
+        pytest.skip(f"CuPy runtime is unavailable: {exc}")
+    return cp
+
+
+def _cupy_host_path_planner(cuda_threshold):
+    return OptimizedTrajectoryPlanning(
+        None,
+        "nonexistent.urdf",
+        _planar_2r_dynamics(),
+        [(-5.0, 5.0), (-5.0, 5.0)],
+        cuda_threshold=cuda_threshold,
+        auto_optimize=False,
+    )
+
+
+def _cupy_host_path_calls(planner, n=12):
+    """Every public planner method with fixed deterministic inputs."""
+    theta = np.linspace(0.0, 1.0, n * 2).reshape(n, 2)
+    dtheta = theta * 0.5
+    ddtheta = theta * 0.1
+    xstart = np.eye(4)
+    xend = np.eye(4)
+    xend[:3, :3] = [[0.8, -0.6, 0.0], [0.6, 0.8, 0.0], [0.0, 0.0, 1.0]]
+    xend[:3, 3] = [0.3, 0.2, 0.1]
+    batch_start = np.zeros((3, 2))
+    batch_end = np.full((3, 2), 0.5)
+    return {
+        "joint_trajectory": lambda: planner.joint_trajectory(
+            [0.0, 0.0], [1.0, -0.5], 1.0, n, 5
+        ),
+        "batch_joint_trajectory": lambda: planner.batch_joint_trajectory(
+            batch_start, batch_end, 1.0, n, 5
+        ),
+        "cartesian_trajectory": lambda: planner.cartesian_trajectory(
+            xstart, xend, 1.0, n, 5
+        ),
+        "inverse_dynamics_trajectory": lambda: planner.inverse_dynamics_trajectory(
+            theta, dtheta, ddtheta
+        ),
+        "forward_dynamics_trajectory": lambda: planner.forward_dynamics_trajectory(
+            np.zeros(2),
+            np.zeros(2),
+            np.full((n, 2), 0.1),
+            np.array([0.0, 0.0, -9.81]),
+            np.zeros((n, 6)),
+            0.01,
+            1,
+        ),
+    }
+
+
+def _flatten_arrays(result):
+    if isinstance(result, dict):
+        return dict(result)
+    return {"result": result}
+
+
+@pytest.mark.parametrize(
+    "path,threshold", [("cpu", _CPU_PATH_THRESHOLD), ("gpu", _GPU_PATH_THRESHOLD)]
+)
+@pytest.mark.parametrize(
+    "method",
+    [
+        "joint_trajectory",
+        "batch_joint_trajectory",
+        "cartesian_trajectory",
+        "inverse_dynamics_trajectory",
+        "forward_dynamics_trajectory",
+    ],
+)
+def test_cupy_backend_planner_return_types_are_pinned(method, path, threshold):
+    """Under CuPy every public planner method returns float32 CuPy arrays.
+
+    This is the return contract 1.5.0 shipped; moving the CPU-side math to
+    NumPy must not change it, on either the CPU or the GPU path. CPU-path
+    values must equal the NumPy backend's, which the same code now produces.
+    """
+    cp = _native_cupy()
+    expected = _flatten_arrays(
+        _cupy_host_path_calls(_cupy_host_path_planner(_CPU_PATH_THRESHOLD))[method]()
+    )
+    with be.use_backend("cupy"):
+        actual = _flatten_arrays(
+            _cupy_host_path_calls(_cupy_host_path_planner(threshold))[method]()
+        )
+
+    assert actual.keys() == expected.keys()
+    for key, value in actual.items():
+        assert isinstance(value, cp.ndarray), f"{method}[{key}] is {type(value)!r}"
+        assert value.dtype == np.float32
+        assert value.shape == expected[key].shape
+        # CPU path: identical NumPy arithmetic. GPU path: float32 kernels.
+        tolerance = 1e-12 if path == "cpu" else 1e-4
+        np.testing.assert_allclose(
+            cp.asnumpy(value), expected[key], rtol=0.0, atol=tolerance
+        )
+
+
+def test_cupy_backend_planner_cpu_paths_compute_on_numpy(monkeypatch):
+    """The CPU-side planner math runs on NumPy even while CuPy is active.
+
+    Each spy records the backend that is live inside the call and the array
+    types it receives; a CuPy backend there means one GPU launch per small op.
+    """
+    cp = _native_cupy()
+    seen = []
+
+    def _record(label, args):
+        arrays = [a for a in args if isinstance(a, (np.ndarray, cp.ndarray))]
+        seen.append(
+            (
+                label,
+                type(be.get_backend()).__name__,
+                [type(a).__module__.split(".")[0] for a in arrays],
+            )
+        )
+
+    def _spy(owner, name, label):
+        original = getattr(owner, name)
+
+        def spy(*args, **kwargs):
+            _record(label, args)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, spy)
+
+    planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+    runtime = traj_impl._runtime
+    _spy(runtime, "_traj_cpu_njit", "joint kernel")
+    _spy(runtime, "MatrixLog3", "rotation log")
+    _spy(runtime, "MatrixExp3", "rotation exp")
+    _spy(planner.dynamics, "inverse_dynamics", "inverse dynamics")
+    _spy(planner.dynamics, "forward_dynamics", "forward dynamics")
+
+    with be.use_backend("cupy"):
+        for call in _cupy_host_path_calls(planner).values():
+            call()
+        assert type(be.get_backend()).__name__ == "CupyBackend"
+
+    labels = {label for label, _, _ in seen}
+    assert labels == {
+        "joint kernel",
+        "rotation log",
+        "rotation exp",
+        "inverse dynamics",
+        "forward dynamics",
+    }
+    for label, backend_name, array_modules in seen:
+        assert backend_name == "NumpyBackend", label
+        assert set(array_modules) == {"numpy"}, label
+
+
+def test_cupy_backend_planner_cpu_paths_restore_backend_on_error(monkeypatch):
+    """A failing CPU path leaves CuPy active, not the NumPy scope it ran in."""
+    _native_cupy()
+    planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(traj_impl._runtime, "_traj_cpu_njit", boom)
+    with be.use_backend("cupy"):
+        with pytest.raises(RuntimeError, match="boom"):
+            planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 4, 5)
+        assert type(be.get_backend()).__name__ == "CupyBackend"
+
+
+def test_cupy_backend_planner_cpu_paths_accept_cupy_inputs():
+    """CuPy-array inputs are moved to host once and results come back as CuPy."""
+    cp = _native_cupy()
+    planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+    theta = np.linspace(0.0, 1.0, 24).reshape(12, 2)
+    expected = planner.inverse_dynamics_trajectory(theta, theta * 0.5, theta * 0.1)
+    with be.use_backend("cupy"):
+        actual = planner.inverse_dynamics_trajectory(
+            cp.asarray(theta), cp.asarray(theta * 0.5), cp.asarray(theta * 0.1)
+        )
+        joint = planner.joint_trajectory(
+            cp.asarray([0.0, 0.0]), cp.asarray([1.0, -0.5]), 1.0, 5, 5
+        )
+    assert isinstance(actual, cp.ndarray)
+    np.testing.assert_allclose(cp.asnumpy(actual), expected, rtol=0.0, atol=1e-12)
+    assert isinstance(joint["positions"], cp.ndarray)
+
+
+def test_cupy_backend_cartesian_trajectory_is_not_launch_bound():
+    """N = 500 Cartesian points must not cost one GPU launch per small op.
+
+    Before the fix this took about 0.3 s per 100 points under CuPy against
+    about 0.01 s on NumPy; the generous bound only catches a regression to
+    per-point CuPy launches, not ordinary timing noise.
+    """
+    import time
+
+    _native_cupy()
+    planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+    xend = np.eye(4)
+    xend[:3, 3] = [0.3, 0.2, 0.1]
+    with be.use_backend("cupy"):
+        planner.cartesian_trajectory(np.eye(4), xend, 1.0, 20, 5)  # warm up
+        start = time.perf_counter()
+        planner.cartesian_trajectory(np.eye(4), xend, 1.0, 500, 5)
+        elapsed = time.perf_counter() - start
+    assert elapsed < 0.5, f"{elapsed:.3f}s for N=500"
+
+
+def test_local_backend_override_is_context_local_and_restored(monkeypatch):
+    """The private override is seen in this context only, even after an error."""
+    import threading
+
+    other = NumpyBackend()
+    monkeypatch.setitem(be._REGISTRY, "local-probe", other)
+    default = be.get_backend()
+    seen_elsewhere = []
+
+    with be._local_backend("local-probe") as active:
+        assert active is other
+        assert be.get_backend() is other
+        # An explicitly empty context: a thread may otherwise inherit this
+        # one (free-threaded builds, Thread(context=...)).
+        worker = threading.Thread(
+            target=contextvars.Context().run,
+            args=(lambda: seen_elsewhere.append(be.get_backend()),),
+        )
+        worker.start()
+        worker.join()
+    assert be.get_backend() is default
+    assert seen_elsewhere == [default]
+
+    with pytest.raises(RuntimeError, match="boom"):
+        with be._local_backend("local-probe"):
+            raise RuntimeError("boom")
+    assert be.get_backend() is default
+
+
+def _switching_host_scope_backend(monkeypatch):
+    """Register "host-scope-probe", a backend the planner's host scope treats
+    as CuPy. Each host conversion it makes selects "switched-probe"
+    process-wide, as another thread may between a path's conversion and its
+    host scope. Returns the switched-to backend.
+    """
+    switched = NumpyBackend()
+
+    def to_numpy(self, x):
+        be.set_backend("switched-probe")
+        return NumpyBackend.to_numpy(self, x)
+
+    # host_scope_needed() recognises CuPy by the backend's class name.
+    probe = type("CupyBackend", (NumpyBackend,), {"to_numpy": to_numpy})()
+    monkeypatch.setitem(be._REGISTRY, "host-scope-probe", probe)
+    monkeypatch.setitem(be._REGISTRY, "switched-probe", switched)
+    return switched
+
+
+def test_host_scope_uses_the_backend_captured_at_conversion(monkeypatch):
+    """A switch after on_host converts its arguments cannot skip the NumPy
+    scope, and the new selection applies once the scope exits."""
+    from ManipulaPy.planning._host import on_host
+
+    switched = _switching_host_scope_backend(monkeypatch)
+    seen = []
+
+    class _Path:
+        @on_host
+        def run(self, x):
+            seen.append(be.get_backend())
+            return x
+
+    with be.use_backend("host-scope-probe"):
+        _Path().run(np.zeros(2))
+        assert be.get_backend() is switched
+
+    assert seen == [be.get_registered("numpy")]
+
+
+def test_cartesian_host_scope_uses_the_backend_captured_at_conversion(monkeypatch):
+    """Cartesian interpolation keeps its NumPy scope after a backend switch."""
+    _switching_host_scope_backend(monkeypatch)
+    planner = _cpu_trajectory_planner()
+    seen = []
+    matrix_log3 = traj_impl._runtime.MatrixLog3
+
+    def spy(R):
+        seen.append(be.get_backend())
+        return matrix_log3(R)
+
+    monkeypatch.setattr(traj_impl._runtime, "MatrixLog3", spy)
+    xend = np.eye(4)
+    xend[:3, 3] = [0.3, 0.2, 0.1]
+    with be.use_backend("host-scope-probe"):
+        planner.cartesian_trajectory(np.eye(4), xend, 1.0, 5, 5)
+
+    assert seen == [be.get_registered("numpy")]
+
+
+def test_cupy_backend_planner_cpu_path_does_not_switch_other_threads():
+    """A CPU path under CuPy never shows NumPy as the backend to another thread."""
+    import threading
+
+    _native_cupy()
+    planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+    theta = np.linspace(0.0, 1.0, 400).reshape(200, 2)
+    stop = threading.Event()
+    observed = []
+
+    def watcher():
+        while not stop.is_set():
+            observed.append(type(be.get_backend()).__name__)
+
+    with be.use_backend("cupy"):
+        # Explicitly empty context so the watcher cannot inherit ours.
+        thread = threading.Thread(target=contextvars.Context().run, args=(watcher,))
+        thread.start()
+        try:
+            for _ in range(3):
+                planner.inverse_dynamics_trajectory(theta, theta * 0.5, theta * 0.1)
+                assert type(be.get_backend()).__name__ == "CupyBackend"
+        finally:
+            stop.set()
+            thread.join()
+    assert observed
+    assert set(observed) == {"CupyBackend"}
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_cupy_backend_planner_cpu_path_leaves_robot_objects_untouched(
+    fail, monkeypatch
+):
+    """The caller's dynamics keep the very same CuPy arrays, even on error."""
+    cp = _native_cupy()
+    with be.use_backend("cupy"):
+        planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+        dynamics = planner.dynamics
+        before = dict(vars(dynamics))
+        assert any(isinstance(v, cp.ndarray) for v in before.values())
+        theta = np.linspace(0.0, 1.0, 24).reshape(12, 2)
+
+        if fail:
+
+            def boom(*_args, **_kwargs):
+                raise RuntimeError("boom")
+
+            monkeypatch.setattr(dynamics, "inverse_dynamics", boom)
+            # The path tolerates a failing point (zero torques) ...
+            planner.inverse_dynamics_trajectory(theta, theta, theta)
+            # ... and a failure outside the dynamics call propagates.
+            monkeypatch.setattr(traj_impl._runtime, "_traj_cpu_njit", boom)
+            with pytest.raises(RuntimeError, match="boom"):
+                planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 4, 5)
+        else:
+            calls_before = planner.performance_stats["cpu_calls"]
+            planner.inverse_dynamics_trajectory(theta, theta, theta)
+            planner._last_cpu_time = -1.0
+            planner.joint_trajectory([0.0, 0.0], [1.0, -0.5], 1.0, 4, 5)
+            # Shared bookkeeping still reaches the caller's planner.
+            assert planner.performance_stats["cpu_calls"] == calls_before + 2
+            assert planner._last_cpu_time >= 0.0
+
+        assert planner.dynamics is dynamics
+        for name, value in before.items():
+            if name == "inverse_dynamics":
+                continue
+            assert vars(dynamics)[name] is value, name
+
+
+def test_use_backend_nested_in_local_override_restores_the_global_backend(
+    monkeypatch,
+):
+    """use_backend wins inside a local scope and never leaks the override."""
+    probe = NumpyBackend()
+    monkeypatch.setitem(be._REGISTRY, "use-probe", probe)
+    be.set_backend("use-probe")
+
+    with be._local_backend("numpy"):
+        assert be.get_backend() is be.get_registered("numpy")
+        with be.use_backend("use-probe") as inner:
+            assert inner is probe
+            assert be.get_backend() is probe
+        # The local override is back, and the global selection was not changed
+        # to the override's backend by use_backend's exit.
+        assert be.get_backend() is be.get_registered("numpy")
+
+    assert be.get_backend() is probe
+
+
+def _cupy_planner_with_robot_attrs(dynamics):
+    return OptimizedTrajectoryPlanning(
+        None,
+        "nonexistent.urdf",
+        dynamics,
+        [(-5.0, 5.0), (-5.0, 5.0)],
+        cuda_threshold=_CPU_PATH_THRESHOLD,
+        auto_optimize=False,
+    )
+
+
+def test_cupy_backend_planner_cpu_path_leaves_gpu_state_and_robot_alone(monkeypatch):
+    """A CPU-path call keeps the caller's GPU caches and robot arrays intact.
+
+    The planner view that sees the host robot must not run the planner's
+    finalizer (which would clean up memory shared with the caller's planner),
+    and the caller's dynamics must still hold CuPy arrays during the call.
+    """
+    import gc
+
+    cp = _native_cupy()
+    cleanups = []
+    original_cleanup = OptimizedTrajectoryPlanning.cleanup_gpu_memory
+
+    def counting_cleanup(self):
+        cleanups.append(self)
+        return original_cleanup(self)
+
+    monkeypatch.setattr(
+        OptimizedTrajectoryPlanning, "cleanup_gpu_memory", counting_cleanup
+    )
+    with be.use_backend("cupy"):
+        planner = _cupy_host_path_planner(_CPU_PATH_THRESHOLD)
+        dynamics = planner.dynamics
+        planner._gpu_arrays["sentinel"] = None
+        planner._kernel_cache["sentinel"] = object()
+        gpu_arrays, kernel_cache = planner._gpu_arrays, planner._kernel_cache
+        during = []
+        original = type(dynamics).inverse_dynamics
+
+        def spy(self, *args, **kwargs):
+            during.append(isinstance(dynamics.S_list, cp.ndarray))
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(type(dynamics), "inverse_dynamics", spy)
+        theta = np.linspace(0.0, 1.0, 24).reshape(12, 2)
+        planner.inverse_dynamics_trajectory(theta, theta, theta)
+        gc.collect()
+
+    assert during and all(during)
+    assert cleanups == []
+    assert planner._gpu_arrays is gpu_arrays and "sentinel" in gpu_arrays
+    assert planner._kernel_cache is kernel_cache and "sentinel" in kernel_cache
+
+
+@pytest.mark.parametrize("glist_form", ["list", "stacked"])
+def test_cupy_backend_planner_cpu_path_reads_a_hand_built_cupy_robot(
+    glist_form, monkeypatch
+):
+    """A robot whose arrays are all CuPy gives NumPy results, and stays as is.
+
+    ``S_list``, ``B_list``, ``Glist`` (a list of CuPy arrays, or one stacked
+    CuPy array) and ``Mlist_per_link`` are device arrays; left on the device
+    under the NumPy scope they raised inside the dynamics call, which the
+    per-point handler turned into silent zero torques. The caller's objects
+    must be the same objects before, during and after the call.
+    """
+    cp = _native_cupy()
+    theta = np.linspace(0.1, 1.0, 24).reshape(12, 2)
+    dtheta = np.full((12, 2), 0.3)
+    ddtheta = np.full((12, 2), 0.2)
+    gravity = np.array([0.0, 0.0, -9.81])
+    expected_planner = _cupy_planner_with_robot_attrs(_planar_2r_dynamics())
+    expected_inverse = expected_planner.inverse_dynamics_trajectory(
+        theta, dtheta, ddtheta
+    )
+    expected_forward = expected_planner.forward_dynamics_trajectory(
+        np.zeros(2),
+        np.zeros(2),
+        np.full((12, 2), 0.1),
+        gravity,
+        np.zeros((12, 6)),
+        0.01,
+        1,
+    )
+    assert np.max(np.abs(expected_inverse)) > 1.0
+    assert np.max(np.abs(expected_forward["accelerations"])) > 0.1
+
+    with be.use_backend("cupy"):
+        dynamics = _planar_2r_dynamics()
+        if glist_form == "list":
+            dynamics.Glist = [cp.asarray(g) for g in dynamics.Glist]
+        else:
+            dynamics.Glist = cp.asarray(np.stack(dynamics.Glist))
+        dynamics.Mlist_per_link = [cp.asarray(m) for m in dynamics.Mlist_per_link]
+        assert isinstance(dynamics.S_list, cp.ndarray)
+        assert isinstance(dynamics.B_list, cp.ndarray)
+        planner = _cupy_planner_with_robot_attrs(dynamics)
+        planner_before = dict(vars(planner))
+        dynamics_before = dict(vars(dynamics))
+        during = []
+
+        def same_objects():
+            return all(vars(dynamics)[k] is v for k, v in dynamics_before.items())
+
+        for name in ("inverse_dynamics", "forward_dynamics"):
+            original = getattr(type(dynamics), name)
+
+            def spy(self, *args, _original=original, **kwargs):
+                during.append(same_objects() and planner.dynamics is dynamics)
+                return _original(self, *args, **kwargs)
+
+            monkeypatch.setattr(type(dynamics), name, spy)
+
+        inverse = planner.inverse_dynamics_trajectory(theta, dtheta, ddtheta)
+        forward = planner.forward_dynamics_trajectory(
+            np.zeros(2),
+            np.zeros(2),
+            np.full((12, 2), 0.1),
+            gravity,
+            np.zeros((12, 6)),
+            0.01,
+            1,
+        )
+
+        assert during and all(during)
+        assert same_objects()
+        assert planner.dynamics is dynamics
+        for key, value in planner_before.items():
+            if key not in {"_last_cpu_time"}:
+                assert vars(planner)[key] is value, key
+
+    np.testing.assert_allclose(cp.asnumpy(inverse), expected_inverse, atol=1e-6)
+    for key in ("positions", "velocities", "accelerations"):
+        np.testing.assert_allclose(
+            cp.asnumpy(forward[key]), expected_forward[key], atol=1e-6
+        )

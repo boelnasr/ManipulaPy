@@ -1006,36 +1006,18 @@ class TestTrajectoryPlanning(unittest.TestCase):
         # Test with very restrictive joint limits
         narrow_limits = np.array([[-0.1, 0.1]] * self.num_joints)
 
-        try:
-            narrow_planner = OptimizedTrajectoryPlanning(
-                self.robot,
-                self.urdf_path,
-                self.dynamics,
-                narrow_limits,
-                use_cuda=False,
-                enable_profiling=False,
+        narrow_planner = OptimizedTrajectoryPlanning(
+            self.robot,
+            self.urdf_path,
+            self.dynamics,
+            narrow_limits,
+            use_cuda=False,
+            enable_profiling=False,
+        )
+        with self.assertRaisesRegex(ValueError, "thetaend.*joint 0"):
+            narrow_planner.joint_trajectory(
+                np.zeros(self.num_joints), np.full(self.num_joints, 0.5), 1.0, 50, 3
             )
-
-            # Try trajectory that would violate limits
-            thetastart = np.zeros(self.num_joints)
-            thetaend = np.array([0.5] * self.num_joints)  # Outside limits
-
-            trajectory = narrow_planner.joint_trajectory(
-                thetastart, thetaend, 1.0, 50, 3
-            )
-
-            # Check that positions are within limits
-            for i in range(self.num_joints):
-                self.assertTrue(
-                    np.all(trajectory["positions"][:, i] >= narrow_limits[i, 0] - 0.01)
-                )
-                self.assertTrue(
-                    np.all(trajectory["positions"][:, i] <= narrow_limits[i, 1] + 0.01)
-                )
-
-        except Exception as e:
-            # If narrow limits cause issues, just check that we handle it gracefully
-            self.assertIsInstance(e, (ValueError, RuntimeError))
 
     def test_zero_duration_trajectory(self) -> None:
         """Test edge case with zero or very small duration."""
@@ -1055,18 +1037,8 @@ class TestTrajectoryPlanning(unittest.TestCase):
         thetastart = np.array([0.0] * self.num_joints)
         thetaend = np.array([10.0] * self.num_joints)  # Large angles
 
-        trajectory = self.trajectory_planner.joint_trajectory(
-            thetastart, thetaend, 2.0, 100, 3
-        )
-
-        self.assertEqual(trajectory["positions"].shape, (100, self.num_joints))
-        self.assertTrue(np.all(np.isfinite(trajectory["positions"])))
-
-        # Check that trajectory is not degenerate
-        total_motion = np.sum(
-            np.abs(trajectory["positions"][-1] - trajectory["positions"][0])
-        )
-        self.assertGreater(total_motion, 1.0)
+        with self.assertRaisesRegex(ValueError, "thetaend"):
+            self.trajectory_planner.joint_trajectory(thetastart, thetaend, 2.0, 100, 3)
 
     def test_single_point_trajectory(self) -> None:
         """Test edge case with single point trajectory."""
@@ -1670,7 +1642,7 @@ class TestTrajectoryPlanningIntegration(unittest.TestCase):
 
         # Generate trajectory
         thetastart = np.zeros(self.num_joints)
-        thetaend = np.array([0.3] * self.num_joints)
+        thetaend = np.full(self.num_joints, 0.1)
         trajectory = planner.joint_trajectory(thetastart, thetaend, 2.0, 50, 3)
 
         # Test forward kinematics along trajectory
@@ -1703,7 +1675,7 @@ class TestTrajectoryPlanningIntegration(unittest.TestCase):
 
         # Generate trajectory
         trajectory = planner.joint_trajectory(
-            np.zeros(self.num_joints), np.array([0.2] * self.num_joints), 2.0, 50, 3
+            np.zeros(self.num_joints), np.full(self.num_joints, 0.1), 2.0, 50, 3
         )
 
         # Test inverse dynamics
@@ -1770,7 +1742,7 @@ class TestTrajectoryPlanningBenchmarks(unittest.TestCase):
         times = []
 
         thetastart = np.zeros(self.num_joints)
-        thetaend = np.array([0.5] * self.num_joints)
+        thetaend = np.full(self.num_joints, 0.1)
 
         for N in test_sizes:
             start_time = time.time()
@@ -1807,7 +1779,7 @@ class TestTrajectoryPlanningBenchmarks(unittest.TestCase):
         )
 
         thetastart = np.zeros(self.num_joints)
-        thetaend = np.array([0.3] * self.num_joints)
+        thetaend = np.full(self.num_joints, 0.1)
 
         # Test different sizes and check memory doesn't grow excessively
         test_sizes = [100, 1000]
@@ -1868,7 +1840,7 @@ class TestTrajectoryPlanningBenchmarks(unittest.TestCase):
 
         # Test with large enough problem to see difference
         thetastart = np.zeros(self.num_joints)
-        thetaend = np.array([0.5] * self.num_joints)
+        thetaend = np.full(self.num_joints, 0.1)
         N = 2000  # Large enough to see GPU benefit
 
         # CPU timing
