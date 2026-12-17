@@ -132,7 +132,7 @@ setup(
             'sphinx>=8.0.0,<9.0.0',
             'pydata-sphinx-theme>=0.18.0,<0.20.0',
             'sphinx-rtd-theme>=3.0.0,<4.0.0',
-            'myst-parser>=4.0.0,<5.0.0',
+            'myst-parser>=4.0.0,<6.0.0',
             'sphinx-autodoc-typehints>=3.0.0,<4.0.0',
             'nbsphinx>=0.8.0',
             'jupyter>=1.0.0',
