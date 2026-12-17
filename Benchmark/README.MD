@@ -116,6 +116,8 @@ under Sample Results below.
 ManipulaPy 1.5.0 (35825a3) on an NVIDIA RTX 5070 Ti with an AMD Ryzen 7 7800X3D;
 median of 3 calls after an untimed warm-up call. Method, the comparison with
 1.1.3 and the raw data: [docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md](../docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md).
+These rows come from `planner_version_sweep.py` (`--skip-inverse-dynamics` for fast
+reruns) and `planner_merge_runs.py` (median of reruns); the doc gives the commands.
 
 | Workload | N | Joints | CPU | GPU (CuPy backend) | GPU speedup |
 |---|---:|---:|---:|---:|---:|

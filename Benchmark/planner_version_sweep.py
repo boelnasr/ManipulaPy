@@ -8,7 +8,9 @@ are kept, and writes the rows and the library versions to out.json. Run it once
 per ManipulaPy version, in an environment with that version installed, to
 compare versions (see docs/benchmarks/2026-12-15-gpu-1.1.3-vs-1.5.0.md). GPU
 inverse-dynamics rows are skipped unless --gpu-id is given, because no version
-runs that kernel on the GPU. Needs CuPy and Numba.
+runs that kernel on the GPU. --skip-inverse-dynamics drops that stage entirely
+(fast reruns; combine rounds with Benchmark/planner_merge_runs.py). Needs CuPy
+and Numba.
 """
 import argparse
 import importlib.util
@@ -24,6 +26,11 @@ parser.add_argument("--batches", type=int, nargs="+", default=[1, 2, 3])
 parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("--gpu-id", action="store_true",
                     help="also time GPU inverse dynamics (falls back to the CPU)")
+parser.add_argument("--skip-inverse-dynamics", action="store_true",
+                    help="omit the seconds-scale inverse-dynamics stage, for fast "
+                    "reruns of the other rows; it draws from the seeded random "
+                    "stream, so the later stages get different random inputs "
+                    "(same sizes) than in a full run")
 args = parser.parse_args()
 
 spec = importlib.util.spec_from_file_location("perfbench", args.harness)
@@ -48,10 +55,11 @@ bench = pb.PathPlanningBenchmark(config)
 import numpy as _np  # noqa: E402
 _np.random.seed(1234)
 bench.benchmark_joint_trajectory()
-if not args.gpu_id:
-    pb.CUDA_AVAILABLE = False  # CPU rows only; the GPU kernel is a fallback
-bench.benchmark_inverse_dynamics()
-pb.CUDA_AVAILABLE = True
+if not args.skip_inverse_dynamics:
+    if not args.gpu_id:
+        pb.CUDA_AVAILABLE = False  # CPU rows only; the GPU kernel is a fallback
+    bench.benchmark_inverse_dynamics()
+    pb.CUDA_AVAILABLE = True
 bench.benchmark_cartesian_trajectory()
 bench.benchmark_batch_processing()
 rows = [vars(r) for r in bench.results]
