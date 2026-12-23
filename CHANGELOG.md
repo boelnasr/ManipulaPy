@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   example is
   `Examples/intermediate_examples/motion_planner_intermediate_demo.py`.
 
+### Changed
+- `CollisionChecker` now logs a warning when it could load no collision shapes.
+  This is the case for URDFs read by either bundled parser, so
+  `check_collision()` returns `False` for every configuration, and constructing
+  `OptimizedTrajectoryPlanning` shows the warning too. Return values are
+  unchanged.
+- The `plan_trajectory()` docstring and the planning and collision-checker
+  guides now say that the library's trajectory methods do not avoid obstacles in
+  the workspace.
+
 ## [1.5.0] — 2026-12-17
 
 ### Added

@@ -59,8 +59,10 @@ _BASE_CALLABLE_HASHES = {
     "CollisionChecker._warn_visual_fallback_once": (
         "575ad9d597f6366730d05cfac9d555a6c1b151b1e9031dc2810386c512648235"
     ),
+    # Changed after the split: warns when no shapes could be loaded, because
+    # check_collision() then always returns False.
     "CollisionChecker._create_convex_hulls": (
-        "c85d291e94b50ef16f605cdce6c32c4caca9f3ed9d1ac5d91ec74a99c9320397"
+        "36e207ff1bef50717f67bcca31031526ad32aea6ff99d02fd2ca899fba892eb7"
     ),
     "CollisionChecker._transform_convex_hull": (
         "90827c5daa134b1d7a28d9b0f34b82d01f548c1e4144d9f7cc779aa8ccee82f0"

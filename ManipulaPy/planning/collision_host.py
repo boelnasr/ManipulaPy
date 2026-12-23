@@ -91,15 +91,21 @@ class _CollisionMixin:
         self, start_position, target_position, obstacle_points
     ) -> List[List[float]]:
         """
-        Enhanced trajectory planning with collision avoidance.
+        Interpolate in joint space from start to target (6 configurations).
+
+        This does not avoid obstacles in the workspace. To plan around them, use
+        :func:`ManipulaPy.motion_planner.plan_motion`.
 
         Args:
-            start_position (list): Initial joint configuration.
-            target_position (list): Desired joint configuration.
-            obstacle_points (list): List of obstacle points in the environment.
+            start_position (list): Initial joint configuration, rad.
+            target_position (list): Desired joint configuration, rad.
+            obstacle_points (list): Joint configurations (rad), not points in
+                the workspace. If given, the returned configurations, the first
+                included, are nudged by a joint-space potential field. The
+                result is not guaranteed to stay clear of them. May be empty.
 
         Returns:
-            list: Joint trajectory as a list of joint configurations.
+            list: Joint trajectory as a list of joint configurations, rad.
         """
         _runtime.logger.info(
             f"Planning trajectory from {len(start_position)} to "

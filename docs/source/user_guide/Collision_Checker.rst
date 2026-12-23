@@ -13,6 +13,15 @@ using URDF meshes.
    **no gradient guarantee** through this module. See the
    :doc:`Compute Backends guide <Backends>`.
 
+.. warning::
+   In this release ``CollisionChecker`` loads no shapes from a URDF, with either
+   parser backend, whether the robot uses meshes, boxes or cylinders.
+   ``check_collision()`` therefore returns ``False`` for **every**
+   configuration, and the constructor logs a warning. Do not use it as a safety
+   check. The sections below describe the intended method. To plan around
+   obstacles, pass your own check to
+   :func:`~ManipulaPy.motion_planner.plan_motion`.
+
 .. contents:: **Quick navigation**
    :local:
    :depth: 2

@@ -10,13 +10,17 @@ Copyright (c) 2025 Mohamed Aboelnasr
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
 """
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import numpy as np
 from scipy.spatial import ConvexHull
 
 from ManipulaPy.potential_field import PotentialField
+
+_CHECKER_LOGGER = "ManipulaPy.potential_field.fields"
 
 
 class TestPotentialFieldExtended(unittest.TestCase):
@@ -388,6 +392,67 @@ class TestCollisionCheckerMocked(unittest.TestCase):
 
         hulls = checker._create_convex_hulls()
         self.assertEqual(len(hulls), 0)
+
+    def test_checker_without_shapes_warns_once(self) -> None:
+        """A robot made only of boxes and cylinders loads no shapes and says so."""
+        from ManipulaPy.potential_field import CollisionChecker
+
+        urdf = """<robot name="primitives">
+          <link name="base">
+            <collision><geometry><box size="0.1 0.1 0.1"/></geometry></collision>
+          </link>
+          <link name="arm">
+            <collision>
+              <geometry><cylinder radius="0.05" length="0.3"/></geometry>
+            </collision>
+          </link>
+          <joint name="j1" type="revolute">
+            <parent link="base"/><child link="arm"/><axis xyz="0 0 1"/>
+            <limit lower="-1" upper="1" effort="1" velocity="1"/>
+          </joint>
+        </robot>"""
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "primitives.urdf"
+            path.write_text(urdf)
+            with self.assertLogs(_CHECKER_LOGGER, level="WARNING") as logs:
+                checker = CollisionChecker(str(path))
+                self.assertFalse(checker.check_collision(np.zeros(1)))
+                self.assertFalse(checker.check_collision(np.ones(1)))
+
+        self.assertEqual(checker.convex_hulls, {})
+        self.assertEqual(
+            [record.getMessage() for record in logs.records],
+            [
+                "No collision shapes could be loaded; "
+                "check_collision() will always return False."
+            ],
+        )
+
+    def test_checker_with_shapes_does_not_warn(self) -> None:
+        """A checker that loaded a shape stays quiet."""
+        from ManipulaPy.potential_field import CollisionChecker
+
+        geom = MagicMock()
+        geom.mesh_data.vertices = np.array(
+            [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], dtype=float
+        )
+        collision = MagicMock()
+        collision.geometry = geom
+        link = MagicMock()
+        link.name = "shaped_link"
+        link.collisions = [collision]
+        robot = MagicMock()
+        robot.links = [link]
+        robot.joints = []
+
+        with patch(
+            "ManipulaPy.potential_field.collision.URDF.load", return_value=robot
+        ):
+            with self.assertNoLogs(_CHECKER_LOGGER, level="WARNING"):
+                checker = CollisionChecker("mock_robot.urdf")
+
+        self.assertIn("shaped_link", checker.convex_hulls)
 
 
 if __name__ == "__main__":
