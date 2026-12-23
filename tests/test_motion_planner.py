@@ -258,9 +258,10 @@ def test_limits_hold_everywhere():
 
 def time_waypoints(waypoints, radii, velocity, acceleration, period=0.01):
     pieces = motion_planner._build_curve(np.array(waypoints, dtype=float), radii)
-    return motion_planner._time_curve(
+    batches = motion_planner._time_curve(
         pieces, np.asarray(velocity), np.asarray(acceleration), period
     )
+    return tuple(np.concatenate(col) for col in zip(*(batch[:4] for batch in batches)))
 
 
 @pytest.mark.parametrize(
@@ -598,8 +599,8 @@ def test_final_check_sees_exactly_what_is_returned(monkeypatch):
     time_curve = motion_planner._time_curve
 
     def inexact(*args):
-        times, positions, velocities, accelerations = time_curve(*args)
-        return times, positions + 1e-12, velocities, accelerations
+        for times, positions, velocities, accelerations, last in time_curve(*args):
+            yield times, positions + 1e-12, velocities, accelerations, last
 
     monkeypatch.setattr(motion_planner, "_time_curve", inexact)
     recorder = Recorder(lambda q: True)
@@ -660,6 +661,51 @@ def test_tiny_step_times_out_without_listing_the_check_points():
     checker = motion_planner._Checker(lambda q: True, 1e-10, time.monotonic())
     with pytest.raises(motion_planner._DeadlinePassed):
         checker.piece(motion_planner._corner(np.zeros(2), *np.eye(2), 0.5))
+
+
+def test_float32_timeout_keeps_precision_at_large_clock_values(monkeypatch):
+    monkeypatch.setattr(motion_planner.time, "monotonic", lambda: 200_000.0)
+    plan = plan_line([0.0], [0.0], lambda q: True, timeout=np.float32(0.005))
+    np.testing.assert_array_equal(plan.times, [0.0])
+
+
+@pytest.mark.parametrize("timeout", [0.0215, 0.025])
+def test_tiny_period_times_out_without_allocating_whole_plan(monkeypatch, timeout):
+    # 22 checks reach the end of the line. Time runs out either there or
+    # during the first few samples. Guard both ways to build the sample grid.
+    clock = [0.0]
+    monkeypatch.setattr(motion_planner.time, "monotonic", lambda: clock[0])
+
+    def check(q):
+        clock[0] += 0.001
+        return True
+
+    linspace = np.linspace
+
+    def bounded(begin, end, count, *args, **kwargs):
+        assert count <= 100_000
+        return linspace(begin, end, count, *args, **kwargs)
+
+    monkeypatch.setattr(np, "linspace", bounded)
+    arange = np.arange
+
+    def bounded_range(start, stop=None, *args, **kwargs):
+        assert (start if stop is None else stop - start) <= 100_000
+        return arange(start, stop, *args, **kwargs)
+
+    monkeypatch.setattr(np, "arange", bounded_range)
+    with pytest.raises(PlanningError, match="timeout"):
+        plan_line([0.0], [1.0], check, sample_period=1e-6, timeout=timeout)
+    assert clock[0] == pytest.approx(np.ceil(timeout * 1000) / 1000)
+
+
+def test_dense_samples_keep_velocity_across_batches():
+    plan = plan_line([0.0], [1.0], lambda q: True, sample_period=0.00005)
+    assert len(plan.times) > 30_000
+    assert np.all(np.diff(plan.times) > 0)
+    assert np.max(np.diff(plan.times)) <= 0.00005 * WITHIN
+    assert np.all(plan.velocities[1:-1] > 0)
+    assert plan.velocities[-1, 0] == 0
 
 
 def test_exception_from_check_is_passed_on():
