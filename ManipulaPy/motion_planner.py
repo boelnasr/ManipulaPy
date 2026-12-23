@@ -105,7 +105,8 @@ def plan_motion(
             so one slow check can overrun it. Computing the timing between
             checks is not interrupted either, so a very long motion or a tiny
             sample_period can overrun it. Smoothing gets at most half of what is
-            left when a path is found, to leave time to check samples.
+            left when a path is found, to leave time to check samples; at most
+            half of that goes to shortening, to leave time to round the corners.
         sample_period: Largest time between two returned samples, s. Every
             sample costs one check, so a tiny period makes calls slower.
         seed: Makes searches repeatable, unless the deadline cuts them short.
@@ -164,11 +165,13 @@ def plan_motion(
             # Smoothing only replaces parts of a checked path by checked
             # geometry, so its own earlier deadline merely ends it.
             now = time.monotonic()
-            smoother = _Checker(
-                is_valid, checker.max_joint_step, now + (deadline - now) / 2
-            )
+            left = deadline - now
+            smoother = _Checker(is_valid, checker.max_joint_step, now + left / 4)
             path = _drop_repeated_points(_shorten(path, smoother, rng))
             waypoints = np.array(path)
+            # Every corner that is not rounded is a full stop, so shortening must
+            # not use up the time for this.
+            smoother.deadline = now + left / 2
             pieces = _build_curve(waypoints, _round_corners(waypoints, smoother))
             times, positions, velocities, accelerations = _time_curve(
                 pieces, velocity_limits, acceleration_limits, sample_period

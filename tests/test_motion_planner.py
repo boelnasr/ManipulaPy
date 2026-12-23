@@ -548,11 +548,11 @@ def test_time_is_kept_for_the_final_check(monkeypatch):
     assert len(found) == 1  # no retry
     smoothing = recorder.calls - found[0] - len(full.positions)
 
-    # Smoothing gets half of what is left, here less than it needs. It is cut
-    # short, which makes the motion longer, and the final check has the rest.
+    # Smoothing gets at most half of what is left, here less than it needs. It is
+    # cut short, which gives another motion, and the final check has the rest.
     timeout = found[0] + smoothing * 5 // 3
     plan, recorder = run(*arm[:2], timeout, arm[2], seed=4, **ARM)
-    assert len(plan.positions) > len(full.positions)
+    assert not np.array_equal(plan.positions, full.positions)
     assert_every_sample_accepted(plan, recorder)
 
     # A straight line has nothing to smooth: one check less cuts the final check.
@@ -567,6 +567,30 @@ def test_time_is_kept_for_the_final_check(monkeypatch):
     with pytest.raises(PlanningError) as error:
         run([0.0], [1.0], needed - 1, lambda q: True, **line)
     assert error.value.reason == "timeout"
+
+
+def test_slow_check_still_gives_a_motion_without_stops(monkeypatch):
+    # 3 ms per check on a simulated clock, so that the result does not depend on
+    # the machine. Shortening alone could use up all the time for smoothing.
+    clock = [0.0]
+    monkeypatch.setattr(motion_planner.time, "monotonic", lambda: clock[0])
+
+    def check(q):
+        clock[0] += 0.003
+        return arm_is_valid(q)
+
+    solved = 0
+    for seed in range(10):
+        clock[0] = 0.0
+        try:
+            plan = plan_motion(
+                ARM_START, ARM_GOAL, check, seed=seed, timeout=5.0, **ARM
+            )
+        except PlanningError:
+            continue
+        solved += 1
+        assert np.abs(plan.velocities[1:-1]).max(axis=1).min() > 1e-6
+    assert solved >= 7
 
 
 def test_final_check_sees_exactly_what_is_returned(monkeypatch):
