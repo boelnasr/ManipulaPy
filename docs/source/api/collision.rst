@@ -63,6 +63,13 @@ Limitations
   On the bundled xArm with gripper, four finger-knuckle pairs collide in every
   pose tried; list such pairs in ``allowed_pairs``. Otherwise ``plan_motion``
   reports ``start_invalid``.
+- The hulls can also block whole ranges of a joint. On the bundled UR3 and UR5
+  the base and the upper arm collide while the arm points straight down past the
+  base, although 23 mm and 5 mm are left between the real surfaces; on the UR5e
+  the meshes do touch there. Goals on the two sides of such a range may be
+  unreachable from each other, and ``plan_motion`` then runs until ``timeout``.
+  Give it the joint range that the task needs, for example the shoulder lift
+  above the table only.
 - Each configuration is checked on its own, not the motion between two of them.
   A thin obstacle can slip between two path samples, so use a margin.
 - The check is only as good as the collision meshes of the URDF. A collision
