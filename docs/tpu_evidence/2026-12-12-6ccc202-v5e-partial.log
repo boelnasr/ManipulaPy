@@ -1,7 +1,7 @@
 # TPU contract run, 2026-12-12: Colab TPU v5e (v5e1), JAX 0.11.2, libtpu 0.0.48.1, Python 3.13.
 # Driver: the pre-release script later cleaned up as scripts/run_tpu_contract_colab.py. Incomplete run:
 # --maxfail=10 truncated the gradient suite, the call-sites suite aborted, the op probe output was lost.
-# Colab sign-in preamble removed. Cited by docs/superpowers/specs/2026-12-12-tpu-support-design.md.
+# Colab sign-in preamble removed.
 
 Tested commit: 6ccc202d9e91d2b6da7b157688688431fa795d0c
 ERROR: pip's dependency resolver does not currently take into account all the packages that are installed. This behaviour is the source of the following dependency conflicts.
