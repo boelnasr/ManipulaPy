@@ -1,6 +1,6 @@
 # Joint-space motion planner: design
 
-Status: **approved 2026-12-23**, final check added and approved the same day. Target release: ManipulaPy 1.6.0.
+Status: **approved 2026-12-23**, final check added and approved the same day. Target release: ManipulaPy 1.5.1.
 
 ## Why
 
@@ -220,7 +220,7 @@ shapes do not have. It then has no shapes and reports every configuration as fre
 attribute fixed it flagged all 342 free poses as well. `joint_trajectory()` moves every point it
 flags, so the repair alone would silently distort existing users' trajectories.
 
-In 1.6.0 it logs one warning when no shapes could be loaded, saying that `check_collision()`
+In 1.5.1 it logs one warning when no shapes could be loaded, saying that `check_collision()`
 will always return `False`, and the guide says the same. Return values do not change. A real
 repair needs proper shape-to-shape checks and its own design.
 
@@ -231,7 +231,7 @@ each backward step, and how the tests are split into files.
 
 ## After this
 
-1. Release 1.6.0 (the owner decides when).
+1. Release 1.5.1 (the owner decides when).
 2. Write the spec for `PlanTrajectory.action` in `manipulapy_ros`. `is_valid` will call MoveIt's
    `/check_state_validity`. Cancellation, stale scenes and a safety margin belong there. So does
    the controller's interpolation: a cubic spline through the returned positions and velocities
