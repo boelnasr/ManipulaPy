@@ -55,6 +55,7 @@ python -m black ManipulaPy/ tests/
 python -m isort ManipulaPy/ tests/
 
 # Build docs (needs Python 3.13+)
+pip install -e ".[docs]"
 python -m sphinx -b html docs/source docs/build/html
 ```
 
