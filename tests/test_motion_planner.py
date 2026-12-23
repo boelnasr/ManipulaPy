@@ -742,6 +742,7 @@ GOOD = {
         {"joint_limits": [(-2.0, 2.0)]},
         {"joint_limits": [(-np.inf, np.inf)] * 2},
         {"joint_limits": [(2.0, -2.0)] * 2},
+        {"joint_limits": [(-1.7e308, 1.7e308)] * 2},
         {"velocity_limits": [1.0]},
         {"velocity_limits": [1.0, 0.0]},
         {"acceleration_limits": [1.0, -1.0]},

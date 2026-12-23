@@ -222,6 +222,9 @@ def _joint_bounds(
         raise ValueError(f"joint_limits must be {size} finite (lower, upper) pairs")
     if np.any(bounds[:, 0] > bounds[:, 1]):
         raise ValueError("joint_limits: lower limit above upper limit")
+    with np.errstate(over="ignore"):
+        if not np.all(np.isfinite(bounds[:, 1] - bounds[:, 0])):
+            raise ValueError("joint_limits: range too large to sample")
     return bounds[:, 0], bounds[:, 1]
 
 
