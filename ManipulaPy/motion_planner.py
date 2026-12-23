@@ -115,8 +115,8 @@ def plan_motion(
             half of that goes to shortening, to leave time to round the corners.
         attempts: Plan up to this many confirmed motions and return the one with
             the shortest duration. It ends earlier when no goal can be reached
-            faster, or at the deadline with the best so far. So a large value
-            means: keep improving until the time is up.
+            more than 0.1 % faster, or at the deadline with the best so far. So a
+            large value means: keep improving until the time is up.
         sample_period: Largest time between two returned samples, s. Every
             sample costs one check, so a tiny period makes calls slower.
         seed: Makes searches repeatable, unless the deadline cuts them short.
@@ -221,9 +221,9 @@ def plan_motion(
                 # Timing can make a short move much slower than in_step, so
                 # another straight line may still beat the best.
                 lines = [i for i in lines if in_step[i] < best.times[-1] * (1 - 1e-9)]
-                # Only the actual timed motion can establish that no search
-                # could improve it. Allow for roundoff in the accumulated time.
-                if confirmed == attempts or best.times[-1] <= lower_bound * (1 + 1e-9):
+                # Only the actual timed motion can establish that no search could
+                # improve it. The timing grid alone costs about 0.01 %.
+                if confirmed == attempts or best.times[-1] <= lower_bound * 1.001:
                     return best
             else:
                 # The timing is deterministic, so the same path would give the
