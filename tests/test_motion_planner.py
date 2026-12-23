@@ -258,9 +258,10 @@ def test_limits_hold_everywhere():
 
 def time_waypoints(waypoints, radii, velocity, acceleration, period=0.01):
     pieces = motion_planner._build_curve(np.array(waypoints, dtype=float), radii)
-    return motion_planner._time_curve(
+    batches = motion_planner._time_curve(
         pieces, np.asarray(velocity), np.asarray(acceleration), period
     )
+    return tuple(np.concatenate(col) for col in zip(*(batch[:4] for batch in batches)))
 
 
 @pytest.mark.parametrize(
@@ -598,8 +599,8 @@ def test_final_check_sees_exactly_what_is_returned(monkeypatch):
     time_curve = motion_planner._time_curve
 
     def inexact(*args):
-        times, positions, velocities, accelerations = time_curve(*args)
-        return times, positions + 1e-12, velocities, accelerations
+        for times, positions, velocities, accelerations, last in time_curve(*args):
+            yield times, positions + 1e-12, velocities, accelerations, last
 
     monkeypatch.setattr(motion_planner, "_time_curve", inexact)
     recorder = Recorder(lambda q: True)
@@ -660,6 +661,51 @@ def test_tiny_step_times_out_without_listing_the_check_points():
     checker = motion_planner._Checker(lambda q: True, 1e-10, time.monotonic())
     with pytest.raises(motion_planner._DeadlinePassed):
         checker.piece(motion_planner._corner(np.zeros(2), *np.eye(2), 0.5))
+
+
+def test_float32_timeout_keeps_precision_at_large_clock_values(monkeypatch):
+    monkeypatch.setattr(motion_planner.time, "monotonic", lambda: 200_000.0)
+    plan = plan_line([0.0], [0.0], lambda q: True, timeout=np.float32(0.005))
+    np.testing.assert_array_equal(plan.times, [0.0])
+
+
+@pytest.mark.parametrize("timeout", [0.0215, 0.025])
+def test_tiny_period_times_out_without_allocating_whole_plan(monkeypatch, timeout):
+    # 22 checks reach the end of the line. Time runs out either there or
+    # during the first few samples. Guard both ways to build the sample grid.
+    clock = [0.0]
+    monkeypatch.setattr(motion_planner.time, "monotonic", lambda: clock[0])
+
+    def check(q):
+        clock[0] += 0.001
+        return True
+
+    linspace = np.linspace
+
+    def bounded(begin, end, count, *args, **kwargs):
+        assert count <= 100_000
+        return linspace(begin, end, count, *args, **kwargs)
+
+    monkeypatch.setattr(np, "linspace", bounded)
+    arange = np.arange
+
+    def bounded_range(start, stop=None, *args, **kwargs):
+        assert (start if stop is None else stop - start) <= 100_000
+        return arange(start, stop, *args, **kwargs)
+
+    monkeypatch.setattr(np, "arange", bounded_range)
+    with pytest.raises(PlanningError, match="timeout"):
+        plan_line([0.0], [1.0], check, sample_period=1e-6, timeout=timeout)
+    assert clock[0] == pytest.approx(np.ceil(timeout * 1000) / 1000)
+
+
+def test_dense_samples_keep_velocity_across_batches():
+    plan = plan_line([0.0], [1.0], lambda q: True, sample_period=0.00005)
+    assert len(plan.times) > 30_000
+    assert np.all(np.diff(plan.times) > 0)
+    assert np.max(np.diff(plan.times)) <= 0.00005 * WITHIN
+    assert np.all(plan.velocities[1:-1] > 0)
+    assert plan.velocities[-1, 0] == 0
 
 
 def test_exception_from_check_is_passed_on():
@@ -982,9 +1028,10 @@ def test_attempts_returns_the_shortest_confirmed_motion(monkeypatch):
     timed = []
 
     def spy(*args):
-        result = time_curve(*args)
-        timed.append(result[:2])
-        return result
+        batches = list(time_curve(*args))
+        times, positions = zip(*(batch[:2] for batch in batches))
+        timed.append((np.concatenate(times), np.concatenate(positions)))
+        return iter(batches)
 
     monkeypatch.setattr(motion_planner, "_time_curve", spy)
     improved = 0
@@ -1088,6 +1135,21 @@ def test_attempts_do_not_stop_at_a_slow_straight_line_to_a_far_goal():
         np.testing.assert_array_equal(plan.positions[-1], [0.5, 0.0])
 
 
+def test_attempts_continue_when_timed_line_is_slower_than_its_bound():
+    # On a coarse timing grid this line takes 0.397 s. Splitting it allows
+    # the planner to approach the 0.2085 s rest-to-rest lower bound.
+    plan = plan_line(
+        [0.0],
+        [0.0396993],
+        lambda q: True,
+        joint_limits=[(-0.04, 0.04)],
+        velocity_limits=[0.2],
+        acceleration_limits=[20.0],
+        attempts=10,
+    )
+    assert plan.times[-1] < 0.22
+
+
 def test_attempts_try_a_line_that_timing_may_make_faster():
     # A move this short is timed well above its ideal duration, here 0.397 s for
     # the nearer goal and 0.301 s for the other.
@@ -1124,29 +1186,32 @@ def test_a_line_that_cannot_be_faster_uses_no_attempt(monkeypatch):
 @pytest.mark.parametrize("goal", [[1.0, 0.0], [[-1.5, 0.0], [1.0, 0.0]]])
 def test_no_further_attempt_when_none_can_be_faster(goal):
     once, often = Recorder(lambda q: True), Recorder(lambda q: True)
-    first = plan_line([0.0, 0.0], goal, once)
-    best = plan_line([0.0, 0.0], goal, often, attempts=100)
+    # Unit acceleration puts the speed peak exactly on the middle boundary.
+    limits = {"acceleration_limits": [1.0, 1.0]}
+    first = plan_line([0.0, 0.0], goal, once, **limits)
+    best = plan_line([0.0, 0.0], goal, often, attempts=100, **limits)
+    assert first.times[-1] == pytest.approx(2.0)
     assert often.calls == once.calls
     assert_same_plan(first, best)
 
 
-def test_no_search_when_the_last_other_line_is_blocked(monkeypatch):
-    # The timed motion to 1.0 is a hair slower than its ideal duration, so the line
-    # to -1.0 is still tried. Once that is blocked, nothing can be faster.
+def test_no_search_when_second_line_reaches_bound_after_blocked_first(monkeypatch):
+    # Both goals have the same lower bound. Only the second line is free.
     def no_search(*_):
         raise AssertionError("searched although no goal can be reached faster")
 
     monkeypatch.setattr(motion_planner, "_search", no_search)
     plan = plan_motion(
         [0.0],
-        [[1.0], [-1.0]],
+        [[-1.0], [1.0]],
         lambda q: not -0.6 < q[0] < -0.4,
         joint_limits=[(-2.0, 2.0)],
         velocity_limits=[1.0],
-        acceleration_limits=[2.0],
+        acceleration_limits=[1.0],
         attempts=5,
         seed=0,
     )
+    assert plan.times[-1] == pytest.approx(2.0)
     assert plan.positions[-1] == 1.0
 
 

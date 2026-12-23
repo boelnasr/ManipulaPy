@@ -134,8 +134,8 @@ because a guessed value would be unsafe.
    lines to other goals that are still untried come before the search. Every rejected motion
    counts for halving the step.
 8. **Repeat** from step 3 while fewer than `attempts` motions are confirmed. Stop early if the
-   best motion cannot be beaten: it is a straight line that takes no longer than the slowest
-   joint needs on its own to reach any goal. The straight line itself is not such a bound: when
+   best confirmed duration matches the minimum time the slowest joint needs on its own
+   across all goals, within rounding error. The straight line itself is not such a bound: when
    one joint limits its speed and another its acceleration, a path on which the joints move
    out of step can be faster (1.04 s against 1.25 s for limits of (1, 10) rad/s and
    (100, 4) rad/s^2 and a move of 1 rad in both joints). Timing can make a very short move much
