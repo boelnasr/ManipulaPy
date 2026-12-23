@@ -252,7 +252,7 @@ ROBOT_DATABASE: Dict[str, Dict] = {
         'manufacturer': 'Fanuc',
         'dof': 6,
         'payload': '30 kg',
-        'reach': '1252 mm',
+        'reach': '1756 mm',
         'urdf': 'fanuc_crx/crx30ia.urdf',
         'description': '6-DOF collaborative robot, heavy payload',
     },

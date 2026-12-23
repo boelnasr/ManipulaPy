@@ -83,7 +83,7 @@
     <parent link="shoulder_link"/>
     <child link="half_arm_1_link"/>
     <axis xyz="0 0 1"/>
-    <limit effort="39" lower="-2.41" upper="2.41" velocity="1.3963"/>
+    <limit effort="39" lower="-2.24" upper="2.24" velocity="1.3963"/>
   </joint>
   <link name="half_arm_2_link">
     <inertial>
@@ -141,7 +141,7 @@
     <parent link="half_arm_2_link"/>
     <child link="forearm_link"/>
     <axis xyz="0 0 1"/>
-    <limit effort="39" lower="-2.66" upper="2.66" velocity="1.3963"/>
+    <limit effort="39" lower="-2.57" upper="2.57" velocity="1.3963"/>
   </joint>
   <link name="spherical_wrist_1_link">
     <inertial>
@@ -199,7 +199,7 @@
     <parent link="spherical_wrist_1_link"/>
     <child link="spherical_wrist_2_link"/>
     <axis xyz="0 0 1"/>
-    <limit effort="9" lower="-2.23" upper="2.23" velocity="1.2218"/>
+    <limit effort="9" lower="-2.09" upper="2.09" velocity="1.2218"/>
   </joint>
   <link name="bracelet_link">
     <inertial>
