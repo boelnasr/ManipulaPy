@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all but the CRX-10iA had wrong masses. Geometry, collision origins, inertial data and joint limits now
   match FANUC's `fanuc_crx_description`. The catalogue reach of the CRX-30iA is
   now 1756 mm, not 1252 mm.
+- **Joint limits beyond what the robot allows.** iiwa 7 and iiwa 14 had a
+  placeholder speed limit of 10 rad/s on every joint (now 75 to 180 deg/s).
+  Jaco 6-DOF and 7-DOF allowed 57 deg/s and 2000 Nm (now 36 to 48 deg/s and 20
+  to 80 Nm). Gen3 v12 allowed 5 to 10 degrees too much on joints 2, 4 and 6.
+
+  Plans, IK solutions and dynamics for these robots change; recompute any
+  stored ones.
 
 ## [1.5.0] — 2026-12-17
 

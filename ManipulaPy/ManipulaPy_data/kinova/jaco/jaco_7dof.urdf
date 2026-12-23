@@ -125,7 +125,7 @@
     <parent link="j2s7s300_link_base"/>
     <child link="j2s7s300_link_1"/>
     <axis xyz="0 0 1"/>
-    <limit effort="2000" lower="-6.28318530718" upper="6.28318530718" velocity="1"/>
+    <limit effort="40" lower="-6.28318530718" upper="6.28318530718" velocity="0.628319"/>
     <origin rpy="0 3.14159265359 0" xyz="0 0 0.15675"/>
     <dynamics damping="0.0" friction="0.0"/>
   </joint>
@@ -168,7 +168,7 @@
     <parent link="j2s7s300_link_1"/>
     <child link="j2s7s300_link_2"/>
     <axis xyz="0 0 1"/>
-    <limit effort="2000" lower="0.820304748437" upper="5.46288055874" velocity="1"/>
+    <limit effort="80" lower="0.820304748437" upper="5.46288055874" velocity="0.628319"/>
     <origin rpy="-1.57079632679 0 3.14159265359" xyz="0 0.0016 -0.11875"/>
     <dynamics damping="0.0" friction="0.0"/>
   </joint>
@@ -211,7 +211,7 @@
     <parent link="j2s7s300_link_2"/>
     <child link="j2s7s300_link_3"/>
     <axis xyz="0 0 1"/>
-    <limit effort="2000" lower="-6.28318530718" upper="6.28318530718" velocity="1"/>
+    <limit effort="40" lower="-6.28318530718" upper="6.28318530718" velocity="0.628319"/>
     <origin rpy="-1.57079632679 0 0" xyz="0 -0.205 0"/>
     <dynamics damping="0.0" friction="0.0"/>
   </joint>
@@ -254,7 +254,7 @@
     <parent link="j2s7s300_link_3"/>
     <child link="j2s7s300_link_4"/>
     <axis xyz="0 0 1"/>
-    <limit effort="2000" lower="0.523598775598" upper="5.75958653158" velocity="1"/>
+    <limit effort="40" lower="0.523598775598" upper="5.75958653158" velocity="0.628319"/>
     <origin rpy="1.57079632679 0 3.14159265359" xyz="0 0 -0.205"/>
     <dynamics damping="0.0" friction="0.0"/>
   </joint>
@@ -297,7 +297,7 @@
     <parent link="j2s7s300_link_4"/>
     <child link="j2s7s300_link_5"/>
     <axis xyz="0 0 1"/>
-    <limit effort="2000" lower="-6.28318530718" upper="6.28318530718" velocity="1"/>
+    <limit effort="20" lower="-6.28318530718" upper="6.28318530718" velocity="0.837758"/>
     <origin rpy="-1.57079632679 0 3.14159265359" xyz="0 0.2073 -0.0114"/>
     <dynamics damping="0.0" friction="0.0"/>
   </joint>
@@ -340,7 +340,7 @@
     <parent link="j2s7s300_link_5"/>
     <child link="j2s7s300_link_6"/>
     <axis xyz="0 0 1"/>
-    <limit effort="2000" lower="1.1344640138" upper="5.14872129338" velocity="1"/>
+    <limit effort="20" lower="1.1344640138" upper="5.14872129338" velocity="0.837758"/>
     <origin rpy="1.57079632679 0 3.14159265359" xyz="0 0 -0.10375"/>
     <dynamics damping="0.0" friction="0.0"/>
   </joint>
@@ -383,7 +383,7 @@
     <parent link="j2s7s300_link_6"/>
     <child link="j2s7s300_link_7"/>
     <axis xyz="0 0 1"/>
-    <limit effort="2000" lower="-6.28318530718" upper="6.28318530718" velocity="1"/>
+    <limit effort="20" lower="-6.28318530718" upper="6.28318530718" velocity="0.837758"/>
     <origin rpy="-1.57079632679 0 3.14159265359" xyz="0 0.10375 0"/>
     <dynamics damping="0.0" friction="0.0"/>
   </joint>

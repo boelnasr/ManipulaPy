@@ -14,6 +14,42 @@ DATA = Path(__file__).resolve().parents[1] / "ManipulaPy" / "ManipulaPy_data"
 FANUC = DATA / "_source" / "fanuc_crx_description" / "urdf"
 CRX_MODELS = ["crx5ia", "crx10ia", "crx10ia_l", "crx20ia_l", "crx30ia"]
 
+# (lower, upper, speed) per joint in degrees and degrees per second; None where
+# the joint is continuous. Sources:
+#   iiwa14:   kuka-ros/kuka_robot_descriptions
+#   iiwa7:    lbr-stack/lbr_fri_ros2_stack (KUKA publishes no iiwa 7 model)
+#   Jaco:     Kinovarobotics/kinova-ros
+IIWA_RANGES = [170, 120, 170, 120, 170, 120, 175]
+VENDOR_LIMITS_DEG = {
+    "kuka_iiwa/iiwa7/iiwa7.urdf": [
+        (-r, r, v) for r, v in zip(IIWA_RANGES, [98, 98, 100, 130, 140, 180, 180])
+    ],
+    "kuka_iiwa/iiwa14/iiwa14.urdf": [
+        (-r, r, v) for r, v in zip(IIWA_RANGES, [85, 85, 100, 75, 130, 135, 135])
+    ],
+    "kinova/jaco/jaco_6dof.urdf": [
+        (None, None, 36),
+        (47, 313, 36),
+        (19, 341, 36),
+        (None, None, 48),
+        (30, 330, 48),
+        (None, None, 48),
+    ],
+    "kinova/jaco/jaco_7dof.urdf": [
+        (None, None, 36),
+        (47, 313, 36),
+        (None, None, 36),
+        (30, 330, 36),
+        (None, None, 48),
+        (65, 295, 48),
+        (None, None, 48),
+    ],
+}
+JACO_EFFORT_NM = {
+    "kinova/jaco/jaco_6dof.urdf": [40, 80, 40, 20, 20, 20],
+    "kinova/jaco/jaco_7dof.urdf": [40, 80, 40, 40, 20, 20, 20],
+}
+
 
 def _evaluate(text, properties):
     """Replace each ``${...}`` in FANUC's xacro: sums of properties and radians()."""
@@ -80,6 +116,12 @@ def _joint_data(joint):
     return data
 
 
+def _moving_joints(path):
+    joints = ET.parse(DATA / path).getroot().findall("joint")
+    moving = [j for j in joints if j.get("type") in ("revolute", "continuous")]
+    return [j for j in moving if "finger" not in j.get("name")]
+
+
 @pytest.mark.skipif(not FANUC.is_dir(), reason="vendor sources are not in the sdist")
 @pytest.mark.parametrize("name", CRX_MODELS)
 def test_crx_matches_fanuc(name):
@@ -127,3 +169,32 @@ def test_crx_matches_fanuc(name):
         if not np.allclose(got[field], want[field], rtol=0, atol=1e-6)
     ]
     assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("path", sorted(VENDOR_LIMITS_DEG))
+def test_joint_limits_match_vendor(path):
+    joints = _moving_joints(path)
+    assert len(joints) == len(VENDOR_LIMITS_DEG[path])
+    for joint, (lower, upper, speed) in zip(joints, VENDOR_LIMITS_DEG[path]):
+        limit = joint.find("limit")
+        name = joint.get("name")
+        got = math.degrees(float(limit.get("velocity")))
+        assert got == pytest.approx(speed, abs=1e-3), name
+        if lower is None:
+            assert joint.get("type") == "continuous", name
+        else:
+            got = [math.degrees(float(limit.get(k))) for k in ("lower", "upper")]
+            assert got == pytest.approx([lower, upper], abs=1e-3), name
+
+
+@pytest.mark.parametrize("path", sorted(JACO_EFFORT_NM))
+def test_jaco_effort_limits_match_kinova(path):
+    got = [float(j.find("limit").get("effort")) for j in _moving_joints(path)]
+    assert got == JACO_EFFORT_NM[path]
+
+
+def test_gen3_v12_ranges_match_kinova():
+    # Radians, exactly as in Kinovarobotics/ros2_kortex.
+    limits = [j.find("limit") for j in _moving_joints("kinova/gen3/gen3_v12.urdf")]
+    got = [(float(x.get("lower")), float(x.get("upper"))) for x in limits[1:6:2]]
+    assert got == [(-2.24, 2.24), (-2.57, 2.57), (-2.09, 2.09)]
