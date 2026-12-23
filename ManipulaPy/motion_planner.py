@@ -165,7 +165,6 @@ def plan_motion(
     checker = _Checker(is_valid, max_joint_step, deadline)
 
     best, confirmed = None, 0
-    ideal = False  # a straight line that no goal can be reached faster than
     try:
         if not checker.point(start):
             raise PlanningError("start_invalid")
@@ -177,6 +176,7 @@ def plan_motion(
         in_step, at_best = _straight_durations(
             start, goals, velocity_limits, acceleration_limits
         )
+        lower_bound = at_best.min()
         # The goals whose straight line is still to be tried, fastest first.
         lines = list(np.argsort(in_step, kind="stable"))
         retries = 0
@@ -186,8 +186,6 @@ def plan_motion(
                 if not checker.segment(start, goals[line], first_is_known=True):
                     continue
                 path = [start, goals[line]]
-            elif ideal:
-                return best
             else:
                 path = _search(start, goals, checker, lower, upper, rng)
             # Smoothing only replaces parts of a checked path by checked
@@ -219,10 +217,9 @@ def plan_motion(
                 # Timing can make a short move much slower than in_step, so
                 # another straight line may still beat the best.
                 lines = [i for i in lines if in_step[i] < best.times[-1] * (1 - 1e-9)]
-                # A straight line that takes no longer than the joints of any goal
-                # need on their own cannot be beaten, once no other line may be.
-                ideal |= len(waypoints) == 2 and in_step[reached] <= at_best.min()
-                if confirmed == attempts or (ideal and not lines):
+                # Only the actual timed motion can establish that no search
+                # could improve it. Allow for roundoff in the accumulated time.
+                if confirmed == attempts or best.times[-1] <= lower_bound * (1 + 1e-9):
                     return best
             else:
                 # The timing is deterministic, so the same path would give the

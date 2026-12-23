@@ -1088,6 +1088,21 @@ def test_attempts_do_not_stop_at_a_slow_straight_line_to_a_far_goal():
         np.testing.assert_array_equal(plan.positions[-1], [0.5, 0.0])
 
 
+def test_attempts_continue_when_timed_line_is_slower_than_its_bound():
+    # On a coarse timing grid this line takes 0.397 s. Splitting it allows
+    # the planner to approach the 0.2085 s rest-to-rest lower bound.
+    plan = plan_line(
+        [0.0],
+        [0.0396993],
+        lambda q: True,
+        joint_limits=[(-0.04, 0.04)],
+        velocity_limits=[0.2],
+        acceleration_limits=[20.0],
+        attempts=10,
+    )
+    assert plan.times[-1] < 0.22
+
+
 def test_attempts_try_a_line_that_timing_may_make_faster():
     # A move this short is timed well above its ideal duration, here 0.397 s for
     # the nearer goal and 0.301 s for the other.
@@ -1124,29 +1139,32 @@ def test_a_line_that_cannot_be_faster_uses_no_attempt(monkeypatch):
 @pytest.mark.parametrize("goal", [[1.0, 0.0], [[-1.5, 0.0], [1.0, 0.0]]])
 def test_no_further_attempt_when_none_can_be_faster(goal):
     once, often = Recorder(lambda q: True), Recorder(lambda q: True)
-    first = plan_line([0.0, 0.0], goal, once)
-    best = plan_line([0.0, 0.0], goal, often, attempts=100)
+    # Unit acceleration puts the speed peak exactly on the middle boundary.
+    limits = {"acceleration_limits": [1.0, 1.0]}
+    first = plan_line([0.0, 0.0], goal, once, **limits)
+    best = plan_line([0.0, 0.0], goal, often, attempts=100, **limits)
+    assert first.times[-1] == pytest.approx(2.0)
     assert often.calls == once.calls
     assert_same_plan(first, best)
 
 
-def test_no_search_when_the_last_other_line_is_blocked(monkeypatch):
-    # The timed motion to 1.0 is a hair slower than its ideal duration, so the line
-    # to -1.0 is still tried. Once that is blocked, nothing can be faster.
+def test_no_search_when_second_line_reaches_bound_after_blocked_first(monkeypatch):
+    # Both goals have the same lower bound. Only the second line is free.
     def no_search(*_):
         raise AssertionError("searched although no goal can be reached faster")
 
     monkeypatch.setattr(motion_planner, "_search", no_search)
     plan = plan_motion(
         [0.0],
-        [[1.0], [-1.0]],
+        [[-1.0], [1.0]],
         lambda q: not -0.6 < q[0] < -0.4,
         joint_limits=[(-2.0, 2.0)],
         velocity_limits=[1.0],
-        acceleration_limits=[2.0],
+        acceleration_limits=[1.0],
         attempts=5,
         seed=0,
     )
+    assert plan.times[-1] == pytest.approx(2.0)
     assert plan.positions[-1] == 1.0
 
 
