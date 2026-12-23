@@ -466,6 +466,66 @@
     },
     "signature": "(thetalist: Union[numpy.ndarray[tuple[int, ...], numpy.dtype[numpy.float64]], List[float]]) -> bool"
   },
+  "motion_planner.plan_motion": {
+    "annotations": {
+      "acceleration_limits": "np.ndarray",
+      "goal": "np.ndarray",
+      "is_valid": "Callable[[np.ndarray], bool]",
+      "joint_limits": "Sequence[Tuple[float, float]]",
+      "max_joint_step": "float",
+      "return": "MotionPlan",
+      "sample_period": "float",
+      "seed": "Optional[int]",
+      "start": "np.ndarray",
+      "timeout": "float",
+      "velocity_limits": "np.ndarray"
+    },
+    "return": {
+      "fields": {
+        "accelerations": {
+          "dtype": "float64",
+          "shape": [
+            65,
+            6
+          ],
+          "type": "numpy.ndarray"
+        },
+        "positions": {
+          "dtype": "float64",
+          "shape": [
+            65,
+            6
+          ],
+          "type": "numpy.ndarray"
+        },
+        "times": {
+          "dtype": "float64",
+          "shape": [
+            65
+          ],
+          "type": "numpy.ndarray"
+        },
+        "velocities": {
+          "dtype": "float64",
+          "shape": [
+            65,
+            6
+          ],
+          "type": "numpy.ndarray"
+        },
+        "waypoints": {
+          "dtype": "float64",
+          "shape": [
+            2,
+            6
+          ],
+          "type": "numpy.ndarray"
+        }
+      },
+      "type": "ManipulaPy.motion_planner.MotionPlan"
+    },
+    "signature": "(start: numpy.ndarray, goal: numpy.ndarray, is_valid: Callable[[numpy.ndarray], bool], *, joint_limits: Sequence[Tuple[float, float]], velocity_limits: numpy.ndarray, acceleration_limits: numpy.ndarray, max_joint_step: float = 0.05, timeout: float = 5.0, sample_period: float = 0.01, seed: Optional[int] = None) -> ManipulaPy.motion_planner.MotionPlan"
+  },
   "trac_ik.TracIKSolver.solve": {
     "annotations": {
       "T_desired": "NDArray[np.float64]",

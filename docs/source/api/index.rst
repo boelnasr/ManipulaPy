@@ -19,6 +19,7 @@ Module Overview
    kinematics
    dynamics
    path_planning
+   motion_planner
    control
    trac_ik
    ik_helpers

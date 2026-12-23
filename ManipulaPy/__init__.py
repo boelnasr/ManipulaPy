@@ -192,6 +192,7 @@ def __getattr__(name: str) -> Any:
         "planning": "planning",
         "singularity": "singularity",
         "potential_field": "potential_field",
+        "motion_planner": "motion_planner",
         # Optional modules
         "vision": "vision",
         "perception": "perception",
@@ -246,6 +247,7 @@ def __dir__() -> List[str]:
         "planning",
         "singularity",
         "potential_field",
+        "motion_planner",
         # Backend selection API
         "set_backend",
         "use_backend",

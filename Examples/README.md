@@ -118,6 +118,14 @@ More sophisticated examples combining multiple modules and real-world scenarios.
   - Real-time trajectory optimization
 - **Output**: Comprehensive trajectory analysis plots
 
+#### `motion_planner_intermediate_demo.py`
+- **Purpose**: Planning around an obstacle with `plan_motion`
+- **Features**:
+  - Two-link planar arm and a round obstacle
+  - Caller-supplied validity check
+  - Prints the motion duration and the number of checks
+- **Output**: A plot saved next to the script
+
 #### `singularity_analysis_intermediate_demo.py`
 - **Purpose**: Singularity detection and avoidance
 - **Features**:

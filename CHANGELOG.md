@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Joint-space motion planner,
+  `ManipulaPy.motion_planner.plan_motion`.** It searches for a path around
+  obstacles with a validity check that you supply (RRT-Connect), rounds the
+  corners and returns a `MotionPlan` timed within your velocity and
+  acceleration limits. Every returned position has passed your check. It raises
+  `PlanningError` when it finds no confirmed solution within `timeout`. Contact
+  between two samples or path checks is still possible in theory, so a real
+  robot needs a safety margin in the check. Jerk is not limited. A runnable
+  example is
+  `Examples/intermediate_examples/motion_planner_intermediate_demo.py`.
+
 ## [1.5.0] — 2026-12-17
 
 ### Added
