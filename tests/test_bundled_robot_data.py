@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Compare bundled URDF data with the values the robot vendors publish."""
+
+import math
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+DATA = Path(__file__).resolve().parents[1] / "ManipulaPy" / "ManipulaPy_data"
+FANUC = DATA / "_source" / "fanuc_crx_description" / "urdf"
+CRX_MODELS = ["crx5ia", "crx10ia", "crx10ia_l", "crx20ia_l", "crx30ia"]
+
+
+def _evaluate(text, properties):
+    """Replace each ``${...}`` in FANUC's xacro: sums of properties and radians()."""
+
+    def value(match):
+        expression = match.group(1).strip()
+        angle = re.fullmatch(r"radians\(\s*(.+?)\s*\)", expression)
+        if angle:
+            return repr(math.radians(float(angle.group(1))))
+        if expression == "-pi/2":
+            return repr(-math.pi / 2)
+        terms = re.findall(r"([+-]?)\s*(\w+)", expression)
+        return repr(sum((-1 if s == "-" else 1) * properties[n] for s, n in terms))
+
+    return re.sub(r"\$\{([^}]*)\}", value, text)
+
+
+def _fanuc_model(name):
+    """Return FANUC's own xacro for a CRX arm with every number filled in."""
+    text = (FANUC / f"{name}_urdf_macro.xacro").read_text(encoding="utf-8")
+    text = text.replace("${prefix}", "")
+    properties = {}
+    for key, raw in re.findall(
+        r'<xacro:property\s+name="(\w+)"\s+value="([^"]*)"', text
+    ):
+        properties[key] = float(_evaluate(raw, properties))
+    text = re.sub(r"\$\{(parent|child)\}", r"\1", text)
+    root = ET.fromstring(_evaluate(text, properties))
+    return next(e for e in root if e.tag.endswith("macro"))
+
+
+def _numbers(element, *names, default="0 0 0"):
+    return [
+        float(x)
+        for name in names
+        for x in (default if element is None else element.get(name, default)).split()
+    ]
+
+
+def _origin(element):
+    return _numbers(element.find("origin"), "xyz", "rpy")
+
+
+def _link_data(link):
+    inertia = link.find("inertial/inertia")
+    data = {
+        "mass": [float(link.find("inertial/mass").get("value"))],
+        "centre of mass": _origin(link.find("inertial")),
+        "inertia": _numbers(inertia, "ixx", "ixy", "ixz", "iyy", "iyz", "izz"),
+    }
+    for kind in ("visual", "collision"):
+        mesh = link.find(f"{kind}/geometry/mesh")
+        data[f"{kind} origin"] = _origin(link.find(kind))
+        data[f"{kind} scale"] = _numbers(mesh, "scale", default="1 1 1")
+    return data
+
+
+def _joint_data(joint):
+    data = {"origin": _origin(joint)}
+    if joint.get("type") != "fixed":
+        limit = joint.find("limit")
+        data["axis"] = _numbers(joint.find("axis"), "xyz")
+        data["limit"] = _numbers(limit, "lower", "upper", "effort", "velocity")
+    return data
+
+
+@pytest.mark.skipif(not FANUC.is_dir(), reason="vendor sources are not in the sdist")
+@pytest.mark.parametrize("name", CRX_MODELS)
+def test_crx_matches_fanuc(name):
+    ours = ET.parse(DATA / "fanuc_crx" / f"{name}.urdf").getroot()
+    vendor = _fanuc_model(name)
+
+    def named(root, tag, key):
+        return next(e for e in root.findall(tag) if e.get("name") == key)
+
+    pairs = [("base_link", "base_link")]
+    pairs += [(f"link_{i}", f"J{i}_link") for i in range(1, 7)]
+    checks = [
+        (a, _link_data(named(ours, "link", a)), _link_data(named(vendor, "link", b)))
+        for a, b in pairs
+    ]
+    pairs = [(f"joint_{i}", f"J{i}") for i in range(1, 7)]
+    pairs += [("joint_6_flange", "J6-flange")]
+    checks += [
+        (
+            a,
+            _joint_data(named(ours, "joint", a)),
+            _joint_data(named(vendor, "joint", b)),
+        )
+        for a, b in pairs
+    ]
+    for part, name_in_vendor in pairs:
+        got, want = named(ours, "joint", part), named(vendor, "joint", name_in_vendor)
+        assert got.get("type") == want.get("type"), part
+        for end in ("parent", "child"):
+            link = want.find(end).get("link")
+            link = re.sub(r"J(\d)_link", r"link_\1", link)
+            assert got.find(end).get("link") == link, f"{part} {end}"
+    for part in ["base_link"] + [f"link_{i}" for i in range(1, 7)]:
+        for kind, suffix in (("visual", "dae"), ("collision", "stl")):
+            meshes = [
+                m.get("filename")
+                for m in named(ours, "link", part).findall(f"{kind}/geometry/mesh")
+            ]
+            file = part.replace("base_link", "base").replace("link_", "j")
+            assert meshes == [f"meshes/{name}/{kind}/{file}.{suffix}"], part
+    wrong = [
+        f"{part} {field}: {got[field]} but FANUC has {want[field]}"
+        for part, got, want in checks
+        for field in want
+        if not np.allclose(got[field], want[field], rtol=0, atol=1e-6)
+    ]
+    assert not wrong, "\n".join(wrong)

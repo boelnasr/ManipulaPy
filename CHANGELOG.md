@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Wrong data in the bundled FANUC CRX models.** CRX-5iA and CRX-30iA had wrong
+  link lengths, so forward and inverse kinematics were off by up to about
+  9 cm and 66 cm at joint 6. All five CRX files placed collision meshes away from the
+  arm (by up to 1.6 m) and carried estimated centres of mass and inertias, and
+  all but the CRX-10iA had wrong masses. Geometry, collision origins, inertial data and joint limits now
+  match FANUC's `fanuc_crx_description`. The catalogue reach of the CRX-30iA is
+  now 1756 mm, not 1252 mm.
+
 ## [1.5.0] — 2026-12-17
 
 ### Added

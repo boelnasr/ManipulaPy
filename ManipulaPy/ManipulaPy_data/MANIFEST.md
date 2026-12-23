@@ -116,7 +116,7 @@ _source/
 - **crx10ia** - CRX-10iA collaborative, 6-DOF, 10 kg payload, 1249 mm reach
 - **crx10ia_l** - CRX-10iA/L long reach, 6-DOF, 10 kg payload, 1418 mm reach
 - **crx20ia_l** - CRX-20iA/L, 6-DOF, 20 kg payload, 1418 mm reach
-- **crx30ia** - CRX-30iA heavy payload, 6-DOF, 30 kg payload, 1252 mm reach
+- **crx30ia** - CRX-30iA heavy payload, 6-DOF, 30 kg payload, 1756 mm reach (1889 mm at 25 kg)
 
 ### ABB (1 model)
 - **abb_irb2400** - IRB 2400, 6-DOF, 7-20 kg payload, 1550 mm reach
