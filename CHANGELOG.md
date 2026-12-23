@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   Plans, IK solutions and dynamics for these robots change; recompute any
   stored ones.
+- **Meshes of the bundled Universal Robots and KUKA iiwa 7/14 models were not
+  found** by a plain `URDF.load`, so these robots had no visual or collision
+  geometry. When nothing else matches a `package://<name>/meshes/...` path, the
+  resolver now also looks in the `meshes/` folder one level above the URDF's
+  folder.
+- **Kinova Gen3 (`gen3.urdf`)**: the end effector link no longer refers to a mesh
+  file that is empty, also in Kinova's repository. As in Kinova's current models,
+  the link is a frame without geometry.
 
 ### Security
 - **The documentation build uses docutils 0.23.1 or newer**, which fixes

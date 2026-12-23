@@ -374,6 +374,20 @@ class PackageResolver:
                 discovered_root,
             )
 
+        # Last resort, so it never changes a match found above: the URDF's own
+        # <root>/<robot>/ folder next to <root>/meshes/, where <root> is not
+        # named after the package (the bundled robots). Only meshes/ is
+        # trusted, and a package.xml means <root> is some other package.
+        if not candidates and self.base_path:
+            parent = Path(self.base_path).resolve().parent
+            meshes = parent / "meshes"
+            if (
+                Path(relative_path).parts[:1] == ("meshes",)
+                and not (parent / "package.xml").exists()
+                and not _path_escapes_base(meshes, parent)
+            ):
+                accept(parent / relative_path, meshes)
+
         # Dedup by canonical (symlink/case-resolved) path before ambiguity check.
         seen_canonical = set()
         unique_paths: List[str] = []
