@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Wrong data in the bundled FANUC CRX models.** CRX-5iA and CRX-30iA had wrong
+  link lengths, so forward and inverse kinematics were off by up to about
+  9 cm and 66 cm at joint 6. All five CRX files placed collision meshes away from the
+  arm (by up to 1.6 m) and carried estimated centres of mass and inertias, and
+  all but the CRX-10iA had wrong masses. Geometry, collision origins, inertial data and joint limits now
+  match FANUC's `fanuc_crx_description`. The catalogue reach of the CRX-30iA is
+  now 1756 mm, not 1252 mm.
+- **Joint limits beyond what the robot allows.** iiwa 7 and iiwa 14 had a
+  placeholder speed limit of 10 rad/s on every joint (now 75 to 180 deg/s).
+  Jaco 6-DOF and 7-DOF allowed 57 deg/s and 2000 Nm (now 36 to 48 deg/s and 20
+  to 80 Nm). Gen3 v12 allowed 5 to 10 degrees too much on joints 2, 4 and 6.
+
+  Plans, IK solutions and dynamics for these robots change; recompute any
+  stored ones.
+
+### Security
+- **The documentation build uses docutils 0.23.1 or newer**, which fixes
+  GHSA-c3cf-rq9c-2hg9 (TeX injection) and GHSA-v94f-35v7-v735 (script injection).
+  This needs Sphinx 9.2 and myst-parser 5.2, so the `[docs]` extra now needs
+  Python 3.13 or newer. The library itself still supports Python 3.11 and 3.12.
+
 ## [1.5.0] — 2026-12-17
 
 ### Added

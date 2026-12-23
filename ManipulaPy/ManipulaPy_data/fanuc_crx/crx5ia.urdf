@@ -19,135 +19,135 @@
       </geometry>
     </collision>
     <inertial>
-      <mass value="3.5"/>
-      <origin xyz="0 0 0.05" rpy="0 0 0"/>
-      <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.02"/>
+      <mass value="2.695"/>
+      <origin xyz="-0.02329 -0.00113 0.04668" rpy="0 0 0"/>
+      <inertia ixx="0.004082061" ixy="0.000281666" ixz="0.001055913" iyy="0.008721822" iyz="4.52295E-05" izz="0.009813918"/>
     </inertial>
   </link>
   
   <!-- Link 1 -->
   <link name="link_1">
     <visual>
-      <origin xyz="0 0 -0.22" rpy="0 0 0"/>
+      <origin xyz="0 0 -0.185" rpy="0 0 0"/>
       <geometry>
         <mesh filename="meshes/crx5ia/visual/j1.dae"/>
       </geometry>
     </visual>
     <collision>
-      <origin xyz="0 0 -0.22" rpy="0 0 0"/>
+      <origin xyz="0 0 -0.185" rpy="0 0 -1.570796327"/>
       <geometry>
         <mesh filename="meshes/crx5ia/collision/j1.stl" scale="0.001 0.001 0.001"/>
       </geometry>
     </collision>
     <inertial>
-      <mass value="8.0"/>
-      <origin xyz="0 0 0.1" rpy="0 0 0"/>
-      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.08"/>
+      <mass value="5.173"/>
+      <origin xyz="-0.00223 -0.04084 -0.03" rpy="0 0 0"/>
+      <inertia ixx="0.027098156" ixy="-0.000166078" ixz="-0.000127776" iyy="0.015731396" iyz="-0.005631899" izz="0.0195838"/>
     </inertial>
   </link>
   
   <!-- Link 2 -->
   <link name="link_2">
     <visual>
-      <origin xyz="-0.0 0 -0.22" rpy="0 0 0"/>
+      <origin xyz="0 0 -0.185" rpy="0 0 0"/>
       <geometry>
         <mesh filename="meshes/crx5ia/visual/j2.dae"/>
       </geometry>
     </visual>
     <collision>
-      <origin xyz="-0.0 0 -0.22" rpy="0 0 0"/>
+      <origin xyz="0 0 -0.185" rpy="0 0 -1.570796327"/>
       <geometry>
         <mesh filename="meshes/crx5ia/collision/j2.stl" scale="0.001 0.001 0.001"/>
       </geometry>
     </collision>
     <inertial>
-      <mass value="8.0"/>
-      <origin xyz="0 0 0.21" rpy="0 0 0"/>
-      <inertia ixx="0.5" ixy="0" ixz="0" iyy="0.5" iyz="0" izz="0.05"/>
+      <mass value="5.014"/>
+      <origin xyz="0.00013 -0.14378 0.18566" rpy="0 0 0"/>
+      <inertia ixx="0.183168026" ixy="-3.67741E-05" ixz="0.000192371" iyy="0.178671177" iyz="0.01360861" izz="0.013395386"/>
     </inertial>
   </link>
   
   <!-- Link 3 -->
   <link name="link_3">
     <visual>
-      <origin xyz="-0.0 0 -0.64" rpy="0 0 0"/>
+      <origin xyz="0 0 -0.595" rpy="0 0 0"/>
       <geometry>
         <mesh filename="meshes/crx5ia/visual/j3.dae"/>
       </geometry>
     </visual>
     <collision>
-      <origin xyz="-0.0 0 -0.64" rpy="0 0 0"/>
+      <origin xyz="0 0 -0.595" rpy="0 0 -1.570796327"/>
       <geometry>
         <mesh filename="meshes/crx5ia/collision/j3.stl" scale="0.001 0.001 0.001"/>
       </geometry>
     </collision>
     <inertial>
-      <mass value="3.0"/>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.02"/>
+      <mass value="3.133"/>
+      <origin xyz="0.0303 -0.01286 -0.0002" rpy="0 0 0"/>
+      <inertia ixx="0.005769799" ixy="0.001344252" ixz="1.14634E-05" iyy="0.008568956" iyz="1.8629E-06" izz="0.009083218"/>
     </inertial>
   </link>
   
   <!-- Link 4 -->
   <link name="link_4">
     <visual>
-      <origin xyz="-0.0 0 -0.64" rpy="0 0 0"/>
+      <origin xyz="0 0 -0.595" rpy="0 0 0"/>
       <geometry>
         <mesh filename="meshes/crx5ia/visual/j4.dae"/>
       </geometry>
     </visual>
     <collision>
-      <origin xyz="-0.0 0 -0.64" rpy="0 0 0"/>
+      <origin xyz="0 0 -0.595" rpy="0 0 -1.570796327"/>
       <geometry>
         <mesh filename="meshes/crx5ia/collision/j4.stl" scale="0.001 0.001 0.001"/>
       </geometry>
     </collision>
     <inertial>
-      <mass value="3.0"/>
-      <origin xyz="0.21 0 0" rpy="0 0 0"/>
-      <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.08" iyz="0" izz="0.08"/>
+      <mass value="3.508"/>
+      <origin xyz="0.28287 0.00109 0.00019" rpy="0 0 0"/>
+      <inertia ixx="0.003276324" ixy="-0.00164576" ixz="-1.35414E-05" iyy="0.053727933" iyz="-4.1252E-06" izz="0.053791595"/>
     </inertial>
   </link>
   
   <!-- Link 5 -->
   <link name="link_5">
     <visual>
-      <origin xyz="-0.42 0 -0.64" rpy="0 0 0"/>
+      <origin xyz="-0.43 0 -0.595" rpy="0 0 0"/>
       <geometry>
         <mesh filename="meshes/crx5ia/visual/j5.dae"/>
       </geometry>
     </visual>
     <collision>
-      <origin xyz="-0.42 0 -0.64" rpy="0 0 0"/>
+      <origin xyz="-0.43 0 -0.595" rpy="0 0 -1.570796327"/>
       <geometry>
         <mesh filename="meshes/crx5ia/collision/j5.stl" scale="0.001 0.001 0.001"/>
       </geometry>
     </collision>
     <inertial>
-      <mass value="2.0"/>
-      <origin xyz="0 -0.042 0" rpy="0 0 0"/>
-      <inertia ixx="0.005" ixy="0" ixz="0" iyy="0.004" iyz="0" izz="0.006"/>
+      <mass value="2.434"/>
+      <origin xyz="0.01442 -0.09491 0.00164" rpy="0 0 0"/>
+      <inertia ixx="0.006167974" ixy="-0.001284188" ixz="-2.28931E-05" iyy="0.003922645" iyz="-0.00029073" izz="0.007292078"/>
     </inertial>
   </link>
   
   <!-- Link 6 -->
   <link name="link_6">
     <visual>
-      <origin xyz="-0.42 0.084 -0.64" rpy="0 0 0"/>
+      <origin xyz="-0.43 0.13 -0.595" rpy="0 0 0"/>
       <geometry>
         <mesh filename="meshes/crx5ia/visual/j6.dae"/>
       </geometry>
     </visual>
     <collision>
-      <origin xyz="-0.42 0.084 -0.64" rpy="0 0 0"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry>
         <mesh filename="meshes/crx5ia/collision/j6.stl" scale="0.001 0.001 0.001"/>
       </geometry>
     </collision>
     <inertial>
-      <mass value="1.0"/>
-      <origin xyz="0.04 0 0" rpy="0 0 0"/>
-      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/>
+      <mass value="1.272"/>
+      <origin xyz="0.10028 0.00052 2e-05" rpy="0 0 0"/>
+      <inertia ixx="0.00143989" ixy="1.06324E-05" ixz="-7.92E-08" iyy="0.001354656" iyz="-2.602E-07" izz="0.001399779"/>
     </inertial>
   </link>
   
@@ -156,61 +156,61 @@
   
   <!-- Joint 1: Rotation about Z-axis -->
   <joint name="joint_1" type="revolute">
-    <origin xyz="0 0 0.22" rpy="0 0 0"/>
+    <origin xyz="0 0 0.185" rpy="0 0 0"/>
     <parent link="base_link"/>
     <child link="link_1"/>
     <axis xyz="0 0 1"/>
-    <limit lower="-3.316126" upper="3.316126" effort="200" velocity="3.141593"/>
+    <limit lower="-3.490659" upper="3.490659" effort="160" velocity="2.617994"/>
   </joint>
   
   <!-- Joint 2: Rotation about Y-axis -->
   <joint name="joint_2" type="revolute">
-    <origin xyz="0.0 0 0" rpy="0 0 0"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
     <parent link="link_1"/>
     <child link="link_2"/>
     <axis xyz="0 1 0"/>
-    <limit lower="-3.141593" upper="3.141593" effort="200" velocity="3.141593"/>
+    <limit lower="-3.139847" upper="3.139847" effort="160" velocity="2.617994"/>
   </joint>
   
   <!-- Joint 3: Rotation about -Y-axis -->
   <joint name="joint_3" type="revolute">
-    <origin xyz="0 0 0.42" rpy="0 0 0"/>
+    <origin xyz="0 0 0.41" rpy="0 0 0"/>
     <parent link="link_2"/>
     <child link="link_3"/>
     <axis xyz="0 -1 0"/>
-    <limit lower="-1.239184" upper="4.380776" effort="100" velocity="4.712389"/>
+    <limit lower="-1.186824" upper="4.328417" effort="160" velocity="3.141593"/>
   </joint>
   
   <!-- Joint 4: Rotation about -X-axis -->
   <joint name="joint_4" type="revolute">
-    <origin xyz="0 0 0.0" rpy="0 0 0"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
     <parent link="link_3"/>
     <child link="link_4"/>
     <axis xyz="-1 0 0"/>
-    <limit lower="-3.316126" upper="3.316126" effort="30" velocity="4.712389"/>
+    <limit lower="-3.316126" upper="3.316126" effort="40" velocity="3.926991"/>
   </joint>
   
   <!-- Joint 5: Rotation about -Y-axis -->
   <joint name="joint_5" type="revolute">
-    <origin xyz="0.42 0 0" rpy="0 0 0"/>
+    <origin xyz="0.43 0 0" rpy="0 0 0"/>
     <parent link="link_4"/>
     <child link="link_5"/>
     <axis xyz="0 -1 0"/>
-    <limit lower="-3.141593" upper="3.141593" effort="30" velocity="4.712389"/>
+    <limit lower="-3.139847" upper="3.139847" effort="40" velocity="3.926991"/>
   </joint>
   
   <!-- Joint 6: Rotation about -X-axis -->
   <joint name="joint_6" type="revolute">
-    <origin xyz="0 -0.084 0" rpy="0 0 0"/>
+    <origin xyz="0 -0.13 0" rpy="0 0 0"/>
     <parent link="link_5"/>
     <child link="link_6"/>
     <axis xyz="-1 0 0"/>
-    <limit lower="-3.926991" upper="3.926991" effort="30" velocity="7.853982"/>
+    <limit lower="-3.926991" upper="3.926991" effort="40" velocity="3.926991"/>
   </joint>
   
   <!-- Flange joint (fixed) -->
   <joint name="joint_6_flange" type="fixed">
-    <origin xyz="0.08 0 0" rpy="0 0 0"/>
+    <origin xyz="0.145 0 0" rpy="0 0 0"/>
     <parent link="link_6"/>
     <child link="flange"/>
   </joint>

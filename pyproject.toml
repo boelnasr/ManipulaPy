@@ -172,12 +172,14 @@ dev = [
     "tox>=4.0.0",
 ]
 
-# Documentation dependencies
+# Documentation dependencies. These need Python 3.13+: docutils before 0.23.1 has
+# known vulnerabilities, and Sphinx 9.2 is the first version that accepts the fix.
 docs = [
-    "sphinx>=8.0.0,<9.0.0",
+    "sphinx>=9.2.0,<10.0.0",
+    "docutils>=0.23.1,<0.24",
     "pydata-sphinx-theme>=0.18.0,<0.20.0",
     "sphinx-rtd-theme>=3.0.0,<4.0.0",
-    "myst-parser>=4.0.0,<5.0.0",
+    "myst-parser>=5.2.0,<6.0.0",
     "sphinx-autodoc-typehints>=3.0.0,<4.0.0",
     "nbsphinx>=0.8.0",
     "jupyter>=1.0.0",

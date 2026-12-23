@@ -39,8 +39,9 @@ P="pyproject.toml $D/project-tools.in"
 # build-check also holds the runtime dependencies: it installs the built wheel with --no-deps.
 p build-check.txt     3.11 $P $D/build-tools-check.in
 p fuzz.txt            3.11 $P $D/fuzz-tools.in $D/pip.in
-p regression-py311.txt 3.11 $P $D/pip.in --extra dev --extra docs
-p regression-py312.txt 3.12 $P $D/pip.in --extra dev --extra docs
+# The docs extra needs Python 3.13+ (see pyproject.toml), so 3.11 and 3.12 skip it.
+p regression-py311.txt 3.11 $P $D/pip.in --extra dev
+p regression-py312.txt 3.12 $P $D/pip.in --extra dev
 p regression-py313.txt 3.13 $P $D/pip.in --extra dev --extra docs
 p regression-py314.txt 3.14 $P $D/pip.in --extra dev --extra docs
 p test-numpy.txt      3.12 $P $D/pip.in --extra dev

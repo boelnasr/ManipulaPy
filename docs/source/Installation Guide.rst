@@ -105,7 +105,7 @@ Optional extras
      - Test, lint, and type-check tooling
      - ``pip install "ManipulaPy[dev]"``
    * - ``[docs]``
-     - Sphinx + theme for building the documentation
+     - Sphinx + theme for building the documentation (needs Python 3.13+)
      - ``pip install "ManipulaPy[docs]"``
    * - ``[ci]``
      - CI-only test deps (headless OpenCV, pytest plugins)

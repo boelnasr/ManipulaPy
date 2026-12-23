@@ -114,7 +114,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       # tests/test_docs_design.py builds the docs with Sphinx, so the docs extra
-      # has to be present for that contract to run rather than fail.
+      # has to be present for that contract to run. The extra needs Python 3.13+,
+      # so the 3.11 and 3.12 locks leave it out and that one test is skipped there.
       - name: Install regression dependencies
         env:
           PYTHON_VERSION: ${{ matrix.python-version }}
