@@ -30,7 +30,7 @@ Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-
 
 import time
 from dataclasses import dataclass
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import Callable, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -40,6 +40,7 @@ _TREE_STEP = 0.5  # rad, Euclidean: longest edge of the search trees
 _SHORTCUT_ATTEMPTS = 60
 _CORNER_ATTEMPTS = 5  # the largest radius, then four halvings
 _TIMING_STEP = 0.02  # rad of path length per interval of constant s''
+_SAMPLE_BATCH = 4096  # validate dense motions before allocating more samples
 _SAME_POINT = 1e-9  # rad: waypoints closer than this are one point
 _STEP_HALVINGS = 4  # of max_joint_step, after motions with a blocked sample
 
@@ -108,8 +109,8 @@ def plan_motion(
             at most four times, after every second motion with a blocked sample.
         timeout: Time for the whole call, s. It is tested before every check,
             so one slow check can overrun it. Computing the timing between
-            checks is not interrupted either, so a very long motion or a tiny
-            sample_period can overrun it. Smoothing gets at most half of what is
+            checks is not interrupted either. Samples are computed and checked
+            in batches. Smoothing gets at most half of what is
             left when a path is found, to leave time to check samples; at most
             half of that goes to shortening, to leave time to round the corners.
         attempts: Plan up to this many confirmed motions and return the one with
@@ -160,6 +161,10 @@ def plan_motion(
         or attempts < 1
     ):
         raise ValueError("attempts must be an integer, at least 1")
+    # NumPy scalar arithmetic can round the monotonic clock down to float32.
+    timeout = float(timeout)
+    sample_period = float(sample_period)
+    max_joint_step = float(max_joint_step)
     rng = np.random.default_rng(seed)
     deadline = time.monotonic() + timeout
     checker = _Checker(is_valid, max_joint_step, deadline)
@@ -199,21 +204,20 @@ def plan_motion(
             # not use up the time for this.
             smoother.deadline = now + left / 2
             pieces = _build_curve(waypoints, _round_corners(waypoints, smoother))
-            times, positions, velocities, accelerations = _time_curve(
+            if checker.expired():
+                raise _DeadlinePassed
+            batches = _time_curve(
                 pieces, velocity_limits, acceleration_limits, sample_period
             )
             # A search may stop a hair short of its goal, so look up which it was.
             reached = np.abs(goals - path[-1]).max(axis=1).argmin()
-            # Rounding errors of the last bit only; exact ends and limits are promised.
-            positions = np.clip(positions, lower, upper)
-            positions[0], positions[-1] = start, goals[reached]
-            # Samples lie between the points where the path was checked.
-            if all(checker.point(q) for q in positions):
+            plan = _checked_plan(
+                waypoints, batches, start, goals[reached], lower, upper, checker
+            )
+            if plan is not None:
                 confirmed += 1
-                if best is None or times[-1] < best.times[-1]:
-                    best = MotionPlan(
-                        waypoints, times, positions, velocities, accelerations
-                    )
+                if best is None or plan.times[-1] < best.times[-1]:
+                    best = plan
                 # Timing can make a short move much slower than in_step, so
                 # another straight line may still beat the best.
                 lines = [i for i in lines if in_step[i] < best.times[-1] * (1 - 1e-9)]
@@ -718,42 +722,71 @@ def _speed_profile(
     return intervals, x
 
 
+_Batch = Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, bool]
+
+
+def _checked_plan(
+    waypoints: np.ndarray,
+    batches: Iterator[_Batch],
+    start: np.ndarray,
+    goal: np.ndarray,
+    lower: np.ndarray,
+    upper: np.ndarray,
+    checker: _Checker,
+) -> Optional[MotionPlan]:
+    """Keep only confirmed samples, stopping on the first blocked position."""
+    accepted = []
+    for times, positions, velocities, accelerations, last in batches:
+        # Check the exact values returned, including clipped limits and endpoints.
+        np.clip(positions, lower, upper, out=positions)
+        if not accepted:
+            positions[0] = start
+        if last:
+            positions[-1] = goal
+        if not all(checker.point(q) for q in positions):
+            return None
+        accepted.append((times, positions, velocities, accelerations))
+    if len(accepted) == 1:
+        return MotionPlan(waypoints, *accepted[0])
+    return MotionPlan(waypoints, *(np.concatenate(col) for col in zip(*accepted)))
+
+
 def _time_curve(
     pieces: List[_Piece],
     velocity_limits: np.ndarray,
     acceleration_limits: np.ndarray,
     sample_period: float,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Time the curve and sample it.
-
-    Returns times (k,) s and positions, velocities, accelerations (k, n) in rad,
-    rad/s and rad/s^2. Every full stop is one of the samples.
-    """
+) -> Iterator[_Batch]:
+    """Yield timed samples in bounded batches, including each full stop once."""
     intervals, x = _speed_profile(pieces, velocity_limits, acceleration_limits)
     speed = np.sqrt(x)
     duration = 2 * intervals.length / (speed[:-1] + speed[1:])
     at_boundary = np.concatenate([[0.0], np.cumsum(duration)])
 
     stops = np.concatenate([[0.0], at_boundary[1:][intervals.stops_at_end]])
-    times = [stops[:1]]
     for begin, end in zip(stops, stops[1:]):
         count = max(1, int(np.ceil((end - begin) / sample_period)))
-        times.append(np.linspace(begin, end, count + 1)[1:])
-    times = np.concatenate(times)
+        step = (end - begin) / count
+        for first in range(0 if begin == 0 else 1, count + 1, _SAMPLE_BATCH):
+            stop = min(first + _SAMPLE_BATCH, count + 1)
+            times = begin + step * np.arange(first, stop, dtype=np.float64)
+            if stop == count + 1:
+                times[-1] = end
+            last = stop == count + 1 and end == stops[-1]
+            i = np.minimum(
+                np.searchsorted(at_boundary, times, side="right") - 1, len(duration) - 1
+            )
+            tau = times - at_boundary[i]
+            s_ddot = (x[i + 1] - x[i]) / (2 * intervals.length[i])
+            s_dot = speed[i] + s_ddot * tau
+            s = np.clip(speed[i] * tau + s_ddot * tau**2 / 2, 0.0, intervals.length[i])
 
-    i = np.minimum(
-        np.searchsorted(at_boundary, times, side="right") - 1, len(duration) - 1
-    )
-    tau = times - at_boundary[i]
-    s_ddot = (x[i + 1] - x[i]) / (2 * intervals.length[i])
-    s_dot = speed[i] + s_ddot * tau
-    s = np.clip(speed[i] * tau + s_ddot * tau**2 / 2, 0.0, intervals.length[i])
-
-    s, s_dot, s_ddot = s[:, None], s_dot[:, None], s_ddot[:, None]
-    dq0, ddq = intervals.dq0[i], intervals.ddq[i]
-    tangent = dq0 + ddq * s
-    positions = intervals.q0[i] + dq0 * s + ddq * s**2 / 2
-    velocities = tangent * s_dot
-    velocities[-1] = 0.0  # at rest; the formula leaves a rounding error
-    accelerations = tangent * s_ddot + ddq * s_dot**2
-    return times, positions, velocities, accelerations
+            s, s_dot, s_ddot = s[:, None], s_dot[:, None], s_ddot[:, None]
+            dq0, ddq = intervals.dq0[i], intervals.ddq[i]
+            tangent = dq0 + ddq * s
+            positions = intervals.q0[i] + dq0 * s + ddq * s**2 / 2
+            velocities = tangent * s_dot
+            if last:
+                velocities[-1] = 0.0  # remove rounding error at rest
+            accelerations = tangent * s_ddot + ddq * s_dot**2
+            yield times, positions, velocities, accelerations, last
