@@ -127,12 +127,15 @@ class _Shape:
     cylinder: Tuple[float, float] = (0.0, 0.0)  # radius, half length, m
 
     def bounding_sphere(self) -> Tuple[np.ndarray, float]:
-        """Centre (in the shape frame) and radius, m, of a sphere around it."""
+        """Local centre and radius in metres after applying the shape pose."""
+        # A rotation rounded to float32 may stretch a vertex beyond its local
+        # sphere. Bound that stretch once, using the largest singular value.
+        stretch = max(1.0, np.linalg.norm(self.pose[:3, :3], ord=2))
         if self.points is None:
-            return np.zeros(3), math.hypot(*self.cylinder)
+            return np.zeros(3), math.hypot(*self.cylinder) * stretch
         center = (self.points.min(0) + self.points.max(0)) / 2
         reach = np.linalg.norm(self.points - center, axis=1).max()
-        return center, float(reach) + self.radius
+        return center, float(reach * stretch) + self.radius
 
     def support(self, T: np.ndarray) -> Callable[[tuple], list]:
         """For the frame at ``T``: the farthest point in a given direction."""

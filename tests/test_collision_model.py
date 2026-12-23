@@ -392,6 +392,19 @@ def test_gjk_that_does_not_converge_counts_as_collision(tmp_path, monkeypatch):
     assert not model.is_valid([x])
 
 
+def test_float32_rotation_does_not_cull_an_overlapping_box(tmp_path):
+    # Rounding a 5 degree rotation to float32 moves a corner just beyond
+    # the local bounding sphere. Put that corner 10 nm inside the ball.
+    transform = pose(rz=np.deg2rad(5))
+    transform[:3, :3] = transform[:3, :3].astype(np.float32)
+    corner = transform[:3, :3] @ np.ones(3)
+    transform[:3, 3] = corner * (1 + (0.1 - 1e-8) / np.linalg.norm(corner))
+    obstacle = Box((2, 2, 2), transform, "wall")
+    model = CollisionModel(slider(tmp_path, BALL), ["x"], obstacles=[obstacle])
+    assert model.colliding_pairs([0.0]) == [("body", "wall")]
+    assert model.is_valid([-0.001])
+
+
 def test_far_shapes_are_left_out_without_gjk(tmp_path, monkeypatch):
     import ManipulaPy.collision as module
 
