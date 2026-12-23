@@ -425,7 +425,8 @@ class TestCollisionCheckerMocked(unittest.TestCase):
             [record.getMessage() for record in logs.records],
             [
                 "No collision shapes could be loaded; "
-                "check_collision() will always return False."
+                "check_collision() will always return False. "
+                "Use ManipulaPy.collision.CollisionModel instead."
             ],
         )
 

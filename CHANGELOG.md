@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Collision check, `ManipulaPy.collision.CollisionModel`.** Built from the
+  `<collision>` geometry of a URDF, box, sphere, cylinder and convex-mesh
+  obstacles, allowed pairs and a safety margin. `is_valid(q)` can be given to
+  `plan_motion`; `colliding_pairs(q)` shows what is blocked. Meshes are replaced
+  by their convex hulls, which fill concave parts; links without collision
+  geometry are not checked. Geometry that cannot be loaded raises at
+  construction. Needs only NumPy and SciPy.
 - **Joint-space motion planner,
   `ManipulaPy.motion_planner.plan_motion`.** It searches for a path around
   obstacles with a validity check that you supply (RRT-Connect), rounds the
