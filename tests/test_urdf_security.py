@@ -347,6 +347,14 @@ class TestSiblingMeshesFolder:
 
         assert self._resolve(tmp_path / "robot" / "urdf", self.URI) == self.URI
 
+    @pytest.mark.parametrize("target", [".", "private"])
+    def test_refuses_a_meshes_folder_that_links_inside_the_root(self, tmp_path, target):
+        root = tmp_path / "robot"
+        self._file(root / target / "link.stl")
+        (root / "meshes").symlink_to(root / target)
+
+        assert self._resolve(root / "urdf", self.URI) == self.URI
+
     @pytest.mark.parametrize("path", [".", "./", "./."])
     def test_dot_path_with_a_missing_base_path(self, tmp_path, path):
         from ManipulaPy.urdf.resolver import PackageResolver

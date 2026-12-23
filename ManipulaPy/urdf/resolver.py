@@ -384,7 +384,7 @@ class PackageResolver:
             if (
                 Path(relative_path).parts[:1] == ("meshes",)
                 and not (parent / "package.xml").exists()
-                and not _path_escapes_base(meshes, parent)
+                and meshes.resolve() == meshes  # a link could widen the root
             ):
                 accept(parent / relative_path, meshes)
 
