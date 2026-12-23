@@ -1184,13 +1184,13 @@ def test_a_line_that_cannot_be_faster_uses_no_attempt(monkeypatch):
 
 
 @pytest.mark.parametrize("goal", [[1.0, 0.0], [[-1.5, 0.0], [1.0, 0.0]]])
-def test_no_further_attempt_when_none_can_be_faster(goal):
+@pytest.mark.parametrize("acceleration", [1.0, 3.0])
+def test_no_further_attempt_when_none_can_be_faster(goal, acceleration):
     once, often = Recorder(lambda q: True), Recorder(lambda q: True)
-    # Unit acceleration puts the speed peak exactly on the middle boundary.
-    limits = {"acceleration_limits": [1.0, 1.0]}
+    # With 3 rad/s^2 the timing grid makes the motion 0.003 % slower than its bound.
+    limits = {"acceleration_limits": [acceleration, acceleration]}
     first = plan_line([0.0, 0.0], goal, once, **limits)
     best = plan_line([0.0, 0.0], goal, often, attempts=100, **limits)
-    assert first.times[-1] == pytest.approx(2.0)
     assert often.calls == once.calls
     assert_same_plan(first, best)
 

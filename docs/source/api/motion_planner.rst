@@ -33,9 +33,9 @@ Behaviour
 - Several goals mainly help when you do not know which of them can be reached.
   With ``attempts=1`` the first motion found is returned, which may end at a far
   goal; ask for more attempts to choose well among them.
-- "No goal can be reached faster" means that the confirmed duration matches
-  the smallest time any goal's slowest joint would need moving on its own,
-  within rounding error. A coarse timing grid can make a short straight move
+- "No goal can be reached faster" means that the confirmed duration is within
+  0.1 % of the smallest time any goal's slowest joint would need moving on its
+  own. A coarse timing grid can make a short straight move
   slower than this bound, so the search continues in that case.
   A free straight line often meets this, but not when one joint's speed limit
   and another joint's acceleration limit set its duration; further attempts are
