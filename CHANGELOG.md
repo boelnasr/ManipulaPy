@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   acceleration limits. Every returned position has passed your check. It raises
   `PlanningError` when it finds no confirmed solution within `timeout`. Contact
   between two samples or path checks is still possible in theory, so a real
-  robot needs a safety margin in the check. Jerk is not limited. A runnable
+  robot needs a safety margin in the check. Jerk is not limited. `goal` may hold
+  several alternative configurations, such as all IK solutions of one pose, and
+  `attempts` returns the shortest of up to that many motions. A runnable
   example is
   `Examples/intermediate_examples/motion_planner_intermediate_demo.py`.
 

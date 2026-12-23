@@ -17,6 +17,27 @@ Behaviour
 - No solution raises ``PlanningError`` with ``reason`` ``"start_invalid"``,
   ``"goal_invalid"`` or ``"timeout"``. A timeout does not prove that no path
   exists.
+- ``goal`` is one configuration ``(n,)`` or several alternatives ``(m, n)``, for
+  example all IK solutions of one pose. Each must lie inside ``joint_limits``.
+  The motion ends exactly at one of them, which ``positions[-1]`` tells you.
+  Blocked goals are dropped; ``"goal_invalid"`` means that all are blocked.
+- Straight lines are tried first, the fastest first. If none is free, one search
+  grows from all goals at once. It does not look for the nearest goal.
+- ``attempts`` asks for up to that many confirmed motions and returns the one
+  with the shortest duration, ``times[-1]``. The call ends earlier when no goal
+  can be reached faster, or at ``timeout`` with the best motion so far. A large
+  value with a chosen ``timeout`` therefore means: keep improving until the time
+  is up. It does not give an optimal motion.
+- The checks grow roughly in proportion to ``attempts``. About 4 is a reasonable
+  start.
+- Several goals mainly help when you do not know which of them can be reached.
+  With ``attempts=1`` the first motion found is returned, which may end at a far
+  goal; ask for more attempts to choose well among them.
+- "No goal can be reached faster" means that a straight line was found which
+  takes no longer than any goal's slowest joint would need moving on its own.
+  A free straight line often meets this, but not when one joint's speed limit
+  and another joint's acceleration limit set its duration; further attempts are
+  then made.
 - Every returned position has passed ``is_valid``, exactly as returned. If one
   is blocked, the planner plans again, using finer steps if that keeps
   happening. If it cannot confirm a motion within ``timeout``, it raises
@@ -29,8 +50,8 @@ Behaviour
   computing the timing between checks is not interrupted.
 - Each returned sample costs one call of ``is_valid``. A very small
   ``sample_period`` or a slow check needs a longer ``timeout``.
-- The motion starts and ends at rest, exactly at ``start`` and ``goal``. If they
-  are equal, the plan has one sample at time 0.
+- The motion starts and ends at rest, exactly at ``start`` and a goal. If
+  ``start`` equals a goal, the plan has one sample at time 0.
 - The same ``seed`` and check results give the same plan, unless the deadline
   cuts the search or the smoothing short.
 - Joints move between their limits and never wrap around. Continuous joints need

@@ -1004,6 +1004,42 @@ returned sample costs one call of ``is_valid``, so a very small
 tested before every check, but computing the timing in between is not
 interrupted.
 
+A pose often has several IK solutions. Pass them all as rows of ``goal``; the
+motion ends at one of them. Continuing the example, the tip should reach
+(0.2, 0.8) m with the elbow on either side:
+
+.. code-block:: python
+
+   x, y = 0.2, 0.8  # m, target of the tip
+   elbow = np.arccos((x**2 + y**2 - 2 * LINK**2) / (2 * LINK**2))  # rad
+   goals = np.array(
+       [
+           [np.arctan2(y, x) - q2 / 2, q2]  # equal links: the offset is q2 / 2
+           for q2 in (elbow, -elbow)
+       ]
+   )
+
+   plan = plan_motion(
+       start=np.array([0.0, 0.0]),
+       goal=goals,  # (2, 2) rad
+       is_valid=is_valid,
+       joint_limits=[(-np.pi, np.pi), (-2.5, 2.5)],
+       velocity_limits=np.array([1.5, 1.5]),
+       acceleration_limits=np.array([3.0, 3.0]),
+       max_joint_step=STEP,
+       attempts=5,  # the shortest of up to five motions
+       seed=0,
+   )
+   print(f"ends at {plan.positions[-1]} rad after {plan.times[-1]:.2f} s")
+
+With the default ``attempts=1`` you get the first motion found, which need not
+end at the nearest goal. The checks grow roughly in proportion to ``attempts``;
+about 4 is a reasonable start.
+
+``attempts`` stops earlier when no goal can be reached faster. If ``timeout``
+passes first, you get the best motion found so far, so a large ``attempts`` with
+a chosen ``timeout`` keeps improving until the time is up.
+
 Limitations:
 
 - The path is checked at points where no joint moves more than

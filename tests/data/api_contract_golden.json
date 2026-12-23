@@ -469,6 +469,7 @@
   "motion_planner.plan_motion": {
     "annotations": {
       "acceleration_limits": "np.ndarray",
+      "attempts": "int",
       "goal": "np.ndarray",
       "is_valid": "Callable[[np.ndarray], bool]",
       "joint_limits": "Sequence[Tuple[float, float]]",
@@ -524,7 +525,7 @@
       },
       "type": "ManipulaPy.motion_planner.MotionPlan"
     },
-    "signature": "(start: numpy.ndarray, goal: numpy.ndarray, is_valid: Callable[[numpy.ndarray], bool], *, joint_limits: Sequence[Tuple[float, float]], velocity_limits: numpy.ndarray, acceleration_limits: numpy.ndarray, max_joint_step: float = 0.05, timeout: float = 5.0, sample_period: float = 0.01, seed: Optional[int] = None) -> ManipulaPy.motion_planner.MotionPlan"
+    "signature": "(start: numpy.ndarray, goal: numpy.ndarray, is_valid: Callable[[numpy.ndarray], bool], *, joint_limits: Sequence[Tuple[float, float]], velocity_limits: numpy.ndarray, acceleration_limits: numpy.ndarray, max_joint_step: float = 0.05, timeout: float = 5.0, attempts: int = 1, sample_period: float = 0.01, seed: Optional[int] = None) -> ManipulaPy.motion_planner.MotionPlan"
   },
   "trac_ik.TracIKSolver.solve": {
     "annotations": {
