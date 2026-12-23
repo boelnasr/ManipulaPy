@@ -1,8 +1,8 @@
-# Core documentation dependencies
-sphinx>=8.0.0,<9.0.0
+# Core documentation dependencies (Sphinx 9.2 needs Python 3.13+)
+sphinx>=9.2.0,<10.0.0
 pydata-sphinx-theme>=0.18.0,<0.20.0
 sphinx-rtd-theme>=3.0.0,<4.0.0
-myst-parser>=4.0.0,<5.0.0
+myst-parser>=5.2.0,<6.0.0
 
 # For better API documentation
 sphinx-autodoc-typehints>=3.0.0,<4.0.0
@@ -23,9 +23,9 @@ matplotlib>=3.9.0,<4.0.0
 
 # Required for proper documentation build
 packaging>=26.4
-# Must stay inside Sphinx's own range: Sphinx 8.x requires docutils<0.22, so a
-# >=0.23 floor makes this file unresolvable rather than merely outdated.
-docutils>=0.20,<0.22
+# 0.23.1 fixes GHSA-c3cf-rq9c-2hg9 and GHSA-v94f-35v7-v735. The upper bound must
+# stay inside Sphinx's own range (Sphinx 9.2 requires docutils<0.24).
+docutils>=0.23.1,<0.24
 
 # For proper reStructuredText parsing
 Pygments>=2.21.0,<3.0.0

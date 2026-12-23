@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Plans, IK solutions and dynamics for these robots change; recompute any
   stored ones.
 
+### Security
+- **The documentation build uses docutils 0.23.1 or newer**, which fixes
+  GHSA-c3cf-rq9c-2hg9 (TeX injection) and GHSA-v94f-35v7-v735 (script injection).
+  This needs Sphinx 9.2 and myst-parser 5.2, so the `[docs]` extra now needs
+  Python 3.13 or newer. The library itself still supports Python 3.11 and 3.12.
+
 ## [1.5.0] — 2026-12-17
 
 ### Added
