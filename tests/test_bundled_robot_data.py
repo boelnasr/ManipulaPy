@@ -70,6 +70,27 @@ MESH_ROBOTS = [f"fanuc_crx/{name}.urdf" for name in CRX_MODELS] + [
 ]
 
 
+def test_bundled_mesh_lookup_stays_inside_data_directory(monkeypatch):
+    from ManipulaPy.urdf.resolver import PackageResolver
+
+    robot = DATA / "universal_robots/ur5/ur5.urdf"
+    mesh = DATA / "universal_robots/meshes/ur5/collision/base.stl"
+    if not mesh.is_file():
+        pytest.skip("meshes are not installed")
+    # A checkout can have unreadable directories unrelated to the robots.
+    original = PackageResolver._index_packages
+
+    def index(self, boundary, budget):
+        if not boundary.is_relative_to(DATA):
+            return None
+        return original(self, boundary, budget)
+
+    monkeypatch.setattr(PackageResolver, "_index_packages", index)
+    resolver = PackageResolver(base_path=robot.parent, use_ros=False)
+    uri = "package://ur_description/meshes/ur5/collision/base.stl"
+    assert Path(resolver.resolve(uri)) == mesh
+
+
 def _evaluate(text, properties):
     """Replace each ``${...}`` in FANUC's xacro: sums of properties and radians()."""
 

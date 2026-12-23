@@ -32,6 +32,7 @@ _MAX_DISCOVERY_CANDIDATES = 256
 _MAX_DISCOVERY_DIRECTORIES = 4096
 _MAX_DISCOVERY_ENTRIES = 16384
 _MAX_DISCOVERY_BOUNDARIES = 64
+_BUNDLED_DATA = Path(__file__).resolve().parents[1] / "ManipulaPy_data"
 
 
 def _path_escapes_base(candidate: Path, base: Path) -> bool:
@@ -290,6 +291,7 @@ class PackageResolver:
             return uri
 
         candidates: List[Path] = []
+        package_found = False
 
         def accept(candidate: Path, root: Path) -> None:
             """Collect ``candidate`` only if it stays inside its own ``root``.
@@ -309,6 +311,7 @@ class PackageResolver:
         # forms (regression: prior code only tried search_path/pkg/relative).
         for search_path in self._search_paths:
             root = Path(search_path)
+            package_found |= (root / package_name).is_dir()
             accept(root / package_name / relative_path, root)
             accept(root / relative_path, root)
 
@@ -316,12 +319,14 @@ class PackageResolver:
         if self._use_ros:
             ros_pkg_root = self._find_ros_package(package_name)
             if ros_pkg_root is not None:
+                package_found = True
                 accept(ros_pkg_root / relative_path, ros_pkg_root)
             ros_paths = os.environ.get("ROS_PACKAGE_PATH", "").split(os.pathsep)
             for ros_path in ros_paths:
                 if not ros_path:
                     continue
                 root = Path(ros_path) / package_name
+                package_found |= root.is_dir()
                 accept(root / relative_path, root)
 
         # Strategy 4: base path fallback
@@ -357,8 +362,10 @@ class PackageResolver:
             ]:
                 pkg_root = ancestor / package_name
                 if (pkg_root / "package.xml").is_file():
+                    package_found = True
                     accept(pkg_root / relative_path, pkg_root)
                 if ancestor.name == package_name:
+                    package_found = True
                     accept(ancestor / relative_path, ancestor)
 
         discovered_roots = self._discover_package_roots(package_name)
@@ -369,6 +376,7 @@ class PackageResolver:
             )
             return uri
         for discovered_root in discovered_roots:
+            package_found = True
             accept(
                 discovered_root / relative_path,
                 discovered_root,
@@ -378,7 +386,9 @@ class PackageResolver:
         # <root>/<robot>/ folder next to <root>/meshes/, where <root> is not
         # named after the package (the bundled robots). Only meshes/ is
         # trusted, and a package.xml means <root> is some other package.
-        if not candidates and self.base_path:
+        # A missing file in a known package must stay missing. A different
+        # robot's mesh can have the same basename and entirely different size.
+        if not candidates and not package_found and self.base_path:
             parent = Path(self.base_path).resolve().parent
             meshes = parent / "meshes"
             if (
@@ -460,7 +470,9 @@ class PackageResolver:
         if self.base_path is not None:
             current = Path(self.base_path).resolve()
             for _depth in range(_MAX_DISCOVERY_UPWARD_DEPTH + 1):
-                if self._has_workspace_marker(current):
+                # Bundled robots have their own data tree. Unrelated files in
+                # the checkout (e.g. virtual environments) need no indexing.
+                if current == _BUNDLED_DATA or self._has_workspace_marker(current):
                     boundaries.append(current)
                     break
                 parent = current.parent

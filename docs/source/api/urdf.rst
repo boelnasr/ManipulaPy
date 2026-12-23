@@ -136,7 +136,10 @@ the URI to a real file on disk:
    path starts with ``meshes/``: ``<base_path>/../<rel>``, for
    ``<root>/<robot>/x.urdf`` beside ``<root>/meshes/`` where ``<root>``
    is not named after the package (the bundled Universal Robots and
-   KUKA iiwa models). Skipped if ``<root>`` has a ``package.xml``.
+   KUKA iiwa models). Skipped if ``<root>`` has a ``package.xml`` or if the
+   named package was found but lacks the file. For bundled URDFs, automatic
+   workspace discovery stops at ``ManipulaPy_data``. Explicit search paths
+   still apply.
 
 Candidates from strategies 2-5 are deduplicated by their canonical
 (symlink-resolved) path before the ambiguity check, so symlinked or
