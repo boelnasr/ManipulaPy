@@ -4,7 +4,7 @@
 Installation Guide
 ==================
 
-ManipulaPy 1.5.0 ships with a **lightweight default install** and a set
+ManipulaPy 1.5.1 ships with a **lightweight default install** and a set
 of **optional extras** that pull in heavy or platform-specific
 dependencies on demand. Most workflows only need one or two extras.
 

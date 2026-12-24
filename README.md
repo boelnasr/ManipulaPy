@@ -466,6 +466,21 @@ python Examples/intermediate_examples/simulation_intermediate_demo.py   # [simul
 
 ---
 
+## What's new in v1.5.1
+
+The full release notes are in [CHANGELOG.md](CHANGELOG.md).
+
+- **Joint-space motion planner** — `ManipulaPy.motion_planner.plan_motion` finds
+  a path around obstacles and returns it timed within your velocity and
+  acceleration limits. Jerk is not limited.
+- **Collision check** — `ManipulaPy.collision.CollisionModel` checks a robot
+  against itself and against box, sphere, cylinder and convex-mesh obstacles.
+  Give its `is_valid` to the planner. Meshes are replaced by their convex hulls;
+  a real robot needs a safety margin.
+- **Corrected robot data** — the FANUC CRX models had wrong geometry and inertial
+  data, and several KUKA and Kinova models had wrong joint limits. Recompute
+  stored plans, IK solutions and dynamics for these robots.
+
 ## What's new in v1.5.0
 
 The full release notes are in [CHANGELOG.md](CHANGELOG.md).
