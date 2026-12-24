@@ -2624,9 +2624,9 @@ tornado==6.5.10 \
     #   jupyterlab
     #   notebook
     #   terminado
-tox==4.65.0 \
-    --hash=sha256:582c4adba07b8fbeca1454b528a512dfc66c19635154289c7032555dbc72d56c \
-    --hash=sha256:823ea3df020d7ede8f5df6ba4f374585063b39aa86140c098fbb97833543844e
+tox==4.71.1 \
+    --hash=sha256:ccbd0364b379f04d1c81fc28946fc6ef4f4753469822cdcd062d36a0f4c0a96f \
+    --hash=sha256:edb1f1c35f37ad6a8e67d3ce0cf9c06d176da33bf1b6e1f1751e502b8e2a6d20
     # via manipulapy (pyproject.toml)
 traitlets==5.16.1 \
     --hash=sha256:ed900c2b631aa3a112811139fa97b8d2c3bad5e989656bba4b7e52c7852c18c1 \

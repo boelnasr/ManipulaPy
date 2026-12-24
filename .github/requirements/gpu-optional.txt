@@ -2019,9 +2019,9 @@ torchvision==0.29.2 \
     --hash=sha256:a47f8f586df22d9e8e436854f9f613448e36788af8fb2e0eba91516034df2189 \
     --hash=sha256:d412494ff011f24c884a3cffd33eba1cb45a0299d4e26c1e175113f9d3b3ebc7
     # via ultralytics
-tox==4.68.3 \
-    --hash=sha256:24fa1118893967a80b54b6763f82de4c0447b80388eb80520d6f525d4f7518da \
-    --hash=sha256:b0fef7470a903aca0d09200676d05b326634ae2c00ee5f116499bfe195fc873c
+tox==4.71.1 \
+    --hash=sha256:ccbd0364b379f04d1c81fc28946fc6ef4f4753469822cdcd062d36a0f4c0a96f \
+    --hash=sha256:edb1f1c35f37ad6a8e67d3ce0cf9c06d176da33bf1b6e1f1751e502b8e2a6d20
     # via manipulapy (pyproject.toml)
 trimesh==5.2.4 \
     --hash=sha256:7df0c41da5733bc55b701d2ad5a22f2100733c006d6a2a83177c39264d0d1b03 \
