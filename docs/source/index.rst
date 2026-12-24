@@ -196,7 +196,7 @@ Go straight to the reference
 
    <div class="mp-api-links__grid" data-reveal>
       <div><h3>Model</h3><a href="api/kinematics.html">Kinematics</a><a href="api/dynamics.html">Dynamics</a><a href="api/urdf_processor.html">URDF processor</a></div>
-      <div><h3>Move</h3><a href="api/path_planning.html">Path planning</a><a href="api/control.html">Control</a><a href="api/potential_field.html">Potential fields</a></div>
+      <div><h3>Move</h3><a href="api/path_planning.html">Path planning</a><a href="api/motion_planner.html">Motion planner</a><a href="api/collision.html">Collision model</a><a href="api/control.html">Control</a><a href="api/potential_field.html">Potential fields</a></div>
       <div><h3>Sense</h3><a href="api/vision.html">Vision</a><a href="api/perception.html">Perception</a><a href="api/simulation.html">Simulation</a></div>
       <div><h3>Compute</h3><a href="api/backend.html">Backends</a><a href="api/cuda_kernels.html">CUDA kernels</a><a href="api/utils.html">Utilities</a></div>
    </div>
@@ -208,6 +208,8 @@ Go straight to the reference
    :doc:`URDF processor <api/urdf_processor>`.
 
    **Move:** :doc:`Path planning <api/path_planning>`,
+   :doc:`Motion planner <api/motion_planner>`,
+   :doc:`Collision model <api/collision>`,
    :doc:`Control <api/control>`, and
    :doc:`Potential fields <api/potential_field>`.
 

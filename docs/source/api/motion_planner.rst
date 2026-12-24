@@ -10,6 +10,8 @@ NumPy (``float64``) whatever compute backend is active, and needs no extra
 dependency. For an example, see "Planning around obstacles" in
 :doc:`../user_guide/Path_Planning`.
 
+.. versionadded:: 1.5.1
+
 Behaviour
 ---------
 

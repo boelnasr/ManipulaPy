@@ -228,6 +228,40 @@ Kp_t, Ki_t, Kd_t = ctrl.ziegler_nichols_tuning(Ku=120.0, Tu=0.65, kind="PID")
 
 Also available: `robust_control`, `adaptive_control`, `feedforward_control`, `kalman_filter_control`, plus settling-time / overshoot / rise-time analysis helpers.
 
+### Planning around obstacles
+
+`OptimizedTrajectoryPlanning` does not avoid obstacles in the workspace. `plan_motion` does: give it a validity check, such as the one `CollisionModel` builds from the collision geometry of a URDF.
+
+```python
+from ManipulaPy.collision import Box, CollisionModel
+from ManipulaPy.motion_planner import plan_motion
+
+panda = URDF.load(get_robot_urdf("panda"))   # meshes: source checkout, not the PyPI package
+post = np.eye(4)
+post[:3, 3] = [0.45, 0.0, 0.25]              # m, centre of the box in the base frame
+
+model = CollisionModel(
+    panda,
+    [f"panda_joint{i}" for i in range(1, 8)],         # the order of q
+    fixed_positions={"panda_finger_joint1": 0.02},    # m
+    obstacles=[Box(size=(0.1, 0.1, 0.5), pose=post, name="post")],
+    margin=0.01,                                      # m
+)
+plan = plan_motion(
+    np.array([-0.9, 0.3, 0.0, -1.9, 0.0, 2.2, 0.8]),  # start, rad
+    np.array([0.9, 0.3, 0.0, -1.9, 0.0, 2.2, 0.8]),   # goal, rad
+    model.is_valid,
+    joint_limits=panda.joint_limits[:7],
+    velocity_limits=np.full(7, 2.0),                  # rad/s
+    acceleration_limits=np.full(7, 4.0),              # rad/s^2
+    timeout=20.0,
+    seed=0,
+)
+print(f"{plan.times[-1]:.2f} s, {len(plan.times)} samples")
+```
+
+Meshes are replaced by their convex hulls, links without collision geometry are not checked, and jerk is not limited. Read the [limitations](https://manipulapy.readthedocs.io/en/latest/api/collision.html) before you use a plan on a real robot.
+
 ### Simulation — PyBullet, with or without GUI
 
 ```python
@@ -283,6 +317,8 @@ ManipulaPy/
 ├── dynamics/            # ManipulatorDynamics — M, C, g, inverse / forward dynamics
 ├── control/             # ManipulatorController — PID, CTC, adaptive, robust, Kalman
 ├── planning/            # OptimizedTrajectoryPlanning — CPU/GPU quintic·cubic·linear
+├── motion_planner.py    # plan_motion — joint-space planning around obstacles
+├── collision.py         # CollisionModel — robot vs. obstacles and itself, from a URDF
 ├── singularity/         # Manipulability ellipsoid, condition number, MC workspace
 ├── potential_field/     # Attractive + repulsive fields (sign-corrected in v1.3.2)
 ├── urdf/                # Native URDF parser — package://, file://, ROS discovery
@@ -293,7 +329,7 @@ ManipulaPy/
 ├── vision.py            # OpenCV + Ultralytics YOLO + stereo      [vision]
 ├── perception.py        # Depth → obstacles + DBSCAN clustering   [vision, ml]
 ├── cuda_kernels/        # Numba/CuPy kernel registry              [cuda]
-└── ManipulaPy_data/     # 25 bundled robot URDFs + meshes
+└── ManipulaPy_data/     # 25 bundled robot URDFs (meshes: repository only)
 ```
 
 The library is layered: every higher-level module depends only on the ones above it in this list. You can use `kinematics` / `dynamics` / `control` / `planning` end-to-end with zero optional dependencies installed.
@@ -374,6 +410,8 @@ The animations above are rendered from the live API — joint and trajectory plo
 - **Kinematics** — forward + inverse (DLS, SQP, TRAC-IK, multi-start), Jacobians, geometric error model
 - **Dynamics** — mass matrix, Coriolis/centrifugal, gravity, inverse/forward dynamics
 - **Control** — PID, computed torque, adaptive, robust, Kalman filtering, Ziegler-Nichols auto-tuning
+- **Motion planning** — joint-space paths around obstacles (RRT-Connect), timed within velocity and acceleration limits
+- **Collision check** — a robot against itself and against box, sphere, cylinder and convex-mesh obstacles, from URDF collision geometry
 - **Singularity analysis** — manipulability ellipsoid, condition number, Monte-Carlo workspace
 - **Native URDF parser** — `package://`, `file://`, ROS package discovery, explicit `PackageResolver` overrides
 
@@ -394,7 +432,7 @@ UR3 / UR5 / UR10 / UR3e / UR5e / UR10e / UR16e · Fanuc LR Mate 200iB, M-16iB, C
   <img src="https://raw.githubusercontent.com/boelnasr/ManipulaPy/main/docs/source/_static/gifs/robot_zoo.gif" alt="UR5, Panda, iiwa14, and xArm6 in PyBullet — bundled URDFs rendered via ManipulaPy.urdf.PackageResolver" width="540">
 </p>
 
-Every model loads end-to-end through `ManipulaPy.urdf.URDF.load(...)` and renders in PyBullet via `ManipulaPy.urdf.PackageResolver` — no ROS workspace or external mesh setup required.
+Every model loads through `ManipulaPy.urdf.URDF.load(...)` without a ROS workspace. Mesh files are in the repository, not in the PyPI package, so clone it to show a robot or check it for collisions. The meshes of seven models are not in the repository either: ABB IRB 2400, Fanuc LR Mate 200iB and M-16iB, Jaco 6-DOF and 7-DOF, and Robotiq 2F-85 and 2F-140 ([#150](https://github.com/boelnasr/ManipulaPy/issues/150)).
 
 ```python
 from ManipulaPy.ManipulaPy_data import list_robots, print_robot_catalog
@@ -440,6 +478,7 @@ The [`Examples/`](Examples/) directory has three tracks — each script is self-
 | Script | Demonstrates | Needs |
 |---|---|---|
 | [`trajectory_planning_intermediate_demo.py`](Examples/intermediate_examples/trajectory_planning_intermediate_demo.py) | Quintic/cubic trajectories; passes `cuda_threshold=100`, so the GPU path runs only under the CuPy backend | core · `[cuda]` optional |
+| [`motion_planner_intermediate_demo.py`](Examples/intermediate_examples/motion_planner_intermediate_demo.py) | Joint-space planning around an obstacle | core |
 | [`control_comparison_intermediate_demo.py`](Examples/intermediate_examples/control_comparison_intermediate_demo.py) | Side-by-side PID / computed-torque / robust control | core |
 | [`singularity_analysis_intermediate_demo.py`](Examples/intermediate_examples/singularity_analysis_intermediate_demo.py) | Manipulability ellipsoid, condition number, workspace | core |
 | [`simulation_intermediate_demo.py`](Examples/intermediate_examples/simulation_intermediate_demo.py) | PyBullet physics and trajectory replay | `[simulation]` |
@@ -465,6 +504,21 @@ python Examples/intermediate_examples/simulation_intermediate_demo.py   # [simul
 ```
 
 ---
+
+## What's new in v1.5.1
+
+The full release notes are in [CHANGELOG.md](CHANGELOG.md).
+
+- **Joint-space motion planner** — `ManipulaPy.motion_planner.plan_motion` finds
+  a path around obstacles and returns it timed within your velocity and
+  acceleration limits. Jerk is not limited.
+- **Collision check** — `ManipulaPy.collision.CollisionModel` checks a robot
+  against itself and against box, sphere, cylinder and convex-mesh obstacles.
+  Give its `is_valid` to the planner. Meshes are replaced by their convex hulls;
+  a real robot needs a safety margin.
+- **Corrected robot data** — the FANUC CRX models had wrong geometry and inertial
+  data, and several KUKA and Kinova models had wrong joint limits. Recompute
+  stored plans, IK solutions and dynamics for these robots.
 
 ## What's new in v1.5.0
 
