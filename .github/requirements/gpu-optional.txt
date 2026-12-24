@@ -2056,9 +2056,9 @@ tzdata==2026.6 \
     --hash=sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec \
     --hash=sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d
     # via python-dateutil
-ultralytics==8.4.235 \
-    --hash=sha256:0244adb639d32e0ed6efb9c69def27485580cc64f13067242e90a8061fbdfa48 \
-    --hash=sha256:ba32b751f6306fa84e65734c95ef8e90828669d67d7b3703a6d44654ad055617
+ultralytics==8.4.239 \
+    --hash=sha256:f18e4a088f8cb8f51ca0d0e92e275c7f26d2307509178e7c9b44beff43a614e8 \
+    --hash=sha256:faac72befa59e3c7b02ef1e6df49a943297dd5b00f498fc1abc5372ae0645801
     # via manipulapy (pyproject.toml)
 ultralytics-platform==0.2.4 \
     --hash=sha256:14b499123554906b3422a0d50535ee7e7327637b98bbd8bde2964f20c02014af \
