@@ -1,6 +1,7 @@
 # Joint-space motion planner: design
 
 Status: **approved 2026-12-23**, final check added and approved the same day. Target release: ManipulaPy 1.5.1.
+Several goals and `attempts` were added after the first version.
 
 ## Why
 
@@ -54,7 +55,7 @@ Matplotlib (0.85 s, against 0.1 s for NumPy and SciPy alone), and
 ```python
 def plan_motion(
     start,                    # (n,) rad
-    goal,                     # (n,) rad
+    goal,                     # (n,) rad, or (m, n) alternatives
     is_valid,                 # Callable[[np.ndarray], bool]; gets a float64 (n,) array, rad
     *,
     joint_limits,             # n pairs (lower, upper), rad
@@ -62,6 +63,7 @@ def plan_motion(
     acceleration_limits,      # (n,) rad/s^2, positive
     max_joint_step=0.05,      # rad; largest change of any joint between two checks
     timeout=5.0,              # s, for the whole call
+    attempts=1,               # int >= 1; return the shortest of up to this many motions
     sample_period=0.01,       # s; largest time between two returned samples
     seed=None,                # int for repeatable searches
 ) -> MotionPlan
@@ -81,7 +83,8 @@ class PlanningError(RuntimeError):
 Behaviour the caller can rely on:
 
 - **Bad arguments raise `ValueError`** before `is_valid` is called: wrong shapes, non-finite
-  numbers, start or goal outside `joint_limits`, limits that are not positive.
+  numbers, start or any goal outside `joint_limits`, limits that are not positive, `attempts`
+  that is not an integer of at least 1.
 - **No solution raises `PlanningError`.** RRT-Connect cannot prove that no path exists, so an
   impossible problem ends as `"timeout"`.
 - **Every returned position has passed `is_valid`**, exactly as returned. If that cannot be
@@ -93,8 +96,15 @@ Behaviour the caller can rely on:
 - `is_valid` gets its own copy each time, so it may modify the array.
 - The deadline is tested before every check. One slow check can overrun it; the planner cannot
   interrupt the caller's code.
-- The motion starts and ends at rest, exactly at `start` and `goal`.
-- `start == goal` returns one sample at time 0, after checking it.
+- The motion starts and ends at rest, exactly at `start` and at one goal; `positions[-1]` says
+  which. There is no extra field for it.
+- Blocked goals are dropped. `"goal_invalid"` means that all are blocked.
+- `start` equal to a goal returns one sample at time 0, after checking `start`.
+- With one goal and `attempts=1`, the checks and the result for a seed are those of the first
+  version, bit for bit.
+- `attempts` counts confirmed motions only. The one with the shortest `times[-1]` is returned.
+  If the deadline passes after at least one, the best of them is returned; `"timeout"` means
+  there is none.
 - The same `seed` and answers give the same plan, unless the deadline cuts the search or the
   smoothing short.
 - Joints move between their limits and never wrap around. Continuous joints need finite limits.
@@ -105,10 +115,11 @@ because a guessed value would be unsafe.
 
 ## How it works
 
-1. **Check** start and goal.
-2. **Try the straight line** first. It is the common case and needs no search.
-3. **Search** with RRT-Connect: two trees, grown from start and goal with steps of at most
-   0.5 rad (Euclidean), until they meet.
+1. **Check** start and every goal, and drop the blocked goals.
+2. **Try the straight lines** first, the fastest straight-line motion first, until one is
+   confirmed. It is the common case and needs no search.
+3. **Search** with RRT-Connect: two trees, grown from start and goals with steps of at most
+   0.5 rad (Euclidean), until they meet. The goal tree has every free goal as a root.
 4. **Shorten** the path: up to 60 times, pick two random points on it and replace what lies
    between them by a straight line if that line is valid. Stop early when smoothing runs out of time.
 5. **Round the corners.** Each corner becomes a parabola that starts and ends a distance `d`
@@ -119,7 +130,17 @@ because a guessed value would be unsafe.
 7. **Check every sample** that would be returned, start and goal included. If one is blocked,
    go back to step 3. Every second time, halve `max_joint_step` first, at most four times in
    total: another path at the same step is often enough, and finer steps cost more checks.
-   Skip step 2 then: the straight line would give the same rejected samples again.
+   The rejected straight line is not tried again: it would give the same samples. Straight
+   lines to other goals that are still untried come before the search. Every rejected motion
+   counts for halving the step.
+8. **Repeat** from step 3 while fewer than `attempts` motions are confirmed. Stop early if the
+   best confirmed duration is within 0.1 % of the minimum time the slowest joint needs on
+   its own across all goals. The straight line itself is not such a bound: when
+   one joint limits its speed and another its acceleration, a path on which the joints move
+   out of step can be faster (1.04 s against 1.25 s for limits of (1, 10) rad/s and
+   (100, 4) rad/s^2 and a move of 1 rad in both joints). Timing can make a very short move much
+   slower than its ideal duration, so other straight lines that could still be faster are tried
+   before stopping.
 
 Steps 4 and 5 may use at most half of the time that is left when a path has been found, so that
 time remains for step 7. Step 4 gets at most half of that, so that time remains for step 5: every
@@ -163,6 +184,12 @@ Throwaway scripts, not product code:
 - **Benefit of rounding:** median duration 3.37 s with stops, 2.23 s fully rounded. That is a
   third less, not the factor of five that the speed limits alone suggested; short pieces are
   limited by acceleration.
+
+- **`attempts`** (20 seeds, simulated 0.4 ms per check): median duration for 1, 4 and 8 attempts
+  was 3.36, 3.11 and 3.08 s (two-link) and 3.14, 2.60 and 2.38 s (Panda with pillar), with
+  roughly proportionally more checks.
+- **Several goals** (Panda, 7 IK goals without a free line): median 2.58 s with 1 attempt and
+  2.22 s with 4; each goal alone ranged from 2.30 to 3.81 s.
 
 - **Grazing contacts** (pillar scene, finished code without step 7, 40 seeds): MoveIt rejected at
   least one returned sample in 12 plans, up to 3.5 mm deep. Finer steps alone left 2 of 22, a

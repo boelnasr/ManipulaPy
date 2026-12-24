@@ -9,10 +9,13 @@ in rad, velocities in rad/s, accelerations in rad/s^2 and times in s.
 
 The work is done in layers:
 
-1. search: straight line, else RRT-Connect, then random shortening;
+1. search: straight lines, else RRT-Connect, then random shortening;
 2. geometry: straight pieces, with corners rounded by parabolas;
 3. timing: one backward and one forward pass along the path (as TOPP-RA);
 4. final check: every sample of the timed motion, else plan again.
+
+Several end configurations can be given, and the shortest of several confirmed
+motions can be asked for.
 
 The geometry is checked at points where no joint moves more than
 ``max_joint_step`` from one to the next. An obstacle thinner than such a step
@@ -65,8 +68,8 @@ class PlanningError(RuntimeError):
     """No motion was found.
 
     Attributes:
-        reason: ``"start_invalid"``, ``"goal_invalid"`` or ``"timeout"``. An
-            impossible problem also ends as ``"timeout"``.
+        reason: ``"start_invalid"``, ``"goal_invalid"`` (every goal is blocked)
+            or ``"timeout"``. An impossible problem also ends as ``"timeout"``.
     """
 
     def __init__(self, reason: str) -> None:
@@ -84,6 +87,7 @@ def plan_motion(
     acceleration_limits: np.ndarray,
     max_joint_step: float = 0.05,
     timeout: float = 5.0,
+    attempts: int = 1,
     sample_period: float = 0.01,
     seed: Optional[int] = None,
 ) -> MotionPlan:
@@ -91,7 +95,8 @@ def plan_motion(
 
     Args:
         start: (n,) joint angles, rad.
-        goal: (n,) joint angles, rad.
+        goal: (n,) joint angles, rad, or (m, n) alternatives, for example all IK
+            solutions of one pose. The motion ends exactly at one of them.
         is_valid: Gets its own (n,) float64 copy of a configuration in rad and
             returns whether it is free. Anything falsy means blocked. Its
             exceptions are passed on unchanged, so raising also cancels.
@@ -108,24 +113,28 @@ def plan_motion(
             in batches. Smoothing gets at most half of what is
             left when a path is found, to leave time to check samples; at most
             half of that goes to shortening, to leave time to round the corners.
+        attempts: Plan up to this many confirmed motions and return the one with
+            the shortest duration. It ends earlier when no goal can be reached
+            more than 0.1 % faster, or at the deadline with the best so far. So a
+            large value means: keep improving until the time is up.
         sample_period: Largest time between two returned samples, s. Every
             sample costs one check, so a tiny period makes calls slower.
         seed: Makes searches repeatable, unless the deadline cuts them short.
 
     Returns:
-        The timed motion, every position of which has passed ``is_valid``.
-        ``start == goal`` gives one sample at time 0.
+        The timed motion, every position of which has passed ``is_valid``. If
+        ``start`` equals a goal, it is one sample at time 0.
 
     Raises:
         ValueError: Bad arguments; ``is_valid`` has not been called.
-        PlanningError: Start or goal is blocked, or no motion with all its
-            samples checked was found in time.
+        PlanningError: Start or every goal is blocked, or no motion with all
+            its samples checked was found in time.
     """
     start = _vector(start, "start")
     size = start.size
-    goal = _vector(goal, "goal", size)
+    goals = _goal_rows(goal, size)
     lower, upper = _joint_bounds(joint_limits, size)
-    for name, value in (("start", start), ("goal", goal)):
+    for name, value in (("start", start), ("goal", goals)):
         if np.any(value < lower) or np.any(value > upper):
             raise ValueError(f"{name} is outside joint_limits")
     velocity_limits = _vector(velocity_limits, "velocity_limits", size)
@@ -146,6 +155,12 @@ def plan_motion(
     ):
         if np.ndim(value) != 0:
             raise ValueError(f"{name} must be a single number")
+    if (
+        not isinstance(attempts, (int, np.integer))
+        or isinstance(attempts, bool)
+        or attempts < 1
+    ):
+        raise ValueError("attempts must be an integer, at least 1")
     # NumPy scalar arithmetic can round the monotonic clock down to float32.
     timeout = float(timeout)
     sample_period = float(sample_period)
@@ -154,19 +169,30 @@ def plan_motion(
     deadline = time.monotonic() + timeout
     checker = _Checker(is_valid, max_joint_step, deadline)
 
+    best, confirmed = None, 0
     try:
         if not checker.point(start):
             raise PlanningError("start_invalid")
-        if np.array_equal(start, goal):
+        if np.any(np.all(goals == start, axis=1)):
             return _resting_plan(start)
-        if not checker.point(goal):
+        goals = goals[[checker.point(q) for q in goals]]
+        if not len(goals):
             raise PlanningError("goal_invalid")
-        path, retries = None, 0
-        if checker.segment(start, goal, first_is_known=True):
-            path = [start, goal]
+        in_step, at_best = _straight_durations(
+            start, goals, velocity_limits, acceleration_limits
+        )
+        lower_bound = at_best.min()
+        # The goals whose straight line is still to be tried, fastest first.
+        lines = list(np.argsort(in_step, kind="stable"))
+        retries = 0
         while True:
-            if path is None:
-                path = _search(start, goal, checker, lower, upper, rng)
+            if lines:
+                line = lines.pop(0)
+                if not checker.segment(start, goals[line], first_is_known=True):
+                    continue
+                path = [start, goals[line]]
+            else:
+                path = _search(start, goals, checker, lower, upper, rng)
             # Smoothing only replaces parts of a checked path by checked
             # geometry, so its own earlier deadline merely ends it.
             now = time.monotonic()
@@ -183,20 +209,35 @@ def plan_motion(
             batches = _time_curve(
                 pieces, velocity_limits, acceleration_limits, sample_period
             )
-            plan = _checked_plan(waypoints, batches, start, goal, lower, upper, checker)
-            if plan is not None:
-                return plan
-            # Always a new search: the timing is deterministic, so the straight
-            # line would give the same rejected samples again.
-            path = None
-            # Another path at the same step is often enough, and finer steps cost
-            # more checks, so only every second retry halves the step.
-            retries += 1
-            checker.max_joint_step = max_joint_step / 2 ** min(
-                retries // 2, _STEP_HALVINGS
+            # A search may stop a hair short of its goal, so look up which it was.
+            reached = np.abs(goals - path[-1]).max(axis=1).argmin()
+            plan = _checked_plan(
+                waypoints, batches, start, goals[reached], lower, upper, checker
             )
+            if plan is not None:
+                confirmed += 1
+                if best is None or plan.times[-1] < best.times[-1]:
+                    best = plan
+                # Timing can make a short move much slower than in_step, so
+                # another straight line may still beat the best.
+                lines = [i for i in lines if in_step[i] < best.times[-1] * (1 - 1e-9)]
+                # Only the actual timed motion can establish that no search could
+                # improve it. The timing grid alone costs about 0.01 %.
+                if confirmed == attempts or best.times[-1] <= lower_bound * 1.001:
+                    return best
+            else:
+                # The timing is deterministic, so the same path would give the
+                # same rejected samples: the next one is another line or a search.
+                # Another path at the same step is often enough, and finer steps
+                # cost more checks, so only every second retry halves the step.
+                retries += 1
+                checker.max_joint_step = max_joint_step / 2 ** min(
+                    retries // 2, _STEP_HALVINGS
+                )
     except _DeadlinePassed:
-        raise PlanningError("timeout") from None
+        if best is None:
+            raise PlanningError("timeout") from None
+        return best
 
 
 # ---------------------------------------------------------------------------
@@ -213,6 +254,20 @@ def _vector(value: np.ndarray, name: str, size: Optional[int] = None) -> np.ndar
     if not np.all(np.isfinite(array)):
         raise ValueError(f"{name} must be finite")
     return array
+
+
+def _goal_rows(goal: np.ndarray, size: int) -> np.ndarray:
+    """Finite float64 copy of ``goal``, (n,) or (m, n), as (m, size) rows."""
+    goals = np.array(goal, dtype=np.float64)
+    if goals.ndim == 1:
+        goals = goals[None]
+    if goals.ndim != 2 or len(goals) == 0 or goals.shape[1] != size:
+        raise ValueError(
+            f"goal must have shape ({size},) or (m, {size}), got {np.shape(goal)}"
+        )
+    if not np.all(np.isfinite(goals)):
+        raise ValueError("goal must be finite")
+    return goals
 
 
 def _joint_bounds(
@@ -240,6 +295,34 @@ def _resting_plan(configuration: np.ndarray) -> MotionPlan:
         velocities=at_rest,
         accelerations=at_rest.copy(),
     )
+
+
+def _straight_durations(
+    start: np.ndarray,
+    goals: np.ndarray,
+    velocity_limits: np.ndarray,
+    acceleration_limits: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Shortest rest-to-rest durations (m,) from ``start`` to each goal, s.
+
+    The first is for the straight line, where the joints move in step. The second
+    is what the slowest joint needs on its own, which no path can beat. They
+    differ when different joints limit the speed and the acceleration.
+    """
+
+    def duration(cruise: np.ndarray, ramp: np.ndarray) -> np.ndarray:
+        # cruise = distance / speed, s; ramp = distance / acceleration, s^2.
+        return np.where(cruise**2 > ramp, cruise + ramp / cruise, 2 * np.sqrt(ramp))
+
+    # Both branches are computed, also where only one of them is defined, and
+    # absurdly small limits give infinity.
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        distance = np.abs(goals - start)
+        cruise, ramp = distance / velocity_limits, distance / acceleration_limits
+        return (
+            duration(cruise.max(axis=1), ramp.max(axis=1)),
+            duration(cruise, ramp).max(axis=1),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -308,10 +391,10 @@ class _Checker:
 class _Tree:
     """A search tree of configurations that are connected by checked edges."""
 
-    def __init__(self, root: np.ndarray) -> None:
-        self._nodes = np.empty((64, root.size))
-        self._nodes[0] = root
-        self._parents = [-1]
+    def __init__(self, roots: np.ndarray) -> None:
+        self._nodes = np.empty((max(64, len(roots)), roots.shape[1]))
+        self._nodes[: len(roots)] = roots
+        self._parents = [-1] * len(roots)
 
     def node(self, index: int) -> np.ndarray:
         return self._nodes[index].copy()
@@ -357,14 +440,17 @@ class _Tree:
 
 def _search(
     start: np.ndarray,
-    goal: np.ndarray,
+    goals: np.ndarray,
     checker: _Checker,
     lower: np.ndarray,
     upper: np.ndarray,
     rng: np.random.Generator,
 ) -> List[np.ndarray]:
-    """RRT-Connect. Runs until the trees meet or the deadline passes."""
-    start_tree, goal_tree = _Tree(start), _Tree(goal)
+    """RRT-Connect. Runs until the trees meet or the deadline passes.
+
+    The goal tree has every row of ``goals`` (m, n) as a root.
+    """
+    start_tree, goal_tree = _Tree(start[None]), _Tree(goals)
     growing, connecting = start_tree, goal_tree
     while True:
         # Also stops a search whose samples no longer lead to any check.

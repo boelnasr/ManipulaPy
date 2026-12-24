@@ -801,6 +801,19 @@ GOOD = {
         {"timeout": np.array([1.0, 1.0])},
         {"sample_period": np.array([0.01, 0.01])},
         {"seed": -1},
+        {"goal": []},
+        {"goal": np.zeros((0, 2))},
+        {"goal": [[1.0]]},
+        {"goal": np.ones((1, 1, 2))},
+        {"goal": [[1.0, 1.0], [1.0]]},
+        {"goal": [[1.0, 1.0], [1.0, np.nan]]},
+        {"goal": [[1.0, 1.0], [1.0, 3.0]]},
+        {"attempts": 0},
+        {"attempts": -1},
+        {"attempts": 1.5},
+        {"attempts": 2.0},
+        {"attempts": True},
+        {"attempts": None},
     ],
     ids=str,
 )
@@ -811,6 +824,413 @@ def test_bad_arguments(bad):
     with pytest.raises(ValueError):
         plan_motion(start, goal, recorder, **arguments)
     assert recorder.calls == 0
+
+
+# ---------------------------------------------------------------------------
+# Several goals
+# ---------------------------------------------------------------------------
+
+
+def assert_same_plan(first, second):
+    for name in ("waypoints", "times", "positions", "velocities", "accelerations"):
+        np.testing.assert_array_equal(getattr(first, name), getattr(second, name))
+
+
+def assert_ends_at_one_of(plan, goals):
+    assert plan.positions[-1].tobytes() in {np.array(g).tobytes() for g in goals}
+
+
+def test_motion_ends_exactly_at_one_of_the_goals():
+    goals = np.array([[1.0, 0.1], [1.2, -0.7], [0.9, 0.3]])
+    assert all(arm_is_valid(q) for q in goals)
+    for seed in range(10):
+        recorder = Recorder(arm_is_valid)
+        plan = plan_motion(ARM_START, goals, recorder, seed=seed, **ARM)
+        assert_ends_at_one_of(plan, goals)
+        assert_well_formed(
+            plan,
+            ARM_START,
+            plan.positions[-1],
+            ARM["velocity_limits"],
+            ARM["acceleration_limits"],
+        )
+        assert_every_sample_accepted(plan, recorder)
+        assert min(clearance(q) for q in densify(plan.positions, STEP / 10)) > 0
+
+
+@pytest.mark.parametrize("order", [[0, 1], [1, 0]])
+def test_fastest_free_straight_line_is_taken(order):
+    goals = np.array([[0.5, 0.0], [-1.5, 0.0]])[order]
+    plan = plan_line([0.0, 0.0], goals, lambda q: True)
+    np.testing.assert_array_equal(plan.positions[-1], [0.5, 0.0])
+    assert_same_plan(plan, plan_line([0.0, 0.0], [0.5, 0.0], lambda q: True))
+
+
+def test_blocked_goal_is_dropped():
+    blocked = np.zeros(2)  # the arm is stretched out into the obstacle
+    assert not arm_is_valid(blocked)
+    plan = plan_motion(ARM_START, [blocked, [-1.0, 1.0]], arm_is_valid, seed=0, **ARM)
+    np.testing.assert_array_equal(plan.positions[-1], [-1.0, 1.0])
+
+
+def test_blocked_goal_is_not_a_root_of_the_search(monkeypatch):
+    search, roots = motion_planner._search, []
+
+    def spy(start, goals, *args):
+        roots.append(goals.copy())
+        return search(start, goals, *args)
+
+    monkeypatch.setattr(motion_planner, "_search", spy)
+    plan_motion(ARM_START, [np.zeros(2), ARM_GOAL], arm_is_valid, seed=0, **ARM)
+    np.testing.assert_array_equal(roots, [[ARM_GOAL]])
+
+
+def no_search(*args):
+    raise AssertionError("a straight line to a goal was free")
+
+
+def test_next_straight_line_is_tried_before_a_search(monkeypatch):
+    monkeypatch.setattr(motion_planner, "_search", no_search)
+    goals = [[0.5, 0.0], [-1.5, 0.0]]
+    plan = plan_line([0.0, 0.0], goals, lambda q: abs(q[0] - 0.25) > 0.05)
+    np.testing.assert_array_equal(plan.positions[-1], [-1.5, 0.0])
+
+
+def test_next_straight_line_is_tried_after_a_rejected_motion(monkeypatch):
+    time_curve = motion_planner._time_curve
+    timed, sampling = [], [False]
+
+    def timing(*args):
+        timed.append(True)
+        sampling[0] = True
+        return time_curve(*args)
+
+    def is_valid(q):
+        rejected = sampling[0] and len(timed) == 1  # one sample of one motion
+        sampling[0] = False
+        return not rejected
+
+    monkeypatch.setattr(motion_planner, "_time_curve", timing)
+    monkeypatch.setattr(motion_planner, "_search", no_search)
+    plan = plan_line([0.0, 0.0], [[0.5, 0.0], [-1.5, 0.0]], is_valid)
+    np.testing.assert_array_equal(plan.positions[-1], [-1.5, 0.0])
+
+
+def test_straight_lines_are_ordered_by_their_time_in_step():
+    # Alone, the joints reach [1, 1] sooner (1.01 s against 1.16 s), but in step
+    # the straight line takes 1.25 s against 1.16 s.
+    plan = plan_line(
+        [0.0, 0.0],
+        [[1.0, 1.0], [1.15, 0.0]],
+        lambda q: True,
+        velocity_limits=np.array([1.0, 10.0]),
+        acceleration_limits=np.array([100.0, 4.0]),
+    )
+    np.testing.assert_array_equal(plan.positions[-1], [1.15, 0.0])
+
+
+def test_duration_of_a_move_that_never_reaches_full_speed():
+    durations = motion_planner._straight_durations(
+        np.zeros(1), np.ones((1, 1)), np.array([10.0]), np.array([1.0])
+    )
+    np.testing.assert_array_equal(durations, [[2.0], [2.0]])
+
+
+def test_search_that_stops_short_still_ends_exactly_at_the_goal(monkeypatch):
+    start, goal = np.array([-1.0, 0.0]), np.array([1.0, 0.0])
+    path = [start, np.array([0.0, 1.5]), goal + 1e-12]
+    monkeypatch.setattr(motion_planner, "_search", lambda *args: list(path))
+    plan = plan_line(start, goal, lambda q: np.abs(q).max() > 0.2)
+    assert plan.positions[-1].tobytes() == goal.tobytes()
+
+
+def test_many_goals_that_need_a_search():
+    goals = np.tile(ARM_GOAL, (70, 1))  # more than a tree holds at first
+    plan = plan_motion(ARM_START, goals, arm_is_valid, seed=0, **ARM)
+    np.testing.assert_array_equal(plan.positions[-1], ARM_GOAL)
+
+
+def test_all_goals_blocked():
+    goals = [[0.0, 0.0], [0.1, 0.0]]
+    assert not any(arm_is_valid(q) for q in goals)
+    with pytest.raises(PlanningError) as error:
+        plan_motion(ARM_START, goals, arm_is_valid, **ARM)
+    assert error.value.reason == "goal_invalid"
+
+
+def test_goal_that_needs_search_while_another_is_sealed_off():
+    sealed = np.array([-1.0, 1.2])  # the nearer goal, inside a closed ring
+
+    def is_valid(q):
+        return arm_is_valid(q) and not 0.2 < np.linalg.norm(q - sealed) < 0.5
+
+    assert is_valid(sealed) and is_valid(ARM_GOAL)
+    for seed in range(10):
+        plan = plan_motion(ARM_START, [sealed, ARM_GOAL], is_valid, seed=seed, **ARM)
+        np.testing.assert_array_equal(plan.positions[-1], ARM_GOAL)
+        assert len(plan.waypoints) >= 3
+        assert min(clearance(q) for q in densify(plan.positions, STEP / 10)) > 0
+
+
+def test_start_among_the_goals_rests():
+    recorder = Recorder(lambda q: True)
+    plan = plan_line([0.5, -0.5], [[1.0, 1.0], [0.5, -0.5]], recorder)
+    assert recorder.calls == 1
+    np.testing.assert_array_equal(plan.positions, [[0.5, -0.5]])
+
+
+def test_one_row_of_goals_equals_a_single_goal():
+    def run(goal):
+        recorder = Recorder(arm_is_valid)
+        plan = plan_motion(ARM_START, goal, recorder, seed=3, **ARM)
+        return plan, np.array(recorder.accepted)
+
+    single, asked = run(ARM_GOAL)
+    row, asked_for_row = run(ARM_GOAL[None])
+    assert_same_plan(single, row)
+    np.testing.assert_array_equal(asked, asked_for_row)
+
+
+def test_one_joint_with_several_goals():
+    # The nearer goal lies behind a wall that a single joint cannot go round.
+    plan = plan_line([0.0], [[-0.5], [1.5]], lambda q: abs(q[0] + 0.25) > 0.05)
+    assert_well_formed(plan, [0.0], [1.5], 1.0, 2.0)
+
+
+# Waypoints 1, 9 and 17 of 19, rad.
+REFERENCE_CORNERS = [
+    [-1.00979123, 0.00699994],
+    [-0.39100352, 0.47161589],
+    [0.93920375, 0.00734558],
+]
+
+
+def test_single_goal_reproduces_the_first_version():
+    # Recorded from the planner before it took several goals (commit adab734).
+    def is_valid(q):
+        return not (abs(q[0]) < 0.2 and q[1] < 0.5)
+
+    recorder = Recorder(is_valid)
+    plan = plan_line([-1.0, 0.0], [1.0, 0.0], recorder, seed=3)
+    assert recorder.calls == 3690
+    assert len(plan.waypoints) == 19
+    np.testing.assert_allclose(plan.waypoints[[1, 9, 17]], REFERENCE_CORNERS, atol=1e-8)
+    assert plan.times[-1] == pytest.approx(3.045144918, abs=1e-8)
+
+
+# ---------------------------------------------------------------------------
+# Several attempts
+# ---------------------------------------------------------------------------
+
+
+def test_attempts_returns_the_shortest_confirmed_motion(monkeypatch):
+    time_curve = motion_planner._time_curve
+    timed = []
+
+    def spy(*args):
+        batches = list(time_curve(*args))
+        times, positions = zip(*(batch[:2] for batch in batches))
+        timed.append((np.concatenate(times), np.concatenate(positions)))
+        return iter(batches)
+
+    monkeypatch.setattr(motion_planner, "_time_curve", spy)
+    improved = 0
+    for seed in range(5):
+        timed.clear()
+        plan = plan_motion(
+            ARM_START,
+            ARM_GOAL,
+            arm_is_valid,
+            seed=seed,
+            attempts=4,
+            timeout=60.0,
+            **ARM,
+        )
+        confirmed = [
+            times[-1]
+            for times, positions in timed
+            if all(arm_is_valid(q) for q in positions)
+        ]
+        assert len(confirmed) == 4
+        assert plan.times[-1] == min(confirmed)
+        improved += plan.times[-1] < confirmed[0]
+    assert improved >= 2
+
+
+def test_attempts_never_gives_a_longer_motion():
+    goals = [ARM_GOAL, [1.2, -0.7]]
+    for seed in range(10):
+        first, best = (
+            plan_motion(
+                ARM_START,
+                goals,
+                arm_is_valid,
+                seed=seed,
+                attempts=attempts,
+                timeout=60.0,
+                **ARM,
+            )
+            for attempts in (1, 3)
+        )
+        assert best.times[-1] <= first.times[-1]
+        assert_ends_at_one_of(best, goals)
+
+
+def test_deadline_after_a_confirmed_motion_returns_it(monkeypatch):
+    # A clock that advances by one second per check makes the deadline exact.
+    clock = [0]
+    monkeypatch.setattr(motion_planner.time, "monotonic", lambda: clock[0])
+
+    def run(timeout, attempts):
+        clock[0] = 0
+
+        def check(q):
+            clock[0] += 1
+            return arm_is_valid(q)
+
+        recorder = Recorder(check)
+        try:
+            plan = plan_motion(
+                ARM_START,
+                ARM_GOAL,
+                recorder,
+                seed=4,
+                timeout=timeout,
+                attempts=attempts,
+                **ARM,
+            )
+        except PlanningError as error:
+            assert error.reason == "timeout"
+            plan = None
+        assert recorder.calls <= timeout  # no check after the deadline
+        return plan, recorder
+
+    _, unlimited = run(10**9, 1)
+    solved = 0
+    for timeout in np.linspace(1, 4 * unlimited.calls, 30).astype(int):
+        first, _ = run(int(timeout), 1)
+        best, recorder = run(int(timeout), 10**9)
+        assert (best is None) == (first is None)
+        if best is None:
+            continue
+        solved += 1
+        assert recorder.calls == timeout  # it went on until the time was up
+        assert best.times[-1] <= first.times[-1]
+        assert_every_sample_accepted(best, recorder)
+    assert solved >= 10
+
+
+def test_attempts_do_not_stop_at_a_slow_straight_line_to_a_far_goal():
+    def is_valid(q):  # blocks the straight line to the near goal
+        return np.linalg.norm(q - [0.25, 0.0]) > 0.1
+
+    for seed in range(3):
+        plan = plan_line(
+            [0.0, 0.0],
+            [[0.5, 0.0], [-1.5, 0.0]],
+            is_valid,
+            attempts=5,
+            seed=seed,
+        )
+        np.testing.assert_array_equal(plan.positions[-1], [0.5, 0.0])
+
+
+def test_attempts_continue_when_timed_line_is_slower_than_its_bound():
+    # On a coarse timing grid this line takes 0.397 s. Splitting it allows
+    # the planner to approach the 0.2085 s rest-to-rest lower bound.
+    plan = plan_line(
+        [0.0],
+        [0.0396993],
+        lambda q: True,
+        joint_limits=[(-0.04, 0.04)],
+        velocity_limits=[0.2],
+        acceleration_limits=[20.0],
+        attempts=10,
+    )
+    assert plan.times[-1] < 0.22
+
+
+def test_attempts_try_a_line_that_timing_may_make_faster():
+    # A move this short is timed well above its ideal duration, here 0.397 s for
+    # the nearer goal and 0.301 s for the other.
+    plan = plan_line(
+        [0.0],
+        [[0.0396993], [-0.0401880]],
+        lambda q: True,
+        velocity_limits=[0.2],
+        acceleration_limits=[20.0],
+        attempts=2,
+    )
+    np.testing.assert_array_equal(plan.positions[-1], [-0.0401880])
+
+
+def test_a_line_that_cannot_be_faster_uses_no_attempt(monkeypatch):
+    search, searches = motion_planner._search, []
+
+    def spy(*args):
+        searches.append(True)
+        return search(*args)
+
+    monkeypatch.setattr(motion_planner, "_search", spy)
+    plan_line(
+        [0.0, 0.0],
+        [[1.0, 1.0], [-1.0, -1.0]],
+        lambda q: True,
+        velocity_limits=np.array([1.0, 10.0]),
+        acceleration_limits=np.array([100.0, 4.0]),
+        attempts=2,
+    )
+    assert len(searches) == 1
+
+
+@pytest.mark.parametrize("goal", [[1.0, 0.0], [[-1.5, 0.0], [1.0, 0.0]]])
+@pytest.mark.parametrize("acceleration", [1.0, 3.0])
+def test_no_further_attempt_when_none_can_be_faster(goal, acceleration):
+    once, often = Recorder(lambda q: True), Recorder(lambda q: True)
+    # With 3 rad/s^2 the timing grid makes the motion 0.003 % slower than its bound.
+    limits = {"acceleration_limits": [acceleration, acceleration]}
+    first = plan_line([0.0, 0.0], goal, once, **limits)
+    best = plan_line([0.0, 0.0], goal, often, attempts=100, **limits)
+    assert often.calls == once.calls
+    assert_same_plan(first, best)
+
+
+def test_no_search_when_second_line_reaches_bound_after_blocked_first(monkeypatch):
+    # Both goals have the same lower bound. Only the second line is free.
+    def no_search(*_):
+        raise AssertionError("searched although no goal can be reached faster")
+
+    monkeypatch.setattr(motion_planner, "_search", no_search)
+    plan = plan_motion(
+        [0.0],
+        [[-1.0], [1.0]],
+        lambda q: not -0.6 < q[0] < -0.4,
+        joint_limits=[(-2.0, 2.0)],
+        velocity_limits=[1.0],
+        acceleration_limits=[1.0],
+        attempts=5,
+        seed=0,
+    )
+    assert plan.times[-1] == pytest.approx(2.0)
+    assert plan.positions[-1] == 1.0
+
+
+def test_attempts_go_on_when_joints_in_step_are_not_fastest():
+    # Joint 1 is limited by its speed and joint 2 by its acceleration. Alone they
+    # need 1.01 s and 1 s; moving in step along the straight line needs 1.25 s.
+    limits = {
+        "velocity_limits": np.array([1.0, 10.0]),
+        "acceleration_limits": np.array([100.0, 4.0]),
+    }
+    once, often = Recorder(lambda q: True), Recorder(lambda q: True)
+    first = plan_line([0.0, 0.0], [1.0, 1.0], once, **limits)
+    best = plan_line([0.0, 0.0], [1.0, 1.0], often, attempts=3, **limits)
+    assert often.calls > once.calls
+    assert best.times[-1] <= first.times[-1]
+
+
+def test_attempts_accepts_a_numpy_integer():
+    plan_line([0.0], [1.0], lambda q: True, attempts=np.int64(2))
 
 
 def test_same_seed_gives_the_same_plan():
