@@ -25,6 +25,7 @@ Copyright (c) 2025 Mohamed Aboelnasr
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
 """
 
+import dataclasses
 import difflib
 import importlib.util
 import inspect
@@ -40,6 +41,7 @@ import numpy as np
 
 from ManipulaPy.dynamics import ManipulatorDynamics
 from ManipulaPy.kinematics import SerialManipulator
+from ManipulaPy.motion_planner import plan_motion
 from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
 from ManipulaPy.singularity import Singularity
 from ManipulaPy.trac_ik import TracIKSolver, trac_ik_solve
@@ -70,8 +72,8 @@ def _fqcn(value: Any) -> str:
 def describe(value: Any) -> Dict[str, Any]:
     """Describe a return value's type and (for arrays) shape/dtype.
 
-    Recurses into tuples, lists and dicts so a dtype drift buried inside a
-    trajectory dict or an IK result tuple is still captured.
+    Recurses into tuples, lists, dicts and dataclasses so a dtype drift buried
+    inside a trajectory dict or an IK result tuple is still captured.
     """
     entry: Dict[str, Any] = {"type": _fqcn(value)}
     if isinstance(value, np.ndarray):
@@ -84,6 +86,10 @@ def describe(value: Any) -> Dict[str, Any]:
         entry["elements"] = [describe(v) for v in value]
     elif isinstance(value, dict):
         entry["items"] = {str(k): describe(v) for k, v in sorted(value.items())}
+    elif dataclasses.is_dataclass(value):
+        entry["fields"] = {
+            f.name: describe(getattr(value, f.name)) for f in dataclasses.fields(value)
+        }
     return entry
 
 
@@ -330,6 +336,19 @@ def build_contract() -> Dict[str, Dict[str, Any]]:
             planner.forward_dynamics_trajectory,
             lambda: planner.forward_dynamics_trajectory(
                 theta, dtheta, taumat, g_vec, ftipmat, 0.1, 1
+            ),
+        ),
+        (
+            "motion_planner.plan_motion",
+            plan_motion,
+            lambda: plan_motion(
+                theta,
+                theta2,
+                lambda q: True,
+                joint_limits=[(-pi, pi)] * 6,
+                velocity_limits=np.ones(6),
+                acceleration_limits=np.full(6, 2.0),
+                seed=0,
             ),
         ),
     ]

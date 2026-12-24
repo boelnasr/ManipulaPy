@@ -946,6 +946,80 @@ the first sample rather than retaining the requested start, and it does not
 certify between-waypoint interpolation. Both properties must be handled before
 execution.
 
+Planning around obstacles
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``plan_trajectory()`` and ``joint_trajectory()`` do not avoid obstacles in the
+workspace. Use :func:`~ManipulaPy.motion_planner.plan_motion` for that. You
+supply ``is_valid(q)``, which returns whether a joint configuration (rad) is
+allowed; the planner searches for a path on which every check passes and returns
+it with timing. ManipulaPy does not need to know the scene.
+
+The example is a planar arm with two 0.5 m links and one round obstacle:
+
+.. code-block:: python
+
+   import numpy as np
+
+   from ManipulaPy.motion_planner import plan_motion
+
+   LINK = 0.5  # m, length of each link
+   CENTER = np.array([0.6, 0.6])  # m, obstacle centre
+   RADIUS = 0.1  # m, obstacle radius
+   STEP = 0.05  # rad, largest joint change between two checks
+   # Most that any point of the arm moves when each joint moves STEP / 2:
+   MARGIN = (2 * LINK + LINK) * STEP / 2  # m
+
+   def distance_to_link(a, b):
+       """Distance (m) from the obstacle centre to the segment a-b."""
+       t = np.clip((CENTER - a) @ (b - a) / ((b - a) @ (b - a)), 0.0, 1.0)
+       return np.linalg.norm(CENTER - a - t * (b - a))
+
+   def is_valid(q):
+       base = np.zeros(2)
+       elbow = LINK * np.array([np.cos(q[0]), np.sin(q[0])])
+       tip = elbow + LINK * np.array([np.cos(q[0] + q[1]), np.sin(q[0] + q[1])])
+       clearance = min(distance_to_link(base, elbow), distance_to_link(elbow, tip))
+       return clearance > RADIUS + MARGIN
+
+   plan = plan_motion(
+       start=np.array([0.0, 0.0]),
+       goal=np.array([np.pi / 2, 0.0]),
+       is_valid=is_valid,
+       joint_limits=[(-np.pi, np.pi), (-2.5, 2.5)],  # rad
+       velocity_limits=np.array([1.5, 1.5]),  # rad/s
+       acceleration_limits=np.array([3.0, 3.0]),  # rad/s^2
+       max_joint_step=STEP,
+       seed=0,
+   )
+   print(f"duration {plan.times[-1]:.2f} s, {len(plan.times)} samples")
+
+The motion starts and ends at rest. ``plan.positions``, ``plan.velocities`` and
+``plan.accelerations`` are sampled at ``plan.times``. Every returned position has
+passed ``is_valid``. If one is blocked, the planner plans again, using finer
+steps if that keeps happening; if it does not succeed within ``timeout``, it
+raises ``PlanningError``. Each
+returned sample costs one call of ``is_valid``, so a very small
+``sample_period`` or a slow check needs a longer ``timeout``. ``timeout`` is
+tested before every check, but computing the timing in between is not
+interrupted.
+
+Limitations:
+
+- The path is checked at points where no joint moves more than
+  ``max_joint_step`` from one to the next. An obstacle thinner than such a step
+  can be missed if no returned sample hits it either. The example enlarges the
+  obstacle to cover this.
+- Contact between two samples or two path checks is still possible in theory.
+  For a real robot, include a safety margin in ``is_valid``.
+- Velocity and acceleration are limited, jerk is not: accelerations can jump.
+- Take ``acceleration_limits`` from the robot's data sheet. URDF files do not
+  contain them, so there is no default.
+- A :class:`~ManipulaPy.motion_planner.PlanningError` with ``reason ==
+  "timeout"`` does not prove that no path exists.
+
+See :doc:`the API reference <../api/motion_planner>` for all arguments and errors.
+
 Multi-Robot Trajectory Coordination
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

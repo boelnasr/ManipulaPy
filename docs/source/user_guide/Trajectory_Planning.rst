@@ -1,7 +1,7 @@
 Trajectory Planning User Guide
 ===============================
 
-This guide covers the trajectory planning capabilities in ManipulaPy, including joint-space and Cartesian-space trajectory generation, dynamics integration, and collision avoidance using CUDA acceleration.
+This guide covers the trajectory planning capabilities in ManipulaPy, including joint-space and Cartesian-space trajectory generation, dynamics integration, and CUDA acceleration. It does not plan around obstacles in the workspace; see :ref:`trajectory-collision-avoidance`.
 
 .. note::
    **New in v1.4:** the CPU trajectory, inverse- and forward-dynamics paths
@@ -21,7 +21,7 @@ This guide covers the trajectory planning capabilities in ManipulaPy, including 
 Introduction
 ----------------
 
-The OptimizedTrajectoryPlanning class provides comprehensive trajectory generation and execution capabilities for robotic manipulators. It combines kinematic trajectory planning with dynamic analysis and collision avoidance to generate feasible, smooth robot motions with optional CUDA acceleration.
+The OptimizedTrajectoryPlanning class provides comprehensive trajectory generation and execution capabilities for robotic manipulators. It combines kinematic trajectory planning with dynamic analysis to generate smooth robot motions with optional CUDA acceleration.
 
 **Key Features:**
 
@@ -29,7 +29,7 @@ The OptimizedTrajectoryPlanning class provides comprehensive trajectory generati
 - Cartesian-space trajectory planning for end-effector paths
 - CUDA-accelerated computations for real-time performance
 - Integrated dynamics analysis (forward/inverse dynamics)
-- Collision detection and avoidance using potential fields
+- A joint-space potential-field stage, which does not avoid obstacles in the workspace
 - Support for various trajectory optimization objectives
 
 Mathematical Background
@@ -145,7 +145,9 @@ yields a force in joint space via the Jacobian transpose:
    \boldsymbol\tau_{\mathrm{obs}}
      = -J(\mathbf q)^{T}\,\nabla_{\mathbf p}U\bigl(\mathbf p(\mathbf q)\bigr).
 
-Trajectory generation incorporates these collision-avoidance torques into an optimization loop to adjust :math:`\boldsymbol\theta(t)` so that obstacles are circumvented while preserving smoothness.
+.. note::
+   This is background theory. ``TrajectoryPlanning`` does not implement these
+   workspace forces; see :ref:`trajectory-collision-avoidance`.
 
 Putting It All Together
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -156,7 +158,7 @@ Putting It All Together
 
 3. **Compute** velocities/accelerations and feed into inverse dynamics for torque evaluation.  
 
-4. **Inject** obstacle gradients from potential fields to reshape the path.  
+4. **Plan around** workspace obstacles separately, with :func:`~ManipulaPy.motion_planner.plan_motion`.
 
 This mathematical framework underlies all high-level methods in the `TrajectoryPlanning` class.
 
@@ -248,7 +250,7 @@ Class Constructor
 - ``joint_limits``: Joint position constraints
 - ``torque_limits``: Joint torque constraints
 - ``collision_checker``: Collision detection system
-- ``potential_field``: Potential field for obstacle avoidance
+- ``potential_field``: Joint-space potential field
 
 Core Methods
 ----------------
@@ -691,49 +693,23 @@ Visualization for Cartesian trajectories:
 Advanced Features
 ---------------------
 
+.. _trajectory-collision-avoidance:
+
 Collision Avoidance
 ~~~~~~~~~~~~~~~~~~~~~~
 
-The trajectory planner includes collision detection and avoidance:
+``joint_trajectory()`` and ``plan_trajectory()`` interpolate between two joint
+configurations. They do **not** avoid obstacles in the workspace:
 
-.. code-block:: python
+- ``joint_trajectory()`` moves a sample only when ``CollisionChecker`` reports a
+  self-collision. In this release the checker loads no shapes from a URDF, so it
+  never does (see :doc:`Collision_Checker`).
+- ``plan_trajectory()`` takes ``obstacle_points`` as joint configurations (rad),
+  not as points in metres.
 
-   import numpy as np
-
-   def collision_avoidance_example():
-       """Demonstrate collision avoidance in trajectory planning."""
-       
-       # Generate trajectory that might have collisions
-       theta_start = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
-       theta_end = np.array([np.pi/2, np.pi/3, -np.pi/4, 0.0, np.pi/6, 0.0])
-       
-       trajectory = planner.joint_trajectory(
-           theta_start, theta_end, Tf=3.0, N=150, method=5
-       )
-       
-       print("Trajectory generated with collision avoidance:")
-       print(f"- Points: {trajectory['positions'].shape[0]}")
-       print(f"- Collision checks: Integrated via potential fields")
-       
-       # The trajectory planner automatically applies potential field
-       # modifications to avoid collisions during generation
-       
-       # Analyze trajectory smoothness
-       positions = trajectory['positions']
-       velocities = trajectory['velocities']
-       accelerations = trajectory['accelerations']
-       
-       # Compute smoothness metrics
-       velocity_changes = np.diff(velocities, axis=0)
-       acceleration_changes = np.diff(accelerations, axis=0)
-       
-       smoothness_metric = np.mean(np.linalg.norm(acceleration_changes, axis=1))
-       print(f"- Trajectory smoothness metric: {smoothness_metric:.6f}")
-       
-       return trajectory
-   
-   # Generate collision-aware trajectory
-   safe_trajectory = collision_avoidance_example()
+To move around obstacles, use
+:func:`~ManipulaPy.motion_planner.plan_motion` with your own validity check. See
+"Planning around obstacles" in the :doc:`Path_Planning` guide.
 
 Multi-Point Trajectories
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1686,7 +1662,7 @@ The ManipulaPy Trajectory Planning module provides comprehensive trajectory gene
 
 - **Dynamics integration** for torque analysis and simulation
 
-- **Collision avoidance** using potential field methods
+- **Obstacle avoidance** is not part of this module; use ``plan_motion``
 
 **Key Classes and Methods:**
 

@@ -138,6 +138,12 @@ class CollisionChecker:
                     exc,
                 )
 
+        if not convex_hulls:
+            _logger.warning(
+                "No collision shapes could be loaded; "
+                "check_collision() will always return False."
+            )
+
         return convex_hulls
 
     def _transform_convex_hull(
