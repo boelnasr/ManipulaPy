@@ -38,7 +38,7 @@
 | ManipulaPy/sim/\_runtime.py                     |       35 |        2 |       12 |        3 |     89.4% |60-\>62, 69, 75 |
 | ManipulaPy/dynamics/cache.py                    |       31 |        3 |       10 |        1 |     90.2% |     41-44 |
 | ManipulaPy/backend/\_\_init\_\_.py              |       83 |        6 |       22 |        4 |     90.5% |97, 99, 128, 147, 159, 179 |
-| ManipulaPy/planning/trajectory\_planning.py     |      244 |       15 |       86 |       11 |     90.9% |103-\>105, 108-110, 285-287, 307, 406-\>412, 434, 436, 446, 527-528, 569, 698, 777, 786 |
+| ManipulaPy/planning/trajectory\_planning.py     |      244 |       14 |       86 |       10 |     91.5% |103-\>105, 108-110, 285-287, 307, 406-\>412, 434, 436, 446, 527-528, 569, 698, 777 |
 | ManipulaPy/planning/\_kernels.py                |       35 |        2 |        2 |        1 |     91.9% |     66-68 |
 | ManipulaPy/urdf/geometry/mesh\_loader.py        |      104 |        7 |       46 |        5 |     92.0% |48-49, 61, 133-\>123, 137, 156, 193-195 |
 | ManipulaPy/sim/controllers.py                   |       63 |        3 |       16 |        3 |     92.4% |32-39, 61-\>exit, 86-\>99, 96 |
@@ -90,7 +90,7 @@
 | ManipulaPy/utils/\_\_init\_\_.py                |        4 |        0 |        0 |        0 |    100.0% |           |
 | ManipulaPy/utils/screw.py                       |       57 |        0 |       16 |        0 |    100.0% |           |
 | ManipulaPy/utils/time\_scaling.py               |        4 |        0 |        0 |        0 |    100.0% |           |
-| **TOTAL**                                       | **8967** | **2330** | **2440** |  **278** | **71.3%** |           |
+| **TOTAL**                                       | **8967** | **2329** | **2440** |  **277** | **71.3%** |           |
 
 
 ## Setup coverage badge
