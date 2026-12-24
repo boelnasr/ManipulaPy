@@ -355,8 +355,7 @@ check-run `tpu-axes-passed`. It needs no TPU quota and no GitHub secret: the
 colab CLI signs in with Application Default Credentials (ADC) stored on the
 runner. The check gates publishing: `publish.yml` calls `tpu-release-gate.yml`,
 which requires a successful `tpu-axes-passed` from the GitHub Actions app on the
-release SHA. Branch protection must not require it. Design:
-`docs/superpowers/specs/2026-12-13-tpu-colab-runner-design.md`.
+release SHA. Branch protection must not require it.
 
 The credential carries the `cloud-platform` scope, so choose its account
 with care, and keep the runner on its own Linux user:

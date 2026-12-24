@@ -21,8 +21,7 @@ name: TPU Colab Contract
 #
 # The Google credential is Application Default Credentials kept only on the
 # runner, under its own Linux user. This workflow uses no GitHub secret.
-# Runner setup: docs/ACCELERATOR_CI_SETUP.md. Design:
-# docs/superpowers/specs/2026-12-13-tpu-colab-runner-design.md.
+# Runner setup: docs/ACCELERATOR_CI_SETUP.md.
 
 on:
   workflow_dispatch:
