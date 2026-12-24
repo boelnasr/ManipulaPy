@@ -454,29 +454,6 @@
         iyz="0"
         izz="0" />
     </inertial>
-    <visual>
-      <origin
-        xyz="0 0 0"
-        rpy="0 0 0" />
-      <geometry>
-        <mesh
-          filename="package://JACO3_URDF_V10/meshes/EndEffector_Link.STL" />
-      </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.79216 0.81961 0.93333 1" />
-      </material>
-    </visual>
-    <collision>
-      <origin
-        xyz="0 0 0"
-        rpy="0 0 0" />
-      <geometry>
-        <mesh
-          filename="package://JACO3_URDF_V10/meshes/EndEffector_Link.STL" />
-      </geometry>
-    </collision>
   </link>
   <joint
     name="Endeffector"

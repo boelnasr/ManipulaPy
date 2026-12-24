@@ -10,6 +10,17 @@ explicit absolute paths remain honored by design.
 Copyright (c) 2025 Mohamed Aboelnasr
 """
 
+import pytest
+
+
+def _symlink(link, target):
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows account lacks permission to create symlinks")
+        raise
+
 
 class TestRelativePathTraversal:
     """PackageResolver must refuse escaping relative references."""
@@ -183,7 +194,7 @@ class TestPackageUriContainment:
         outside = tmp_path / "outside.stl"
         outside.write_text("private")
         link = pkg / "meshes" / "link.stl"
-        link.symlink_to(outside)
+        _symlink(link, outside)
 
         base = pkg / "urdf"
         base.mkdir()
@@ -253,6 +264,154 @@ class TestPackageUriContainment:
         result = resolver.resolve(uri)
 
         assert result == uri, f"read outside the description tree: {result!r}"
+
+
+class TestSiblingMeshesFolder:
+    """``<root>/<robot>/x.urdf`` may use ``<root>/meshes/``, and nothing else.
+
+    The package name need not match ``<root>``, so only ``meshes/`` is trusted:
+    accepting any path there would let a URDF in ``~/robots/`` read
+    ``~/.ssh/id_rsa``.
+    """
+
+    URI = "package://some_description/meshes/link.stl"
+
+    @staticmethod
+    def _file(path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("solid")
+        return path
+
+    @staticmethod
+    def _resolve(base, uri):
+        from ManipulaPy.urdf.resolver import PackageResolver
+
+        base.mkdir(parents=True, exist_ok=True)
+        return PackageResolver(base_path=base, use_ros=False).resolve(uri)
+
+    def test_finds_meshes_one_level_up(self, tmp_path):
+        mesh = self._file(tmp_path / "robot" / "meshes" / "link.stl")
+
+        assert self._resolve(tmp_path / "robot" / "urdf", self.URI) == str(mesh)
+
+    def test_meshes_next_to_the_urdf_win(self, tmp_path):
+        self._file(tmp_path / "robot" / "meshes" / "link.stl")
+        near = self._file(tmp_path / "robot" / "urdf" / "meshes" / "link.stl")
+
+        assert self._resolve(tmp_path / "robot" / "urdf", self.URI) == str(near)
+
+    def test_named_package_wins(self, tmp_path):
+        self._file(tmp_path / "robot" / "meshes" / "link.stl")
+        package = tmp_path / "robot" / "some_description"
+        named = self._file(package / "meshes" / "link.stl")
+        (package / "package.xml").write_text(
+            "<package><name>some_description</name></package>"
+        )
+
+        assert self._resolve(tmp_path / "robot" / "urdf", self.URI) == str(named)
+
+    @pytest.mark.parametrize("source", ["discovery", "ancestor", "ros", "search"])
+    def test_missing_mesh_in_known_package_stays_missing(
+        self, tmp_path, source, monkeypatch
+    ):
+        from ManipulaPy.urdf.resolver import PackageResolver
+
+        base = tmp_path / "robot" / "urdf"
+        base.mkdir(parents=True)
+        self._file(tmp_path / "robot" / "meshes" / "link.stl")
+        resolver = PackageResolver(base_path=base, use_ros=source == "ros")
+        if source == "discovery":
+            (tmp_path / "COLCON_IGNORE").touch()
+            package = tmp_path / "src" / "different_folder"
+        elif source == "ancestor":
+            package = tmp_path / "some_description"
+        elif source == "ros":
+            package = tmp_path / "share" / "some_description"
+            monkeypatch.setattr(resolver, "_find_ros_package", lambda name: package)
+        else:
+            package = tmp_path / "external" / "some_description"
+            package.mkdir(parents=True)
+            resolver.add_search_path(package.parent)
+            assert resolver.resolve(self.URI) == self.URI
+            return
+        self._file(package / "package.xml").write_text(
+            "<package><name>some_description</name></package>"
+        )
+        assert resolver.resolve(self.URI) == self.URI
+
+    def test_another_package_keeps_its_meshes(self, tmp_path):
+        """A real package must not stand in for a different, missing one."""
+        self._file(tmp_path / "robot" / "meshes" / "link.stl")
+        (tmp_path / "robot" / "package.xml").write_text(
+            "<package><name>other_description</name></package>"
+        )
+
+        assert self._resolve(tmp_path / "robot" / "urdf", self.URI) == self.URI
+
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            "package://any/secret.txt",
+            "package://any/.ssh/id_rsa",
+            "package://any/meshes/../secret.txt",
+        ],
+    )
+    def test_only_the_meshes_folder_is_reachable(self, tmp_path, uri):
+        self._file(tmp_path / "home" / "secret.txt")
+        self._file(tmp_path / "home" / ".ssh" / "id_rsa")
+        (tmp_path / "home" / "meshes").mkdir()
+
+        assert self._resolve(tmp_path / "home" / "robots", uri) == uri
+
+    def test_two_levels_up_is_out_of_reach(self, tmp_path):
+        self._file(tmp_path / "meshes" / "link.stl")
+
+        assert self._resolve(tmp_path / "robot" / "urdf", self.URI) == self.URI
+
+    @pytest.mark.parametrize("linked", ["meshes", "meshes/link.stl"])
+    def test_refuses_symlinks_out_of_the_tree(self, tmp_path, linked):
+        outside = self._file(tmp_path / "outside" / "link.stl")
+        link = tmp_path / "robot" / linked
+        link.parent.mkdir(parents=True)
+        _symlink(link, outside.parent if linked == "meshes" else outside)
+
+        assert self._resolve(tmp_path / "robot" / "urdf", self.URI) == self.URI
+
+    def test_refuses_a_symlink_from_meshes_into_the_root(self, tmp_path):
+        secret = self._file(tmp_path / "robot" / "secret.txt")
+        link = tmp_path / "robot" / "meshes" / "link.stl"
+        link.parent.mkdir()
+        _symlink(link, secret)
+
+        assert self._resolve(tmp_path / "robot" / "urdf", self.URI) == self.URI
+
+    @pytest.mark.parametrize("target", [".", "private"])
+    def test_refuses_a_meshes_folder_that_links_inside_the_root(self, tmp_path, target):
+        root = tmp_path / "robot"
+        self._file(root / target / "link.stl")
+        _symlink(root / "meshes", root / target)
+
+        assert self._resolve(root / "urdf", self.URI) == self.URI
+
+    @pytest.mark.parametrize("path", [".", "./", "./."])
+    def test_dot_path_with_a_missing_base_path(self, tmp_path, path):
+        from ManipulaPy.urdf.resolver import PackageResolver
+
+        uri = f"package://p/{path}"
+        resolver = PackageResolver(base_path=tmp_path / "missing", use_ros=False)
+
+        assert resolver.resolve(uri) == uri
+
+    def test_relative_base_path(self, tmp_path, monkeypatch):
+        from ManipulaPy.urdf.resolver import PackageResolver
+
+        mesh = self._file(tmp_path / "robot" / "meshes" / "link.stl")
+        (tmp_path / "robot" / "urdf").mkdir()
+        monkeypatch.chdir(tmp_path / "robot" / "urdf")
+
+        resolver = PackageResolver(base_path=".", use_ros=False)
+
+        assert resolver.resolve(self.URI) == str(mesh)
 
 
 class TestDeepPackageDiscovery:
@@ -382,9 +541,7 @@ class TestDeepPackageDiscovery:
         mesh = outside_package / "meshes" / "arm.stl"
         mesh.parent.mkdir(parents=True)
         mesh.write_text("private")
-        (search_root / "arm_description").symlink_to(
-            outside_package, target_is_directory=True
-        )
+        _symlink(search_root / "arm_description", outside_package)
         resolver = PackageResolver(search_paths=[search_root], use_ros=False)
         uri = "package://arm_description/meshes/arm.stl"
 
@@ -501,9 +658,7 @@ class TestDeepPackageDiscovery:
             "<package><name>arm_description</name></package>"
         )
         (workspace / "src").mkdir()
-        (workspace / "src" / "arm_description").symlink_to(
-            outside_package, target_is_directory=True
-        )
+        _symlink(workspace / "src" / "arm_description", outside_package)
         urdf_dir = workspace / "inputs" / "deep"
         urdf_dir.mkdir(parents=True)
         resolver = PackageResolver(base_path=urdf_dir, use_ros=False)
@@ -545,7 +700,7 @@ class TestDeepPackageDiscovery:
         mesh.parent.mkdir(parents=True)
         mesh.write_text("solid arm")
         alias = tmp_path / "arm_alias"
-        alias.symlink_to(package, target_is_directory=True)
+        _symlink(alias, package)
         resolver = PackageResolver(search_paths=[packages, alias], use_ros=False)
 
         result = resolver.resolve("package://arm_description/meshes/arm.stl")
