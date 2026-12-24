@@ -38,6 +38,17 @@ updates:
       # The regression locks keep an older NumPy on purpose to cover the
       # supported range, and NumPy 2.5 needs Python 3.12. NumPy moves via gen.sh.
       - dependency-name: "numpy"
+      # llvmlite must match numba: numba 0.67 requires llvmlite <0.50. Raise this
+      # together with the numba bound above.
+      - dependency-name: "llvmlite"
+        versions: [">=0.50"]
+      # contourpy 1.4 needs Python 3.12, and some locks still cover 3.11. The
+      # locks for newer Pythons move via gen.sh.
+      - dependency-name: "contourpy"
+        versions: [">=1.4"]
+      # pyproject.toml and docs/requirements.txt declare <0.20.0.
+      - dependency-name: "pydata-sphinx-theme"
+        versions: [">=0.20"]
 
   # Keep Python dependencies up to date
   - package-ecosystem: "pip"
