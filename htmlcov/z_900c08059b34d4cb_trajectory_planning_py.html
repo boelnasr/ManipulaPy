@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>Coverage for ManipulaPy/planning/trajectory_planning.py: 91.5%</title>
+    <title>Coverage for ManipulaPy/planning/trajectory_planning.py: 90.9%</title>
     <link rel="icon" sizes="32x32" href="favicon_32_cb_c827f16f.png">
     <link rel="stylesheet" href="style_cb_4667309f.css" type="text/css">
     <script src="coverage_html_cb_54cfdca1.js" defer></script>
@@ -12,7 +12,7 @@
     <div class="content">
         <h1>
             <span class="text">Coverage for </span><b>ManipulaPy<span class="sep">/</span>planning<span class="sep">/</span>trajectory_planning.py</b>:
-            <span class="pc_cov">91.5%</span>
+            <span class="pc_cov">90.9%</span>
         </h1>
         <aside id="help_panel_wrapper">
             <input id="help_panel_state" type="checkbox">
@@ -56,10 +56,10 @@
         </aside>
         <h2>
             <span class="text">244 statements &nbsp;</span>
-            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">230<span class="text"> run</span></button>
-            <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">14<span class="text"> missing</span></button>
+            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">229<span class="text"> run</span></button>
+            <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">15<span class="text"> missing</span></button>
             <button type="button" class="exc show_exc button_toggle_exc" value="exc" data-shortcut="x" title="Toggle lines excluded">58<span class="text"> excluded</span></button>
-            <button type="button" class="par run show_par button_toggle_par" value="par" data-shortcut="p" title="Toggle lines partially run">10<span class="text"> partial</span></button>
+            <button type="button" class="par run show_par button_toggle_par" value="par" data-shortcut="p" title="Toggle lines partially run">11<span class="text"> partial</span></button>
         </h2>
         <p class="text">
             <a id="prevFileLink" class="nav" href="z_900c08059b34d4cb_trajectory_dynamics_py.html">&#xab; prev</a> &nbsp; &nbsp;
@@ -67,7 +67,7 @@
             <a id="nextFileLink" class="nav" href="z_255c90b265af8631___init___py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.18.0">coverage.py v7.18.0</a>,
-            created at 2026-12-24 00:36 +0000
+            created at 2026-12-24 00:37 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -863,11 +863,11 @@
     <p class="pln"><span class="n"><a id="t779" href="#t779">779</a></span><span class="t">            <span class="com"># Print summary</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t780" href="#t780">780</a></span><span class="t">            <span class="nam">gpu_indicator</span> <span class="op">=</span> <span class="str">&quot;&#128640; GPU&quot;</span> <span class="key">if</span> <span class="nam">results</span><span class="op">[</span><span class="nam">name</span><span class="op">]</span><span class="op">[</span><span class="str">&quot;used_gpu&quot;</span><span class="op">]</span> <span class="key">else</span> <span class="str">&quot;&#128421;&#65039;  CPU&quot;</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t781" href="#t781">781</a></span><span class="t">            <span class="nam">speedup_str</span> <span class="op">=</span> <span class="str">&quot;&quot;</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t782" href="#t782">782</a></span><span class="t">            <span class="key">if</span> <span class="op">(</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t783" href="#t783">783</a></span><span class="t">                <span class="str">&quot;actual_speedup&quot;</span> <span class="key">in</span> <span class="nam">results</span><span class="op">[</span><span class="nam">name</span><span class="op">]</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t784" href="#t784">784</a></span><span class="t">                <span class="key">and</span> <span class="nam">results</span><span class="op">[</span><span class="nam">name</span><span class="op">]</span><span class="op">[</span><span class="str">&quot;actual_speedup&quot;</span><span class="op">]</span> <span class="op">&gt;</span> <span class="num">1</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t785" href="#t785">785</a></span><span class="t">            <span class="op">)</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t786" href="#t786">786</a></span><span class="t">                <span class="nam">speedup_str</span> <span class="op">=</span> <span class="fst">f&quot;</span><span class="fst"> (</span><span class="op">{</span><span class="nam">results</span><span class="op">[</span><span class="nam">name</span><span class="op">]</span><span class="op">[</span><span class="str">&#x27;actual_speedup&#x27;</span><span class="op">]</span><span class="op">:</span><span class="fst">.1f</span><span class="op">}</span><span class="fst">x speedup)</span><span class="fst">&quot;</span>&nbsp;</span><span class="r"></span></p>
+    <p class="par run show_par"><span class="n"><a id="t782" href="#t782">782</a></span><span class="t">            <span class="key">if</span> <span class="op">(</span>&nbsp;</span><span class="r"><span class="annotate short">782&#x202F;&#x219B;&#x202F;786</span><span class="annotate long">line 782 didn't jump to line 786 because the condition on line 782 was never true</span></span></p>
+    <p class="par par2 ru2 show_par"><span class="n"><a id="t783" href="#t783">783</a></span><span class="t">                <span class="str">&quot;actual_speedup&quot;</span> <span class="key">in</span> <span class="nam">results</span><span class="op">[</span><span class="nam">name</span><span class="op">]</span>&nbsp;</span><span class="r"></span></p>
+    <p class="par par2 ru2 show_par"><span class="n"><a id="t784" href="#t784">784</a></span><span class="t">                <span class="key">and</span> <span class="nam">results</span><span class="op">[</span><span class="nam">name</span><span class="op">]</span><span class="op">[</span><span class="str">&quot;actual_speedup&quot;</span><span class="op">]</span> <span class="op">&gt;</span> <span class="num">1</span>&nbsp;</span><span class="r"></span></p>
+    <p class="par par2 ru2 show_par"><span class="n"><a id="t785" href="#t785">785</a></span><span class="t">            <span class="op">)</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
+    <p class="mis show_mis"><span class="n"><a id="t786" href="#t786">786</a></span><span class="t">                <span class="nam">speedup_str</span> <span class="op">=</span> <span class="fst">f&quot;</span><span class="fst"> (</span><span class="op">{</span><span class="nam">results</span><span class="op">[</span><span class="nam">name</span><span class="op">]</span><span class="op">[</span><span class="str">&#x27;actual_speedup&#x27;</span><span class="op">]</span><span class="op">:</span><span class="fst">.1f</span><span class="op">}</span><span class="fst">x speedup)</span><span class="fst">&quot;</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t787" href="#t787">787</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t788" href="#t788">788</a></span><span class="t">            <span class="nam">print</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t789" href="#t789">789</a></span><span class="t">                <span class="fst">f&quot;</span><span class="op">{</span><span class="nam">gpu_indicator</span><span class="op">}</span><span class="fst"> </span><span class="op">{</span><span class="nam">name</span><span class="op">}</span><span class="fst">: </span><span class="op">{</span><span class="nam">mean_time</span><span class="op">*</span><span class="num">1000</span><span class="op">:</span><span class="fst">.2f</span><span class="op">}</span><span class="fst">&quot;</span>&nbsp;</span><span class="r"></span></p>
@@ -948,7 +948,7 @@
             <a class="nav" href="z_255c90b265af8631___init___py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.18.0">coverage.py v7.18.0</a>,
-            created at 2026-12-24 00:36 +0000
+            created at 2026-12-24 00:37 +0000
         </p>
     </div>
 </footer>
