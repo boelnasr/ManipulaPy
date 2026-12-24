@@ -953,7 +953,8 @@ Planning around obstacles
 workspace. Use :func:`~ManipulaPy.motion_planner.plan_motion` for that. You
 supply ``is_valid(q)``, which returns whether a joint configuration (rad) is
 allowed; the planner searches for a path on which every check passes and returns
-it with timing. ManipulaPy does not need to know the scene.
+it with timing. You can write ``is_valid`` yourself, as below, or use
+:class:`~ManipulaPy.collision.CollisionModel` (next section).
 
 The example is a planar arm with two 0.5 m links and one round obstacle:
 
@@ -1055,6 +1056,60 @@ Limitations:
   "timeout"`` does not prove that no path exists.
 
 See :doc:`the API reference <../api/motion_planner>` for all arguments and errors.
+
+Checking collisions with a URDF
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`~ManipulaPy.collision.CollisionModel` builds the check from the
+collision geometry of a URDF and a list of obstacles. Obstacles are posed in the
+frame of the root link, in m. The example moves the bundled Franka Panda around
+a post. Its meshes are in a source checkout, not in the PyPI package.
+
+.. code-block:: python
+
+   import numpy as np
+
+   from ManipulaPy.collision import Box, CollisionModel
+   from ManipulaPy.ManipulaPy_data import get_robot_urdf
+   from ManipulaPy.motion_planner import plan_motion
+   from ManipulaPy.urdf import URDF
+
+   path = get_robot_urdf("panda")
+   urdf = URDF.load(path)
+   arm = [f"panda_joint{i}" for i in range(1, 8)]
+
+   post = np.eye(4)
+   post[:3, 3] = [0.45, 0.0, 0.25]  # m, centre of the box
+
+   model = CollisionModel(
+       urdf,
+       arm,  # the order of q
+       fixed_positions={"panda_finger_joint1": 0.02},  # m
+       obstacles=[Box(size=(0.1, 0.1, 0.5), pose=post, name="post")],
+       margin=0.01,  # m, clearance from obstacles and from the robot itself
+   )
+
+   start = np.array([-0.9, 0.3, 0.0, -1.9, 0.0, 2.2, 0.8])  # rad
+   goal = np.array([0.9, 0.3, 0.0, -1.9, 0.0, 2.2, 0.8])
+
+   plan = plan_motion(
+       start,
+       goal,
+       model.is_valid,
+       joint_limits=urdf.joint_limits[:7],  # the arm joints come first
+       velocity_limits=np.full(7, 2.0),  # rad/s, take them from the data sheet
+       acceleration_limits=np.full(7, 4.0),  # rad/s^2
+       timeout=20.0,
+       seed=0,
+   )
+   print(f"duration {plan.times[-1]:.2f} s, {len(plan.times)} samples")
+   print(model.colliding_pairs((start + goal) / 2))  # why the straight line fails
+
+If a pose is blocked that you expect to be free, ``colliding_pairs(q)`` names
+the pairs. Pairs that are meant to touch, or that only the convex hulls make
+touch, go into ``allowed_pairs``. Read the limitations in
+:doc:`the API reference <../api/collision>`: links without collision geometry
+are not checked, and convex hulls fill concave parts.
 
 Multi-Robot Trajectory Coordination
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

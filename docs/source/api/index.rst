@@ -20,6 +20,7 @@ Module Overview
    dynamics
    path_planning
    motion_planner
+   collision
    control
    trac_ik
    ik_helpers
