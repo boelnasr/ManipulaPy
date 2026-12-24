@@ -17,7 +17,7 @@
 | ManipulaPy/planning/benchmarks.py               |       83 |       53 |       24 |        2 |     31.8% |105, 121, 166-238, 263-325 |
 | ManipulaPy/cuda\_kernels/trajectory\_kernels.py |      160 |      102 |       28 |        1 |     34.6% |92-1092, 1141, 1247-1299 |
 | ManipulaPy/urdf/xacro.py                        |       77 |       44 |       18 |        1 |     37.9% |54-76, 107-\>135, 169-187, 215-270, 283-284 |
-| ManipulaPy/\_\_init\_\_.py                      |      145 |       76 |       62 |        6 |     40.1% |59-65, 221-\>226, 269-\>271, 271-\>273, 273-\>276, 303-328, 338-339, 349-350, 367-375, 391-408, 419-473, 478, 487-\>exit |
+| ManipulaPy/\_\_init\_\_.py                      |      145 |       76 |       62 |        6 |     40.1% |59-65, 222-\>227, 271-\>273, 273-\>275, 275-\>278, 305-330, 340-341, 351-352, 369-377, 393-410, 421-475, 480, 489-\>exit |
 | ManipulaPy/planning/\_plotting.py               |      123 |       65 |       20 |        3 |     45.5% |51-56, 62, 98-146, 172-176, 218-297 |
 | ManipulaPy/urdf/modifiers.py                    |      296 |      135 |      142 |       32 |     48.6% |85-98, 115-126, 155, 157-\>159, 159-\>161, 162, 164, 186-212, 237, 258-268, 285-296, 319-340, 361, 364-\>359, 401-405, 426, 440-444, 459-473, 498, 504, 505-\>510, 527-533, 540-\>557, 576-\>587, 581-\>583, 583-\>585, 587-\>595, 596, 606-624, 646, 650-\>654, 654-\>exit, 655-\>exit, 664, 668-\>exit, 689-695, 701-\>703, 703-\>705, 707-\>exit, 710-\>exit, 720-721, 748-766, 780-795 |
 | ManipulaPy/planning/\_host.py                   |       64 |       23 |       26 |        3 |     53.3% |50-56, 67-79, 93, 103, 105 |
@@ -47,9 +47,9 @@
 | ManipulaPy/kinematics/serial\_manipulator.py    |       47 |        2 |       10 |        2 |     93.0% |  105, 113 |
 | ManipulaPy/kinematics/trac\_ik.py               |      275 |       10 |       76 |        9 |     94.6% |165-\>exit, 205-\>218, 209-\>205, 219-233, 263-271, 276, 341, 369-\>497, 560 |
 | ManipulaPy/control/metrics.py                   |      154 |        5 |       42 |        5 |     94.9% |31, 35, 48, 172, 237 |
-| ManipulaPy/planning/collision\_host.py          |       46 |        1 |       20 |        2 |     95.5% |76-\>86, 143 |
-| ManipulaPy/potential\_field/collision.py        |       97 |        2 |       38 |        4 |     95.6% |99-\>102, 107, 114-\>116, 130 |
+| ManipulaPy/planning/collision\_host.py          |       46 |        1 |       20 |        2 |     95.5% |76-\>86, 149 |
 | ManipulaPy/utils/so3.py                         |      107 |        3 |        6 |        2 |     95.6% |115, 155-156 |
+| ManipulaPy/potential\_field/collision.py        |       99 |        2 |       40 |        4 |     95.7% |99-\>102, 107, 114-\>116, 130 |
 | ManipulaPy/utils/se3.py                         |       94 |        3 |        2 |        1 |     95.8% |26, 102-103 |
 | ManipulaPy/kinematics/ik\_helpers.py            |      127 |        1 |       48 |        6 |     96.0% |68-\>72, 87-\>89, 89-\>91, 91-\>104, 95-\>97, 470 |
 | ManipulaPy/dynamics/forces.py                   |       49 |        2 |       10 |        0 |     96.6% |     23-24 |
@@ -58,6 +58,7 @@
 | ManipulaPy/control/robust\_adaptive.py          |       89 |        1 |       14 |        1 |     98.1% |        71 |
 | ManipulaPy/control/\_\_init\_\_.py              |       52 |        0 |       14 |        1 |     98.5% | 125-\>127 |
 | ManipulaPy/dynamics/mass\_matrix.py             |       56 |        0 |       16 |        1 |     98.6% | 129-\>132 |
+| ManipulaPy/motion\_planner.py                   |      318 |        2 |       96 |        2 |     99.0% |  348, 372 |
 | ManipulaPy/\_joint\_limits.py                   |        3 |        0 |        0 |        0 |    100.0% |           |
 | ManipulaPy/backend/\_platform.py                |        5 |        0 |        0 |        0 |    100.0% |           |
 | ManipulaPy/backend/base.py                      |        3 |        0 |        0 |        0 |    100.0% |           |
@@ -88,7 +89,7 @@
 | ManipulaPy/utils/\_\_init\_\_.py                |        4 |        0 |        0 |        0 |    100.0% |           |
 | ManipulaPy/utils/screw.py                       |       57 |        0 |       16 |        0 |    100.0% |           |
 | ManipulaPy/utils/time\_scaling.py               |        4 |        0 |        0 |        0 |    100.0% |           |
-| **TOTAL**                                       | **8319** | **2416** | **2244** |  **271** | **67.8%** |           |
+| **TOTAL**                                       | **8639** | **2418** | **2342** |  **273** | **69.0%** |           |
 
 
 ## Setup coverage badge
