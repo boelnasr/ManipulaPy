@@ -62,7 +62,14 @@ def load_urdf(p: Any, filename: Union[str, Path], *args: Any, **kwargs: Any) -> 
     resolver = PackageResolver.for_urdf(path)
     resolver.add_search_path(path.parent)
     for mesh in meshes:
-        mesh.set("filename", resolver.resolve(mesh.get("filename", "")))
+        name = mesh.get("filename", "")
+        found = resolver.resolve(name) if name.startswith("package://") else name
+        if not Path(found).is_absolute():
+            # PyBullet looks in the folders above the file, which the copy leaves.
+            relative = name.replace("package://", "", 1)
+            places = (folder / relative for folder in path.parents)
+            found = str(next((f for f in places if f.is_file()), found))
+        mesh.set("filename", found)
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder) / path.name
         ET.ElementTree(root).write(copy, encoding="utf-8", xml_declaration=True)

@@ -308,6 +308,49 @@ def test_simulation_loads_the_meshes(path):
     assert want and want <= got
 
 
+@pytest.mark.skipif(
+    not any(DATA.glob("*/meshes/**/*.stl")), reason="meshes are not installed"
+)
+def test_meshes_that_pybullet_finds_itself_are_still_found(tmp_path):
+    """The temporary copy must not cut the file off from its own folders."""
+    p = _pybullet()
+    from ManipulaPy.urdf._pybullet import load_urdf
+
+    source = (DATA / "universal_robots/meshes/ur5/collision/wrist3.stl").read_bytes()
+    names = [
+        "package://ur_description/meshes/ur5/collision/wrist3.stl",
+        "../meshes/part.stl",  # beside the folder of the file
+        "local.stl",
+        "package://my_robot/part.stl",  # a folder without package.xml
+    ]
+    (tmp_path / "ur_description").mkdir()
+    (tmp_path / "ur_description/package.xml").write_text(
+        "<package><name>ur_description</name></package>"
+    )
+    for file in [
+        "ur_description/meshes/ur5/collision/wrist3.stl",
+        "meshes/part.stl",
+        "urdf/local.stl",
+        "my_robot/part.stl",
+    ]:
+        (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / file).write_bytes(source)
+    client = p.connect(p.DIRECT)
+    try:
+        for name in names:
+            path = tmp_path / "urdf/robot.urdf"
+            path.write_text(
+                f'<robot name="r"><link name="a">{_inertial()}<collision><geometry>'
+                f'<mesh filename="{names[0]}"/></geometry></collision><collision>'
+                f'<geometry><mesh filename="{name}"/></geometry></collision></link>'
+                "</robot>"
+            )
+            body = load_urdf(p, path)
+            assert len(p.getCollisionShapeData(body, -1)) == 2, name
+    finally:
+        p.disconnect(client)
+
+
 def test_pybullet_limits_need_no_ros_package():
     _pybullet()
     robot = URDFToSerialManipulator(
