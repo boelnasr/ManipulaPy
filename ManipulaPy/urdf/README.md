@@ -297,14 +297,15 @@ from ManipulaPy.urdf import URDF, validate_urdf
 robot = URDF.load("robot.urdf")
 result = validate_urdf(robot)
 
+for issue in result.issues:
+    print(f"{issue.severity.name}: {issue.message}")
 if result.valid:
-    print("URDF is valid")
-else:
-    for issue in result.issues:
-        print(f"{issue.severity.name}: {issue.message}")
+    print("No errors")  # there can still be warnings
 ```
 
-Note: Invalid URDFs (cycles, multiple roots) are detected during loading and raise `ValueError`.
+Moving links without mass and inertias that no rigid body can have are reported as warnings.
+
+Note: Invalid URDFs (cycles, multiple roots, negative or non-finite masses) are detected during loading and raise `ValueError`.
 
 ## Package Resolution
 

@@ -442,7 +442,9 @@ URDF File Requirements
 
 For optimal results, ensure your URDF file has:
 
-1. **Proper inertial properties** for all links
+1. **Proper inertial properties** for all moving links. Without them the
+   dynamics assume 1 kg per link and warn. Do not send torques computed from
+   such a model to a robot
 
 2. **Realistic joint limits** defined
 

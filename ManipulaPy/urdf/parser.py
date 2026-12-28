@@ -43,6 +43,7 @@ from .types import (
     TransmissionJoint,
     Visual,
 )
+from .validation import invalid_inertial
 
 if TYPE_CHECKING:
     from .core import URDF
@@ -615,7 +616,8 @@ class URDFParser:
             Link: Link with name, inertial properties, visuals and collisions.
 
         Raises:
-            ValueError: If the element has no ``name`` attribute.
+            ValueError: If the element has no ``name`` attribute, or its mass
+                is negative or its mass data is not finite.
         """
         name = elem.get("name", "")
 
@@ -623,6 +625,9 @@ class URDFParser:
             raise ValueError("Link missing required 'name' attribute")
 
         inertial = cls._parse_inertial(elem.find("inertial"))
+        problem = invalid_inertial(inertial) if inertial is not None else None
+        if problem:
+            raise ValueError(f"Link '{name}': {problem}")
 
         visuals = [
             cls._parse_visual(v, materials, filename_handler, load_meshes)

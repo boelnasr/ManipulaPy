@@ -12,13 +12,66 @@ Copyright (c) 2025 Mohamed Aboelnasr
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Set, Tuple
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from .core import URDF
-    from .types import Joint, Transmission
+    from .types import Inertial, Joint, Link, Transmission
+
+# How far a principal moment may exceed the sum of the other two. Published
+# vendor data does so by up to 9.5 % (panda_link4 in Franka's own files).
+_INERTIA_TOLERANCE = 1.10
+
+
+def invalid_inertial(inertial: "Inertial") -> Optional[str]:
+    """Say why no dynamics can be computed from ``inertial``, or return None."""
+    origin = inertial.origin
+    values = [inertial.mass, *origin.xyz, *origin.rpy, *inertial.inertia.flat]
+    if not np.isfinite(values).all():
+        return "mass, centre of mass or inertia is not a finite number"
+    if inertial.mass < 0:
+        return f"mass is negative ({inertial.mass:g} kg)"
+    return None
+
+
+def impossible_inertia(inertial: "Inertial") -> bool:
+    """Return True if no rigid body can have this (finite) inertia tensor."""
+    a, b, c = np.linalg.eigvalsh(inertial.inertia)
+    return bool(a < -1e-6 * abs(c) or c > _INERTIA_TOLERANCE * (a + b))
+
+
+def moving_bodies(
+    links: Dict[str, "Link"], joints: Iterable["Joint"], moving: Iterable["Joint"]
+) -> Dict[str, List["Link"]]:
+    """Links that have an inertial and move as one body, per ``moving`` joint.
+
+    Args:
+        links: Link name -> Link.
+        joints: All joints of the robot.
+        moving: The joints whose bodies are wanted.
+
+    Returns:
+        Child link name of each moving joint -> the links with an inertial
+        among that child and the links fixed below it.
+    """
+    from .types import JointType
+
+    fixed: Dict[str, List[str]] = {}
+    for joint in joints:
+        if joint.joint_type == JointType.FIXED:
+            fixed.setdefault(joint.parent, []).append(joint.child)
+    bodies = {}
+    for joint in moving:
+        names = [joint.child]
+        for name in names:  # grows while it runs
+            names += [n for n in fixed.get(name, []) if n not in names]
+        found = [links[n] for n in names if n in links]
+        bodies[joint.child] = [link for link in found if link.inertial is not None]
+    return bodies
 
 
 class ValidationSeverity(Enum):
@@ -108,6 +161,7 @@ class URDFValidator:
     - Missing link/joint references
     - Invalid joint configurations
     - Missing required elements
+    - Missing, invalid or physically impossible mass data
 
     Example:
         >>> validator = URDFValidator()
@@ -224,6 +278,8 @@ class URDFValidator:
         for joint_name, joint in joints.items():
             self._validate_joint(joint, joint_name, result)
 
+        self._validate_inertials(links, joints, result)
+
         # Validate transmissions
         if transmissions:
             for trans_name, trans in transmissions.items():
@@ -277,6 +333,41 @@ class URDFValidator:
 
         return None
 
+    def _validate_inertials(
+        self,
+        links: Dict[str, "Link"],
+        joints: Dict[str, "Joint"],
+        result: ValidationResult,
+    ) -> None:
+        """Validate masses and inertias."""
+        from .types import JointType
+
+        for name, link in links.items():
+            if link.inertial is None:
+                continue
+            problem = invalid_inertial(link.inertial)
+            if problem:
+                result.add_issue(
+                    ValidationSeverity.ERROR, f"Link '{name}': {problem}", "link", name
+                )
+            elif impossible_inertia(link.inertial):
+                result.add_issue(
+                    ValidationSeverity.WARNING,
+                    f"Link '{name}': no rigid body can have this inertia",
+                    "link",
+                    name,
+                )
+
+        moving = [j for j in joints.values() if j.joint_type != JointType.FIXED]
+        for name, body in moving_bodies(links, joints.values(), moving).items():
+            if all(link.inertial.mass == 0 for link in body):
+                result.add_issue(
+                    ValidationSeverity.WARNING,
+                    f"Moving link '{name}' has no mass",
+                    "link",
+                    name,
+                )
+
     def _validate_joint(
         self,
         joint: "Joint",
@@ -285,8 +376,6 @@ class URDFValidator:
     ) -> None:
         """Validate individual joint."""
         # Check axis normalization
-        import numpy as np
-
         from .types import JointType
 
         axis_norm = np.linalg.norm(joint.axis)

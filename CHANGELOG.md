@@ -21,6 +21,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     physically possible. Gravity torques change by up to 6 Nm.
   - Kinova Gen3 (`gen3.urdf`): gravity torques change by up to 2.4 Nm.
   - Robotiq 2F-85 had mass data for its base only: 0.23 kg, now 0.92 kg.
+- **Simulated robots were too heavy.** PyBullet gives every link without mass
+  data 1 kg, also empty frames such as `flange` and `tool0`. A UR carried 2 kg
+  too much at its tool. `Simulation` and `URDF.load(..., backend="pybullet")` now
+  treat fixed links without mass data as weightless. Simulated motion and torques
+  change.
+
+### Changed
+- **Bad mass data no longer passes silently.** A negative or non-finite mass or
+  inertia raises `ValueError` on load. Building the dynamics warns once, naming
+  the links, if a moving link has no mass or an inertia that no rigid body can
+  have. `validate_urdf` reports the same. The bundled ABB IRB 2400, FANUC
+  LR Mate 200iB and M-16iB and KUKA LBR iiwa 14 R820 have no mass data and now
+  warn. Kinematics are not affected.
 
 ## [1.5.1] — 2026-12-24
 
