@@ -434,9 +434,9 @@ isort==9.0.2 \
     --hash=sha256:f7a9efeb3689c7327a0d637eb4e12691e8d5ab1297caee997b144dc595ccb93f \
     --hash=sha256:f7c2fa33e1c9fbcf9fd639997e4550515c0b712b52ed70a059124a5247825480
     # via manipulapy (pyproject.toml)
-jax==0.12.1 \
-    --hash=sha256:34b04d0df57f7ce81aacb3ee2c969d7a18e5b729ea5f0bf37969f5c5e010f4a8 \
-    --hash=sha256:617d896256e0e3781f5e6b0e5bcdbe49b038d63f69d37dd8de1edf0f1c9f0573
+jax==0.12.2 \
+    --hash=sha256:5c9eb73a69fc0a5df30f81fa9f1b53e8299148a2fb47ccb22447554097951d1f \
+    --hash=sha256:b5c403f8c7daecf5e8d5a7ded3b8bf855321c6014a86c1d258501690dc152608
     # via manipulapy (pyproject.toml)
 jaxlib==0.12.1 \
     --hash=sha256:005ecb763d42e1f5e589c249c907cb7c5941da886651f60e8e9548002a674d2d \
