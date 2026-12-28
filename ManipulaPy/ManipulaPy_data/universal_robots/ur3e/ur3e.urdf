@@ -132,9 +132,9 @@
       </geometry>
     </collision>
     <inertial>
-      <mass value="2.0"/>
       <origin rpy="0 0 0" xyz="0 0 0"/>
-      <inertia ixx="0.0030531654454" ixy="0.0" ixz="0.0" iyy="0.0030531654454" iyz="0.0" izz="0.005625"/>
+      <mass value="2.0"/>
+      <inertia ixx="0.003053166667" ixy="0" ixz="0" iyy="0.003053166667" iyz="0" izz="0.005625"/>
     </inertial>
   </link>
   <link name="shoulder_link">
@@ -154,9 +154,9 @@
       </geometry>
     </collision>
     <inertial>
-      <mass value="2.0"/>
-      <origin rpy="0 0 0" xyz="0 0 0"/>
-      <inertia ixx="0.008093163429399999" ixy="0.0" ixz="0.0" iyy="0.008093163429399999" iyz="0.0" izz="0.005625"/>
+      <origin rpy="1.570796326794897 0 0" xyz="0 0 -0.02"/>
+      <mass value="1.98"/>
+      <inertia ixx="0.0027657" ixy="9.6e-06" ixz="-1.49e-05" iyy="0.0021501" iyz="0.0001873" izz="0.0025626"/>
     </inertial>
   </link>
   <link name="upper_arm_link">
@@ -176,9 +176,9 @@
       </geometry>
     </collision>
     <inertial>
-      <mass value="3.42"/>
-      <origin rpy="0 1.5707963267948966 0" xyz="-0.121825 0.0 0.12"/>
-      <inertia ixx="0.021728483221103233" ixy="0.0" ixz="0.0" iyy="0.021728483221103233" iyz="0.0" izz="0.00961875"/>
+      <origin rpy="0 0 0" xyz="-0.11355 0 0.1157"/>
+      <mass value="3.4445"/>
+      <inertia ixx="0.0042623" ixy="-4.09e-05" ixz="-0.001496" iyy="0.0460284" iyz="-1.29e-05" izz="0.0448947"/>
     </inertial>
   </link>
   <link name="forearm_link">
@@ -198,9 +198,9 @@
       </geometry>
     </collision>
     <inertial>
-      <mass value="1.26"/>
-      <origin rpy="0 1.5707963267948966 0" xyz="-0.1066 0.0 0.027"/>
-      <inertia ixx="0.0065445675821719194" ixy="0.0" ixz="0.0" iyy="0.0065445675821719194" iyz="0.0" izz="0.00354375"/>
+      <origin rpy="0 0 0" xyz="-0.1632 0 0.0238"/>
+      <mass value="1.437"/>
+      <inertia ixx="0.0010511" ixy="0" ixz="-3.31e-05" iyy="0.0113396" iyz="2.2e-06" izz="0.0110895"/>
     </inertial>
   </link>
   <link name="wrist_1_link">
@@ -221,9 +221,9 @@
       </geometry>
     </collision>
     <inertial>
-      <mass value="0.8"/>
-      <origin rpy="0 0 0" xyz="0 0 0"/>
-      <inertia ixx="0.002084999166" ixy="0.0" ixz="0.0" iyy="0.002084999166" iyz="0.0" izz="0.00225"/>
+      <origin rpy="1.570796326794897 0 0" xyz="0 -0.01 0"/>
+      <mass value="0.871"/>
+      <inertia ixx="0.0008174" ixy="-5e-07" ixz="2.1e-06" iyy="0.0006844" iyz="6.17e-05" izz="0.0005497"/>
     </inertial>
   </link>
   <link name="wrist_2_link">
@@ -243,9 +243,9 @@
       </geometry>
     </collision>
     <inertial>
-      <mass value="0.8"/>
-      <origin rpy="0 0 0" xyz="0 0 0"/>
-      <inertia ixx="0.002084999166" ixy="0.0" ixz="0.0" iyy="0.002084999166" iyz="0.0" izz="0.00225"/>
+      <origin rpy="-1.570796326794897 0 0" xyz="0 0.01 0"/>
+      <mass value="0.805"/>
+      <inertia ixx="0.0006059" ixy="-6e-07" ixz="-6e-07" iyy="0.0005837" iyz="-2.71e-05" izz="0.0003831"/>
     </inertial>
   </link>
   <link name="wrist_3_link">
@@ -265,9 +265,9 @@
       </geometry>
     </collision>
     <inertial>
-      <mass value="0.35"/>
-      <origin rpy="0 0 0" xyz="0.0 0.0 -0.02"/>
-      <inertia ixx="0.00013626661215999998" ixy="0.0" ixz="0.0" iyy="0.00013626661215999998" iyz="0.0" izz="0.0001792"/>
+      <origin rpy="0 0 0" xyz="0 0 -0.02"/>
+      <mass value="0.261"/>
+      <inertia ixx="0.000108" ixy="-1e-07" ixz="-1e-07" iyy="0.0001086" iyz="-2e-07" izz="0.0001371"/>
     </inertial>
   </link>
   <!-- joints: main serial chain -->
