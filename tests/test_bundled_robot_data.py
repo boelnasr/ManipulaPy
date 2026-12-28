@@ -126,22 +126,6 @@ IMPOSSIBLE_AT_VENDOR = {
 SOURCE = DATA / "_source"
 
 
-# Bundled robots whose meshes a plain URDF.load must find.
-MESH_ROBOTS = [f"fanuc_crx/{name}.urdf" for name in CRX_MODELS] + [
-    "franka_panda/panda.urdf",
-    "kinova/gen3/gen3.urdf",
-    "kuka_iiwa/iiwa7/iiwa7.urdf",
-    "kuka_iiwa/iiwa14/iiwa14.urdf",
-    *(
-        f"universal_robots/{name}/{name}.urdf"
-        for name in ["ur3", "ur3e", "ur5", "ur5e", "ur10", "ur10e", "ur16e"]
-    ),
-    "xarm/xarm6_robot.urdf",
-    "xarm/xarm6_robot_white.urdf",
-    "xarm/xarm6_with_gripper.urdf",
-]
-
-
 def test_bundled_mesh_lookup_stays_inside_data_directory(monkeypatch):
     from ManipulaPy.urdf.resolver import PackageResolver
 
@@ -315,7 +299,7 @@ def test_gen3_v12_ranges_match_kinova():
 @pytest.mark.skipif(
     not any(DATA.glob("*/meshes/**/*.stl")), reason="meshes are not installed"
 )
-@pytest.mark.parametrize("path", MESH_ROBOTS)
+@pytest.mark.parametrize("path", ROBOTS)
 def test_bundled_meshes_are_found(path):
     pytest.importorskip("trimesh")
     links = URDF.load(DATA / path).links
@@ -323,11 +307,13 @@ def test_bundled_meshes_are_found(path):
     visuals = [v.geometry for link in links for v in link.visuals]
     collisions = [g for g in collisions if isinstance(g, Mesh)]
     assert collisions
-    # Visual meshes are only located: reading their .dae files needs pycollada.
     for mesh in collisions + [g for g in visuals if isinstance(g, Mesh)]:
         assert Path(mesh.filename).is_file(), mesh.filename
+        assert Path(mesh.filename).resolve().is_relative_to(DATA.resolve())
     for mesh in collisions:
-        assert mesh.vertices is not None and len(mesh.vertices), mesh.filename
+        # Reading a .dae file needs pycollada, which is not a dependency.
+        if Path(mesh.filename).suffix.lower() == ".stl":
+            assert mesh.vertices is not None and len(mesh.vertices), mesh.filename
 
 
 def _expect_failure(paths, wrong):

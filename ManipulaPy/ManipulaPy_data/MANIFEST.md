@@ -11,7 +11,7 @@ This directory contains URDF models for 25+ robot manipulators from 7 manufactur
 > emit a "Mesh file not found" warning when called from a PyPI install
 > rather than failing silently.
 
-**Repository size (with meshes):** ~143 MB
+**Repository size (with meshes):** ~164 MB
 **Wheel size (URDF only):** ~240 KB
 **Last Updated:** 2026-05-10
 
@@ -28,11 +28,13 @@ ManipulaPy_data/
 ├── __init__.py          # Robot database API
 ├── MANIFEST.md          # This file
 │
-├── abb/                 # ABB industrial robots (12 KB)
-│   └── irb2400.urdf
-├── fanuc/               # Fanuc industrial robots (20 KB)
+├── abb/                 # ABB industrial robots (1.1 MB)
+│   ├── irb2400.urdf
+│   └── meshes/
+├── fanuc/               # Fanuc industrial robots (2.8 MB)
 │   ├── lrmate200ib.urdf
-│   └── m16ib.urdf
+│   ├── m16ib.urdf
+│   └── meshes/
 ├── fanuc_crx/           # Fanuc CRX collaborative robots (42 MB)
 │   ├── crx5ia.urdf, crx10ia.urdf, crx10ia_l.urdf
 │   ├── crx20ia_l.urdf, crx30ia.urdf
@@ -40,15 +42,16 @@ ManipulaPy_data/
 ├── franka_panda/        # Franka Emika Panda (11 MB)
 │   ├── panda.urdf
 │   └── meshes/
-├── kinova/              # Kinova Gen3 and Jaco (4.3 MB)
+├── kinova/              # Kinova Gen3 and Jaco (13 MB)
 │   ├── gen3/, jaco/
-│   └── meshes/
-├── kuka_iiwa/           # KUKA LBR iiwa robots (20 MB)
+│   └── gen3/meshes/, jaco/meshes/
+├── kuka_iiwa/           # KUKA LBR iiwa robots (28 MB)
 │   ├── iiwa7/, iiwa14/
 │   └── meshes/
-├── robotiq/             # Robotiq grippers (36 KB)
+├── robotiq/             # Robotiq grippers (4.5 MB)
 │   ├── robotiq_2f_85.urdf
-│   └── robotiq_2f_140.urdf
+│   ├── robotiq_2f_140.urdf
+│   └── meshes/
 ├── universal_robots/    # Universal Robots UR series (59 MB)
 │   ├── ur3/, ur5/, ur10/, ur3e/, ur5e/, ur10e/, ur16e/
 │   └── meshes/
@@ -210,6 +213,26 @@ print_robot_catalog()
 
 ## 🔧 Mesh Path Resolution
 
+### Mesh Sources
+
+These meshes are unchanged vendor files, except for one KUKA file (see below).
+Each folder holds the licence.
+
+| Folder | Source | Licence |
+|---|---|---|
+| `abb/meshes/` | ros-industrial/abb `45f4769` | Apache-2.0 |
+| `fanuc/meshes/lrmate200ib/` | ros-industrial/fanuc `d8f42bd` | BSD-3-Clause |
+| `fanuc/meshes/m16ib20/` | ros-industrial/fanuc `6a710f5` | BSD-3-Clause |
+| `kinova/jaco/meshes/` | Kinovarobotics/kinova-ros `924781d` | BSD-3-Clause |
+| `kinova/gen3/meshes/v12/` | Kinovarobotics/ros2_kortex `b2aa46b` | BSD-3-Clause |
+| `kuka_iiwa/meshes/lbr_iiwa_14_r820/` | ros-industrial/kuka_experimental `8d9292b` | Apache-2.0 |
+| `robotiq/meshes/` | ros-industrial/robotiq `45196f6` | BSD-2-Clause |
+
+- `lbr_iiwa_14_r820/visual/base_link.dae` had null bytes and leftover text after
+  its end, so no XML parser could read it. They were cut off.
+- `gen3_v12.urdf` shares six meshes with `gen3.urdf`. They match Kinova's own
+  files for this version to about 1 mm.
+
 ### Universal Robots URDFs
 
 Universal Robots URDFs use `package://` URIs for mesh references:
@@ -316,20 +339,20 @@ for robot in ROBOT_DATABASE:
 | **Manufacturers** | 7 | - |
 | **Robot Models** | 25 | - |
 | **URDF Files** | 69 | - |
-| **Total Size** | ~143 MB | - |
+| **Total Size** | ~164 MB | - |
 
 ### Breakdown by Manufacturer
 
 | Manufacturer | Models | Size |
 |--------------|--------|------|
 | Universal Robots | 7 | 59 MB |
-| Fanuc | 7 | 42 MB |
-| KUKA | 2 | 20 MB |
+| Fanuc | 7 | 45 MB |
+| KUKA | 2 | 28 MB |
 | Franka Emika | 1 | 11 MB |
 | UFactory | 2 | 5.2 MB |
-| Kinova | 3 | 4.3 MB |
-| Robotiq | 2 | 36 KB |
-| ABB | 1 | 12 KB |
+| Kinova | 3 | 13 MB |
+| Robotiq | 2 | 4.5 MB |
+| ABB | 1 | 1.1 MB |
 
 ---
 
