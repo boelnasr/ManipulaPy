@@ -4,8 +4,7 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    # v*.*.* are release branches. Not under push: the autoformat step would
-    # commit straight to them.
+    # v*.*.* are release branches.
     branches: [ main, "v*.*.*" ]
 
 permissions:
@@ -13,10 +12,9 @@ permissions:
 
 jobs:
   lint:
+    # Branch protection of main requires a check with exactly this name.
     name: Code Linting and Autoformat
     runs-on: ubuntu-latest
-    permissions:
-      contents: write  # autoformat step commits & pushes fixes
 
     steps:
       - name: Checkout repository
@@ -31,6 +29,7 @@ jobs:
         run: |
           python -m pip install --require-hashes -r .github/requirements/lint.txt
 
+      # Both checks only report: many older files still fail them.
       - name: Run flake8
         id: flake8
         continue-on-error: true
@@ -44,18 +43,3 @@ jobs:
         run: |
           echo "🧹 Checking black formatting..."
           black --check ManipulaPy tests
-
-      - name: Autoformat and push fixes if needed
-        if: steps.flake8.outcome == 'failure' || steps.black_check.outcome == 'failure'
-        run: |
-          echo "🔧 Autoformatting with black due to lint failure..."
-          black ManipulaPy tests
-
-          git config --global user.name "github-actions"
-          git config --global user.email "github-actions@github.com"
-          git add ManipulaPy tests
-          git commit -m "style: autoformat with black 🧹" || echo "Nothing to commit"
-          git push || echo "Nothing to push"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-

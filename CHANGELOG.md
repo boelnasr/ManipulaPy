@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `get_robot_info()` have a `mass_data` note for the ABB IRB 2400, FANUC LR Mate
   200iB and M-16iB (none), Robotiq 2F-140 (incomplete) and KUKA iiwa 7 (CAD
   estimate). `print_robot_catalog()` prints it.
+- **Documentation**: full API pages for `trac_ik` and `ik_helpers`, and a warning that
+  the `effort` limits in a URDF are not applied. Notebooks 05 and 12 use the corrected
+  Panda mass data.
 
 ### Fixed
 - **Wrong or missing masses and inertias in 16 bundled robot files** (#149).
