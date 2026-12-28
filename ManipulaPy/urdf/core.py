@@ -16,6 +16,7 @@ from typing import Callable, Dict, List, Optional, Tuple, Union, TYPE_CHECKING
 import numpy as np
 
 from .types import Joint, JointType, Link, Material, Transmission
+from .validation import impossible_inertia, invalid_inertial, moving_bodies
 
 if TYPE_CHECKING:
     from ..dynamics import ManipulatorDynamics
@@ -169,6 +170,7 @@ class URDF:
                 "pybullet package not installed. Install with: pip install pybullet"
             )
 
+        from ._pybullet import links_without_inertial
         from .types import Inertial, Joint, JointLimit, JointType, Link, Origin
 
         # Connect to PyBullet in DIRECT mode (no GUI)
@@ -177,6 +179,8 @@ class URDF:
 
         try:
             robot_id = p.loadURDF(str(filename))
+            # PyBullet gives these links 1 kg; the file says nothing.
+            no_data = links_without_inertial(filename, pybullet_data.getDataPath())
 
             # Get robot info
             num_joints = p.getNumJoints(robot_id)
@@ -196,7 +200,7 @@ class URDF:
                     mass=base_mass,
                     inertia=np.diag(base_inertia_diag),
                 )
-                if base_mass > 0
+                if base_mass > 0 and base_name not in no_data
                 else None
             )
 
@@ -257,7 +261,7 @@ class URDF:
                         inertia=np.diag(inertia_diag),
                         origin=Origin(xyz=local_inertial_pos, rpy=local_inertial_rpy),
                     )
-                    if mass > 0
+                    if mass > 0 and link_name not in no_data
                     else None
                 )
 
@@ -1050,17 +1054,64 @@ class URDF:
             joint_limits=params["joint_limits"],
         )
 
+    def _check_inertials(self, joint_names: List[str], stacklevel: int) -> None:
+        """Warn once if the dynamics of these joints rest on doubtful data.
+
+        Args:
+            joint_names: Joints the dynamics are built for.
+            stacklevel: Of the warning, counted from the caller.
+
+        Raises:
+            ValueError: If a mass is negative or mass data is not finite.
+        """
+        bodies = moving_bodies(
+            self._links, self._joints.values(), [self._joints[n] for n in joint_names]
+        )
+        massless, impossible = [], []
+        for name, body in bodies.items():
+            for link in body:
+                problem = invalid_inertial(link.inertial)
+                if problem:
+                    raise ValueError(f"Link '{link.name}': {problem}")
+            if all(link.inertial.mass == 0 for link in body):
+                massless.append(name)
+            impossible += [b.name for b in body if impossible_inertia(b.inertial)]
+        parts = []
+        if massless:
+            parts.append(
+                f"no mass for the moving links {massless} (without an <inertial> "
+                "block, 1 kg at the joint is assumed)"
+            )
+        if impossible:
+            parts.append(f"inertias that no rigid body can have for {impossible}")
+        if parts:
+            import warnings
+
+            warnings.warn(
+                f"Dynamics of '{self.name}' are not reliable. The URDF has "
+                f"{' and '.join(parts)}. Do not send torques computed from it to a "
+                "robot. Kinematics are not affected.",
+                UserWarning,
+                stacklevel=stacklevel + 1,
+            )
+
     def to_manipulator_dynamics(self) -> "ManipulatorDynamics":
         """
         Convert to ManipulaPy ManipulatorDynamics.
 
+        Warns if moving links have no mass or an impossible inertia.
+
         Returns:
             ManipulatorDynamics instance ready for dynamics computation
+
+        Raises:
+            ValueError: If a mass is negative or mass data is not finite.
         """
         from ..dynamics import ManipulatorDynamics
         from ..utils import extract_omega_list, extract_r_list
 
         params = self.extract_screw_axes()
+        self._check_inertials(params["joint_names"], stacklevel=2)
 
         return ManipulatorDynamics(
             M_list=params["M"],

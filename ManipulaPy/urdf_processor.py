@@ -134,6 +134,7 @@ class URDFToSerialManipulator:
                 self.robot_data["joint_limits"] = pyb_joint_limits
 
         # 3. Create SerialManipulator and dynamics
+        self.robot._check_inertials(self.robot_data["joint_names"], stacklevel=2)
         self.serial_manipulator = self.initialize_serial_manipulator()
         self.dynamics = self.initialize_manipulator_dynamics()
 

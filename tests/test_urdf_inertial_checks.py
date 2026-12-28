@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Wrong or missing mass data must not pass silently."""
+
+import warnings
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from ManipulaPy import ManipulaPy_data
+from ManipulaPy.urdf import URDF, validate_urdf
+from ManipulaPy.urdf_processor import URDFToSerialManipulator
+
+DATA = Path(ManipulaPy_data.__file__).parent
+GOOD = (0.02, 0.02, 0.01)
+
+
+def _inertial(mass=1.0, moments=GOOD):
+    ixx, iyy, izz = moments
+    return (
+        f'<inertial><origin xyz="0.2 0 0"/><mass value="{mass}"/><inertia '
+        f'ixx="{ixx}" iyy="{iyy}" izz="{izz}" ixy="0" ixz="0" iyz="0"/></inertial>'
+    )
+
+
+def _write(tmp_path, arm=_inertial(), tool="", base=_inertial(2.0)):
+    """One revolute joint about y; ``tool`` is fixed to the arm."""
+    path = tmp_path / "arm.urdf"
+    path.write_text(f"""<robot name="r">
+  <link name="base">{base}</link>
+  <link name="arm">{arm}</link>
+  <link name="tool">{tool}</link>
+  <joint name="j1" type="revolute">
+    <parent link="base"/><child link="arm"/><axis xyz="0 1 0"/>
+    <limit lower="-1" upper="1" effort="10" velocity="1"/>
+  </joint>
+  <joint name="fix" type="fixed">
+    <parent link="arm"/><child link="tool"/><origin xyz="0.4 0 0"/>
+  </joint>
+</robot>""")
+    return path
+
+
+def _mass_warnings(build):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        build()
+    return [str(w.message) for w in caught if "Dynamics" in str(w.message)]
+
+
+def _issues(path):
+    return [(i.severity.value, i.element_name) for i in _result(path).issues]
+
+
+def _result(path):
+    return validate_urdf(URDF.load(path))
+
+
+@pytest.mark.parametrize("mass", ["-1", "nan", "inf"])
+@pytest.mark.parametrize("link", ["base", "arm", "tool"])
+def test_impossible_mass_is_refused_on_load(tmp_path, link, mass):
+    path = _write(tmp_path, **{link: _inertial(mass)})
+    with pytest.raises(ValueError, match=f"'{link}'"):
+        URDF.load(path)
+
+
+def test_nan_inertia_is_refused_on_load(tmp_path):
+    path = _write(tmp_path, arm=_inertial(moments=("nan", 0.02, 0.01)))
+    with pytest.raises(ValueError, match="'arm'"):
+        URDF.load(path)
+
+
+def test_negative_mass_set_later_is_an_error(tmp_path):
+    robot = URDF.load(_write(tmp_path))
+    robot._links["arm"].inertial.mass = -1.0
+    result = validate_urdf(robot)
+    assert not result.valid
+    assert [i.element_name for i in result.errors] == ["arm"]
+    with pytest.raises(ValueError, match="'arm'"):
+        robot.to_manipulator_dynamics()
+
+
+@pytest.mark.parametrize(
+    "arm",
+    ["", _inertial(0), _inertial(moments=(1, 1, 3)), _inertial(moments=(-1, 1, 1))],
+    ids=["missing", "zero mass", "triangle inequality", "negative moment"],
+)
+def test_doubtful_data_warns_once_and_is_reported(tmp_path, arm):
+    path = _write(tmp_path, arm=arm)
+    for build in (
+        lambda: URDFToSerialManipulator(path),
+        lambda: URDF.load(path).to_manipulator_dynamics(),
+    ):
+        messages = _mass_warnings(build)
+        assert len(messages) == 1
+        assert "arm" in messages[0]
+    result = _result(path)
+    assert result.valid
+    assert [i.element_name for i in result.warnings] == ["arm"]
+    assert "arm" in result.warnings[0].message
+
+
+def test_kinematics_alone_does_not_warn(tmp_path):
+    robot = URDF.load(_write(tmp_path, arm=""))
+    assert not _mass_warnings(robot.to_serial_manipulator)
+
+
+@pytest.mark.parametrize(
+    "links",
+    [{}, {"base": ""}, {"arm": "", "tool": _inertial()}, {"tool": _inertial(0)}],
+    ids=["complete", "fixed base", "mass on the fixed tool", "massless tool frame"],
+)
+def test_harmless_gaps_do_not_warn(tmp_path, links):
+    path = _write(tmp_path, **links)
+    assert not _mass_warnings(lambda: URDFToSerialManipulator(path))
+    assert _issues(path) == []
+
+
+@pytest.mark.parametrize(
+    "path, warns",
+    [
+        ("abb/irb2400.urdf", True),
+        ("fanuc/lrmate200ib.urdf", True),
+        ("fanuc/m16ib.urdf", True),
+        # Franka's own inertia of panda_link4 is 9.5 % past the limit.
+        ("franka_panda/panda.urdf", False),
+        ("universal_robots/ur5e/ur5e.urdf", False),
+        ("xarm/xarm6_robot.urdf", False),
+        ("kinova/gen3/gen3.urdf", False),
+        ("fanuc_crx/crx10ia/crx10ia.urdf", False),
+    ],
+)
+def test_bundled_robots(path, warns):
+    (file,) = [p for p in DATA.rglob(Path(path).name) if "_source" not in p.parts][:1]
+    assert bool(_mass_warnings(lambda: URDFToSerialManipulator(file))) == warns
+
+
+def _pybullet():
+    p = pytest.importorskip("pybullet")
+    if not hasattr(p, "__file__"):  # conftest's stand-in
+        pytest.skip("needs the real pybullet")
+    return p
+
+
+def test_pybullet_backend_does_not_invent_mass(tmp_path):
+    _pybullet()
+    robot = URDF.load(_write(tmp_path, arm=""), backend="pybullet")
+    assert robot._links["arm"].inertial is None
+    assert robot._links["tool"].inertial is None
+    assert robot._links["base"].inertial.mass == pytest.approx(2.0)
+
+
+def _without_meshes(path, tmp_path):
+    """Copy that PyBullet can load without the ROS packages of the meshes."""
+    tree = ET.parse(path)
+    for link in tree.getroot().findall("link"):
+        for part in link.findall("visual") + link.findall("collision"):
+            link.remove(part)
+    tree.write(tmp_path / path.name)
+    return tmp_path / path.name
+
+
+BOX = '<collision><geometry><box size="0.1 0.1 0.1"/></geometry></collision>'
+
+
+@pytest.mark.parametrize("path", ["universal_robots/ur5e/ur5e.urdf", None])
+def test_simulation_has_the_mass_of_the_file(tmp_path, path):
+    """PyBullet gives links without data 1 kg; fixed frames must weigh nothing."""
+    p = _pybullet()
+    from ManipulaPy.sim import Simulation
+
+    if path:
+        path = _without_meshes(DATA / path, tmp_path)
+    else:
+        path = _write(tmp_path, tool=BOX)
+    dynamics = URDFToSerialManipulator(path).dynamics
+    n = len(dynamics.Glist)
+    client = p.connect(p.DIRECT)
+    try:
+        sim = Simulation(str(path), [(-1, 1)] * n, physics_client=client)
+        sim.setup_simulation()
+        q = np.linspace(0.3, 0.8, n)
+        still = [0.0] * n
+        torque = p.calculateInverseDynamics(sim.robot_id, list(q), still, still)
+        frames = [
+            p.getDynamicsInfo(sim.robot_id, i)
+            for i in range(p.getNumJoints(sim.robot_id))
+            if p.getJointInfo(sim.robot_id, i)[12] in (b"tool", b"flange", b"tool0")
+        ]
+    finally:
+        p.disconnect(client)
+    want = dynamics.gravity_forces(q, np.array([0, 0, -9.81]))
+    np.testing.assert_allclose(np.abs(torque), np.abs(want), atol=1e-3)
+    assert frames
+    for info in frames:
+        assert info[0] == 0
+        assert info[2] == (0, 0, 0)
