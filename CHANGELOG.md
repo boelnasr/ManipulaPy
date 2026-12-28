@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Meshes for nine bundled robots that had none or only some** (#150): ABB IRB 2400,
+  FANUC LR Mate 200iB and M-16iB, Kinova Jaco (6 and 7 DoF) and Gen3 v12, KUKA LBR
+  iiwa 14 R820, Robotiq 2F-85 and 2F-140. A clone of the repository now has the
+  meshes of every bundled robot and grows by 25 MB. `CollisionModel` loads all of
+  them except the two Jaco models. The PyPI package still contains no meshes.
+
 ### Fixed
 - **Wrong or missing masses and inertias in 16 bundled robot files** (#149).
   They now match published data, from the vendor except for the iiwa. Forward and

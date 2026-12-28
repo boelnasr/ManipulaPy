@@ -78,9 +78,10 @@ Limitations
   ``<origin>`` that the parser cannot read is replaced by the identity, with a
   logged warning. A cut-off OBJ file cannot be told from a complete one.
 - The PyPI package contains no meshes, so supply them yourself. Of the bundled
-  robots in a source checkout, the Franka Panda, the FANUC CRX models and the
-  xArm models load as they are. The Universal Robots models, ``iiwa7.urdf`` and
-  ``iiwa14.urdf`` load with ``mesh_dir`` set to the parent of their folder.
+  robots in a source checkout, all load as they are except three. The Robotiq
+  2F-85 needs ``pip install pycollada`` for its ``.dae`` collision meshes. The two
+  Kinova Jaco models do not load, because their empty ``root`` link has a box of
+  size zero.
 
 Reference
 ---------
