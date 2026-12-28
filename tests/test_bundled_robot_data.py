@@ -356,6 +356,8 @@ def test_total_mass_matches_datasheet(path):
 
 @pytest.mark.parametrize("path", ROBOTS)
 def test_inertias_are_physically_possible(path):
+    joints = ET.parse(DATA / path).getroot().iter("joint")
+    fixed = {j.find("child").get("link") for j in joints if j.get("type") == "fixed"}
     wrong = []
     for name, link in _inertials(path).items():
         mass = float(link.find("inertial/mass").get("value"))
@@ -366,6 +368,8 @@ def test_inertias_are_physically_possible(path):
         # Principal moments in kg m^2, ascending.
         a, b, c = np.linalg.eigvalsh([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
         # No body has one moment above the sum of the others; 0.1 % for rounding.
+        if name in fixed and mass == a == b == c == 0:
+            continue  # an empty frame
         ratio = IMPOSSIBLE_AT_VENDOR.get(name, 1.001)
         if mass <= 0 or a <= 0 or c > ratio * (a + b):
             wrong.append(f"{name}: mass {mass} kg, principal moments {a}, {b}, {c}")
@@ -472,7 +476,10 @@ def _gen3_inertials():
     }
     links = _xacro_links("kortex_description/arms/gen3/7dof/urdf/gen3_macro.xacro")
     assert set(links) == set(names)
-    return {names[k]: _urdf_inertial(link) for k, link in links.items()}
+    result = {names[k]: _urdf_inertial(link) for k, link in links.items()}
+    # Kinova's end-effector frame has no data; ours says zero, for PyBullet.
+    result["EndEffector_Link"] = _inertial(0, [0] * 3, [0] * 3, np.zeros((3, 3)))
+    return result
 
 
 def _robotiq_85_inertials():
