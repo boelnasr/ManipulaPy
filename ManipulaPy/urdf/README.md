@@ -37,6 +37,21 @@ manipulator = robot.to_serial_manipulator()
 dynamics = robot.to_manipulator_dynamics()
 ```
 
+## Checking an imported model
+
+Run `python -m ManipulaPy.urdf robot.urdf --json --fail-on-warning` to check
+expanded URDF XML in CI. The installed command is `manipulapy-validate-urdf`.
+
+```python
+report = robot.validate_physics()
+print(report)  # Separate kinematics, dynamics and simulation results
+dynamics = robot.to_manipulator_dynamics(strict=True)
+```
+
+The report covers the entire model. Strict conversion rejects dynamics
+errors on the selected chain. See the [validation guide](../../docs/source/api/urdf.rst)
+for mass comparisons, warning policy and CLI exit codes.
+
 ## Loading URDFs
 
 ### Basic Loading

@@ -276,11 +276,16 @@ at the joint, so torques and mass matrix are wrong. Do not send them to a robot.
 Kinematics are not affected.
 
 **Solution:** add the vendor's `<inertial>` data to the links that the warning
-names. `validate_urdf(robot)` lists them all.
+names. Run `print(robot.validate_physics())` to see the affected links and
+suggested corrections. A positive mass with a missing or zero tensor also
+triggers the warning. Use `robot.to_manipulator_dynamics(strict=True)` to
+reject dynamics errors on the selected chain.
 
 A negative mass, or mass data that is not a finite number, raises `ValueError`
-when the file is loaded. A mass that is only wrong, such as grams instead of
-kilograms, cannot be detected: compare the total with the data sheet.
+when the file is loaded. Compare the total with the datasheet using
+`robot.validate_physics(expected_mass=12.5)`, substituting the weight in kg
+for your assembly. Verify the base, coupling and payload are included
+consistently. The comparison warns when the difference exceeds 10% by default.
 
 ### Incorrect Inertia Values
 

@@ -47,12 +47,6 @@
       </geometry>
       <!--<material name="Black" /> -->
     </visual>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 0"/>
-      <geometry>
-        <box size="0 0 0"/>
-      </geometry>
-    </collision>
   </link>
   <!-- for gazebo -->
   <link name="world"/>
@@ -403,11 +397,6 @@
         <box size="0 0 0"/>
       </geometry>
     </visual>
-    <collision>
-      <geometry>
-        <box size="0 0 0"/>
-      </geometry>
-    </collision>
   </link>
   <joint name="j2s7s300_joint_end_effector" type="fixed">
     <parent link="j2s7s300_link_7"/>

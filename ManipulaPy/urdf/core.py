@@ -16,7 +16,7 @@ from typing import Callable, Dict, List, Optional, Tuple, Union, TYPE_CHECKING
 import numpy as np
 
 from .types import Joint, JointType, Link, Material, Transmission
-from .validation import impossible_inertia, invalid_inertial, moving_bodies
+from .validation import PhysicsValidationResult, validate_physics
 
 if TYPE_CHECKING:
     from ..dynamics import ManipulatorDynamics
@@ -60,6 +60,7 @@ class URDF:
         """
         self.name = name
         self._filename_handler = filename_handler or (lambda x: x)
+        self._mass_data_note: Optional[Tuple[str, str]] = None
 
         # Build internal maps
         self._links: Dict[str, Link] = {}
@@ -136,7 +137,11 @@ class URDF:
                 filename, load_meshes=load_meshes, mesh_dir=mesh_dir
             )
         elif backend == "pybullet":
-            return cls._load_pybullet(filename)
+            from ..ManipulaPy_data import _mass_data_note
+
+            robot = cls._load_pybullet(filename)
+            robot._mass_data_note = _mass_data_note(Path(filename))
+            return robot
         else:
             raise ValueError(f"Unknown backend: {backend}. Use 'builtin' or 'pybullet'")
 
@@ -400,13 +405,16 @@ class URDF:
         than one preferred leaf qualifies a ``UserWarning`` is emitted once
         per URDF object; pass ``tip_link`` to choose explicitly. If every
         qualifying leaf is behind a mimic joint (e.g. Robotiq 2F grippers),
-        the first by name is still returned; every conversion that uses it
-        (``extract_screw_axes`` and the ``to_*`` methods without
-        ``tip_link``) warns that the screw-axis model holds those mimic
-        joints at 0, so its kinematics past them are wrong. If no leaf
+        the first by name is still returned. Strict conversions reject this
+        chain. Other conversions warn that the screw-axis model freezes its
+        mimic joints, so its kinematics past them are wrong. If no leaf
         qualifies, the first leaf by name is
         returned, or the root link if there are no leaves.
         """
+        return self._default_end_effector(warn=True)
+
+    def _default_end_effector(self, *, warn: bool) -> Link:
+        """Select a tip without consuming the ambiguity warning during validation."""
         # Sorted here, not only at build time: rename_link edits the cached
         # leaf list in place.
         end_links = sorted(self.end_links, key=lambda link: link.name)
@@ -421,7 +429,7 @@ class URDF:
             candidates.append(link)
         preferred = [link for link in candidates if not self._mimic_joints(link)]
         warn_key = (id(self), tuple(link.name for link in candidates))
-        if len(preferred) > 1 and self._warned_end_effector != warn_key:
+        if warn and len(preferred) > 1 and self._warned_end_effector != warn_key:
             import warnings
 
             self._warned_end_effector = warn_key
@@ -431,7 +439,7 @@ class URDF:
                 f"'{preferred[0].name}' (first by name). Pass tip_link to "
                 "choose explicitly.",
                 UserWarning,
-                stacklevel=2,
+                stacklevel=3,
             )
         if preferred:
             return preferred[0]
@@ -871,7 +879,7 @@ class URDF:
     # ==================== ManipulaPy Integration ====================
 
     def extract_screw_axes(
-        self, tip_link: Optional[str] = None
+        self, tip_link: Optional[str] = None, *, strict: bool = False
     ) -> Dict[str, np.ndarray]:
         """
         Extract screw axis parameters for ManipulaPy.
@@ -884,6 +892,8 @@ class URDF:
         Args:
             tip_link: Optional link name to use as end-effector. Defaults to
                 ``end_effector_link`` (see its docstring for the rule).
+            strict: Reject a default tip behind a mimic joint instead of
+                warning. This conversion does not require inertial data.
 
         Returns:
             Dict with keys: M, S_list, B_list, G_list, omega_list, r_list,
@@ -892,25 +902,35 @@ class URDF:
 
         Mimic joints have no column. An explicit ``tip_link`` behind a mimic
         joint is rejected. The default tip avoids mimic chains where it can;
-        otherwise every call warns and the mimic joints are held at 0 (see
-        ``end_effector_link``).
+        otherwise the default behavior is to warn and hold the mimic joints
+        at their home positions (see ``end_effector_link``).
 
         Raises:
             ValueError: if the robot has no actuated joints, or ``tip_link``
                 is unknown, unreachable from the root, has no actuated joint
                 on its chain, or has a mimic joint on its chain.
         """
+        return self._extract_screw_axes(tip_link, strict=strict)
+
+    def _extract_screw_axes(
+        self,
+        tip_link: Optional[str] = None,
+        *,
+        strict: bool = False,
+        for_dynamics: bool = False,
+        stacklevel: int = 3,
+    ) -> Dict[str, np.ndarray]:
+        """Check the selected chain before computing FK for dynamics callers."""
         from ..utils import adjoint_transform
 
         if not self.actuated_joints:
             raise ValueError("No actuated joints found")
 
         # End-effector selectable; the chain to it defines the columns
-        if tip_link is None:
-            # The default never raises, but a model built across mimic joints
-            # is wrong, so every such conversion warns (not once per object).
-            ee_link = self.end_effector_link.name
-            actuated = self._actuated_chain(ee_link, allow_mimic=True)
+        ee_link = self.end_effector_link.name if tip_link is None else tip_link
+        allow_mimic = tip_link is None and not strict
+        actuated = self._actuated_chain(ee_link, allow_mimic=allow_mimic)
+        if allow_mimic:
             mimics = self._mimic_joints(self._links[ee_link])
             if mimics:
                 import warnings
@@ -918,16 +938,16 @@ class URDF:
                 warnings.warn(
                     f"Default end effector '{ee_link}' depends on "
                     f"{self._describe_mimics(mimics)}; the screw-axis model "
-                    "holds mimic joints at 0, so kinematics past them are "
-                    "wrong. Pass tip_link to select a link whose chain has no "
-                    "mimic joints.",
+                    "holds mimic joints at 0 driver displacement, so kinematics "
+                    "and dynamics past them are wrong. Pass tip_link to select "
+                    "a link whose chain has no mimic joints or use link_fk "
+                    "for native kinematics.",
                     UserWarning,
-                    stacklevel=2,
+                    stacklevel=stacklevel,
                 )
-        else:
-            ee_link = tip_link
-            actuated = self._actuated_chain(ee_link)
         n = len(actuated)
+        if for_dynamics:
+            self._check_dynamics([joint.name for joint in actuated], strict, stacklevel)
 
         # Compute FK at home position (all zeros)
         home_cfg = {j.name: 0.0 for j in self.actuated_joints}
@@ -1022,7 +1042,7 @@ class URDF:
         }
 
     def to_serial_manipulator(
-        self, tip_link: Optional[str] = None
+        self, tip_link: Optional[str] = None, *, strict: bool = False
     ) -> "SerialManipulator":
         """
         Convert to ManipulaPy SerialManipulator.
@@ -1030,6 +1050,7 @@ class URDF:
         Args:
             tip_link: Optional link name to use as end-effector. Defaults to
                 ``end_effector_link`` (see its docstring for the rule).
+            strict: Reject a default tip behind a mimic joint instead of warning.
 
         Returns:
             SerialManipulator instance ready for IK/FK
@@ -1037,7 +1058,7 @@ class URDF:
         from ..kinematics import SerialManipulator
         from ..utils import extract_omega_list
 
-        params = self.extract_screw_axes(tip_link=tip_link)
+        params = self._extract_screw_axes(tip_link, strict=strict)
 
         return SerialManipulator(
             M_list=params["M"],
@@ -1048,64 +1069,92 @@ class URDF:
             joint_limits=params["joint_limits"],
         )
 
-    def _check_inertials(self, joint_names: List[str], stacklevel: int) -> None:
-        """Warn once if the dynamics of these joints rest on doubtful data.
+    def validate_physics(
+        self,
+        expected_mass: Optional[float] = None,
+        mass_tolerance: float = 0.1,
+        check_meshes: bool = True,
+        *,
+        load_collision_meshes: bool = False,
+    ) -> PhysicsValidationResult:
+        """Check the whole robot without constructing a dynamics model.
 
         Args:
-            joint_names: Joints the dynamics are built for.
-            stacklevel: Of the warning, counted from the caller.
+            expected_mass: Optional reference mass in kg, including the base
+                and all attachments represented in this model.
+            mass_tolerance: Relative tolerance for the reference mass.
+            check_meshes: Check that referenced mesh files exist.
+            load_collision_meshes: Also load collision meshes and check
+                their convex hulls. Requires ``check_meshes=True``.
 
-        Raises:
-            ValueError: If a mass is negative or mass data is not finite.
+        Returns:
+            A report with issues and separate readiness checks for
+            kinematics, dynamics and simulation.
         """
-        bodies = moving_bodies(
-            self._links, self._joints.values(), [self._joints[n] for n in joint_names]
+        return validate_physics(
+            self,
+            expected_mass=expected_mass,
+            mass_tolerance=mass_tolerance,
+            check_meshes=check_meshes,
+            load_collision_meshes=load_collision_meshes,
         )
-        massless, impossible = [], []
-        for name, body in bodies.items():
-            for link in body:
-                problem = invalid_inertial(link.inertial)
-                if problem:
-                    raise ValueError(f"Link '{link.name}': {problem}")
-            if all(link.inertial.mass == 0 for link in body):
-                massless.append(name)
-            impossible += [b.name for b in body if impossible_inertia(b.inertial)]
-        parts = []
-        if massless:
-            parts.append(
-                f"no mass for the moving links {massless} (without an <inertial> "
-                "block, 1 kg at the joint is assumed)"
-            )
-        if impossible:
-            parts.append(f"inertias that no rigid body can have for {impossible}")
-        if parts:
-            import warnings
 
-            warnings.warn(
-                f"Dynamics of '{self.name}' are not reliable. The URDF has "
-                f"{' and '.join(parts)}. Do not send torques computed from it to a "
-                "robot. Kinematics are not affected.",
-                UserWarning,
-                stacklevel=stacklevel + 1,
-            )
+    def _check_dynamics(
+        self, joint_names: List[str], strict: bool, stacklevel: int
+    ) -> None:
+        """Validate only the bodies used by the selected screw-axis chain."""
+        report = validate_physics(self, check_meshes=False, joint_names=joint_names)
+        errors = report.dynamics_errors
+        if not errors:
+            return
 
-    def to_manipulator_dynamics(self) -> "ManipulatorDynamics":
+        details = " ".join(str(issue) for issue in errors)
+        message = f"Dynamics of '{self.name}' are not reliable. {details}"
+        if strict or any(
+            issue.code
+            in {"invalid_inertial", "invalid_axis", "invalid_origin", "invalid_mimic"}
+            for issue in errors
+        ):
+            raise ValueError(message)
+
+        import warnings
+
+        if any(issue.code == "massless_body" for issue in errors):
+            message += (
+                " For a moving body without any <inertial> block, "
+                "1 kg at the joint is assumed."
+            )
+        warnings.warn(
+            message + " Do not send torques computed from it to a robot. "
+            "Kinematics are not affected.",
+            UserWarning,
+            stacklevel=stacklevel + 1,
+        )
+
+    def to_manipulator_dynamics(
+        self, tip_link: Optional[str] = None, *, strict: bool = False
+    ) -> "ManipulatorDynamics":
         """
         Convert to ManipulaPy ManipulatorDynamics.
 
-        Warns if moving links have no mass or an impossible inertia.
+        Args:
+            tip_link: Optional end effector on a chain without mimic joints.
+            strict: Reject default tips behind mimic joints. Also raise
+                instead of warning if a moving body on the selected
+                chain lacks mass or has missing or impossible inertia. Fixed
+                attachments are included in their moving body's checks.
 
         Returns:
-            ManipulatorDynamics instance ready for dynamics computation
+            ManipulatorDynamics instance ready for dynamics computation.
 
         Raises:
-            ValueError: If a mass is negative or mass data is not finite.
+            ValueError: If a mass is negative, mass data is nonfinite, joint
+                geometry is invalid, or the strict checks fail.
         """
         from ..dynamics import ManipulatorDynamics
         from ..utils import extract_omega_list, extract_r_list
 
-        params = self.extract_screw_axes()
-        self._check_inertials(params["joint_names"], stacklevel=2)
+        params = self._extract_screw_axes(tip_link, strict=strict, for_dynamics=True)
 
         return ManipulatorDynamics(
             M_list=params["M"],

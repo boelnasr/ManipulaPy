@@ -203,9 +203,14 @@ def _load_with_trimesh(path: Path) -> Optional[MeshData]:
         )
 
     except ImportError:
+        packages = (
+            "trimesh pycollada"
+            if path.suffix.lower() in (".dae", ".collada")
+            else "trimesh"
+        )
         logger.warning(
-            f"Cannot load {str(path)!r} — trimesh is required for "
-            f"{path.suffix} files. Install with: pip install trimesh"
+            f"Cannot load {str(path)!r} — missing mesh dependencies. "
+            f"Install with: pip install {packages}"
         )
         return None
     except Exception as e:

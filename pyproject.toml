@@ -258,12 +258,8 @@ include-package-data = true
 "" = "."
 
 # ------------------------------------------------------------------
-# Entry points (if you have CLI tools)
-# [project.scripts]
-# manipulapy = "ManipulaPy.cli:main"
-
-# [project.gui-scripts]
-# manipulapy-gui = "ManipulaPy.gui:main"
+[project.scripts]
+manipulapy-validate-urdf = "ManipulaPy.urdf.__main__:main"
 
 # ==================================================================================
 # TESTING CONFIGURATION

@@ -132,7 +132,7 @@ def test_harmless_gaps_do_not_warn(tmp_path, links):
         ("fanuc/lrmate200ib.urdf", True),
         ("fanuc/m16ib.urdf", True),
         # Franka's own inertia of panda_link4 is 9.5 % past the limit.
-        ("franka_panda/panda.urdf", False),
+        ("franka_panda/panda.urdf", True),
         ("universal_robots/ur5e/ur5e.urdf", False),
         ("xarm/xarm6_robot.urdf", False),
         ("kinova/gen3/gen3.urdf", False),

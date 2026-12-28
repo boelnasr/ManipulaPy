@@ -130,6 +130,11 @@ jobs:
           python -m pip install --require-hashes \
             -r ".github/requirements/regression-py${PYTHON_VERSION//./}.txt"
           python -m pip install --no-deps --no-build-isolation -e .
+      - name: Check the installed URDF validator and JSON output
+        run: |
+          manipulapy-validate-urdf tests/urdf_fixtures/simple_arm.urdf \
+            --expected-mass 1.8 --fail-on-warning --json > "$RUNNER_TEMP/urdf.json"
+          python -m json.tool "$RUNNER_TEMP/urdf.json"
       - name: Run the complete non-TPU regression suite
         run: |
           python -m pytest tests --ignore=tests/test_tpu_contract.py \
