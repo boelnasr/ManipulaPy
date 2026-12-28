@@ -12,6 +12,7 @@ import pytest
 
 from ManipulaPy import ManipulaPy_data
 from ManipulaPy.urdf import URDF, validate_urdf
+from ManipulaPy.urdf.types import JointType
 from ManipulaPy.urdf_processor import URDFToSerialManipulator
 
 DATA = Path(ManipulaPy_data.__file__).parent
@@ -161,6 +162,46 @@ def _without_meshes(path, tmp_path):
             link.remove(part)
     tree.write(tmp_path / path.name)
     return tmp_path / path.name
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted(
+        p.relative_to(DATA).as_posix()
+        for p in DATA.rglob("*.urdf")
+        if "_source" not in p.parts
+    ),
+)
+def test_pybullet_backend_matches_the_builtin_one(tmp_path, path):
+    """Same joints, poses and mass data for every bundled robot."""
+    _pybullet()
+    file = _without_meshes(DATA / path, tmp_path)
+    want, got = URDF.load(file), URDF.load(file, backend="pybullet")
+
+    assert got.actuated_joint_names == want.actuated_joint_names
+    np.testing.assert_allclose(got.joint_limits, want.joint_limits)
+    joints = {j.name: j for j in got.joints}
+    for joint in want.joints:
+        other = joints[joint.name]
+        assert other.mimic == joint.mimic
+        # PyBullet calls a continuous joint with limits (Jaco) revolute.
+        if joint.joint_type != JointType.CONTINUOUS or joint.limit.range == (0, 0):
+            assert other.joint_type == joint.joint_type
+
+    for q in np.random.default_rng(0).uniform(-1, 1, (3, want.num_dofs)):
+        cfg = dict(zip(want.actuated_joint_names, q))
+        poses = got.link_fk(cfg, use_names=True)
+        for name, pose in want.link_fk(cfg, use_names=True).items():
+            np.testing.assert_allclose(poses[name], pose, atol=1e-9, err_msg=name)
+
+    for name, link in want._links.items():
+        inertial = got._links[name].inertial
+        if link.inertial is None:
+            assert inertial is None
+            continue
+        assert inertial.mass == link.inertial.mass
+        np.testing.assert_allclose(inertial.inertia, link.inertial.inertia)
+        np.testing.assert_allclose(inertial.origin.matrix, link.inertial.origin.matrix)
 
 
 BOX = '<collision><geometry><box size="0.1 0.1 0.1"/></geometry></collision>'
