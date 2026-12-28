@@ -5,7 +5,8 @@ on:
     branches: [main, develop, release/v1.4]
     tags: ["v*.*.*"]
   pull_request:
-    branches: [main, develop, release/v1.4]
+    # v*.*.* are release branches: work PRs target them, not main.
+    branches: [main, develop, release/v1.4, "v*.*.*"]
 
 permissions:
   contents: read

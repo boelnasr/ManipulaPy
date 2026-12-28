@@ -62,7 +62,8 @@ python -m sphinx -b html docs/source docs/build/html
 ### CI/CD
 
 - **test.yml** (*CI Tests*): runs on pushes and pull requests to `main`,
-  `develop` and `release/v1.4`, and on `v*.*.*` tags. Hosted NumPy, Torch-CPU, and
+  `develop` and `release/v1.4`, on pull requests to `v*.*.*` release branches,
+  and on `v*.*.*` tags. Hosted NumPy, Torch-CPU, and
   JAX-CPU contracts, the full non-TPU regression suite on Python 3.11–3.14, plus
   CuPy, Torch-CUDA, and JAX-CUDA contracts on the self-hosted GPU runner. Every
   axis runs the public-API freeze; Torch/JAX axes also run gradient contracts.
