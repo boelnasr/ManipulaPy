@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Wrong or missing mass data must not pass silently."""
 
+import types
 import warnings
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -139,7 +140,7 @@ def test_bundled_robots(path, warns):
 
 def _pybullet():
     p = pytest.importorskip("pybullet")
-    if not hasattr(p, "__file__"):  # conftest's stand-in
+    if not isinstance(p, types.ModuleType):  # conftest's stand-in
         pytest.skip("needs the real pybullet")
     return p
 
