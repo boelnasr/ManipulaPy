@@ -1,23 +1,30 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
+Mass data in PyBullet.
+
 PyBullet gives every link without an ``<inertial>`` block 1 kg, also empty
-frames such as ``tool0``, and does not say so. These helpers undo that.
+frames such as ``tool0``. It also sets an inertia to zero when no rigid body can
+have it, which is the case for Franka's own data of ``panda_link4``. These
+helpers put the data of the URDF file back.
 
 Copyright (c) 2025 Mohamed Aboelnasr
 """
 
 import xml.etree.ElementTree as ET  # nosec B405  # types only, never parses
 from pathlib import Path
-from typing import Any, Set, Union
+from typing import Any, Dict, Optional, Union
+
+import numpy as np
 
 from .parser import URDFParser
+from .types import Inertial
 
 
-def links_without_inertial(
+def file_inertials(
     filename: Union[str, Path], search_dir: Union[str, Path]
-) -> Set[str]:
-    """Names of the links that have no ``<inertial>`` block in a URDF file.
+) -> Dict[str, Optional[Inertial]]:
+    """Inertial of every link in a URDF file, None where the file has none.
 
     Args:
         filename: Path of the URDF file.
@@ -25,39 +32,57 @@ def links_without_inertial(
             ``pybullet.setAdditionalSearchPath``.
 
     Returns:
-        The link names; empty if the file is not found.
+        Link name -> inertial; empty if the file is not found.
     """
     paths = [Path(filename), Path(search_dir) / filename]
     path = next((p for p in paths if p.is_file()), None)
     if path is None:
-        return set()
+        return {}
     xml_string = path.read_text(encoding="utf-8")
     try:
         root = URDFParser._safe_fromstring(xml_string)
     except ET.ParseError:
         root = URDFParser._parse_with_recovery(xml_string)
-    links = root.findall("link")
-    return {k.get("name", "") for k in links if k.find("inertial") is None}
+    return {
+        link.get("name", ""): URDFParser._parse_inertial(link.find("inertial"))
+        for link in root.findall("link")
+    }
 
 
-def remove_invented_masses(
+def restore_file_inertials(
     p: Any, robot_id: int, filename: Union[str, Path], search_dir: Union[str, Path]
 ) -> None:
-    """Make the fixed links without mass data of a loaded robot weightless.
+    """Undo what PyBullet changes in the mass data of a loaded robot.
 
-    Moving links keep PyBullet's 1 kg, because it cannot simulate them without
-    mass.
+    Load the robot with ``URDF_USE_INERTIA_FROM_FILE``. Fixed links without mass
+    data become weightless; moving ones keep PyBullet's 1 kg, because it cannot
+    simulate them without mass. An inertia that PyBullet refused gets its
+    diagonal back; its products of inertia cannot be set after loading.
 
     Args:
         p: The ``pybullet`` module.
         robot_id: Body id of the loaded robot.
         filename: The URDF file it was loaded from.
-        search_dir: See :func:`links_without_inertial`.
+        search_dir: See :func:`file_inertials`.
     """
-    no_data = links_without_inertial(filename, search_dir)
-    if not no_data:
+    inertials = file_inertials(filename, search_dir)
+    if not inertials:
         return
     for i in range(p.getNumJoints(robot_id)):
-        info = p.getJointInfo(robot_id, i)
-        if info[2] == p.JOINT_FIXED and info[12].decode() in no_data:
-            p.changeDynamics(robot_id, i, mass=0, localInertiaDiagonal=[0, 0, 0])
+        joint = p.getJointInfo(robot_id, i)
+        name = joint[12].decode()
+        if name not in inertials:
+            continue
+        inertial = inertials[name]
+        if inertial is None:
+            if joint[2] == p.JOINT_FIXED:
+                p.changeDynamics(robot_id, i, mass=0, localInertiaDiagonal=[0, 0, 0])
+            continue
+        info = p.getDynamicsInfo(robot_id, i)
+        if inertial.mass > 0 and inertial.inertia.any() and not any(info[2]):
+            # From the axes of the inertial origin to PyBullet's inertial axes.
+            R = np.reshape(p.getMatrixFromQuaternion(info[4]), (3, 3)).T
+            R = R @ inertial.origin.matrix[:3, :3]
+            diagonal = np.diag(R @ inertial.inertia @ R.T)
+            if (diagonal > 0).all():
+                p.changeDynamics(robot_id, i, localInertiaDiagonal=list(diagonal))

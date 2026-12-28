@@ -191,14 +191,16 @@ class Simulation:
         # Load the ground plane
         self.plane_id = p.loadURDF("plane.urdf")
 
-        from ManipulaPy.urdf._pybullet import remove_invented_masses
+        from ManipulaPy.urdf._pybullet import restore_file_inertials
 
         # Load the robot, enabling self-collision detection if requested
-        load_flags = p.URDF_USE_SELF_COLLISION if self.enable_self_collision else 0
+        load_flags = p.URDF_USE_INERTIA_FROM_FILE
+        if self.enable_self_collision:
+            load_flags |= p.URDF_USE_SELF_COLLISION
         self.robot_id = p.loadURDF(
             self.urdf_file_path, useFixedBase=True, flags=load_flags
         )
-        remove_invented_masses(
+        restore_file_inertials(
             p, self.robot_id, self.urdf_file_path, pybullet_data.getDataPath()
         )
 
@@ -243,18 +245,18 @@ class Simulation:
             # Even if self.robot_id is already set from setup_simulation(),
             # we need to process the URDF to set self.robot and self.dynamics.
             if not (hasattr(self, "robot_id") and self.robot_id is not None):
-                from ManipulaPy.urdf._pybullet import remove_invented_masses
+                from ManipulaPy.urdf._pybullet import restore_file_inertials
 
-                load_flags = (
-                    p.URDF_USE_SELF_COLLISION if self.enable_self_collision else 0
-                )
+                load_flags = p.URDF_USE_INERTIA_FROM_FILE
+                if self.enable_self_collision:
+                    load_flags |= p.URDF_USE_SELF_COLLISION
                 self.robot_id = p.loadURDF(
                     self.urdf_file_path,
                     [0, 0, 0.1],
                     useFixedBase=True,
                     flags=load_flags,
                 )
-                remove_invented_masses(
+                restore_file_inertials(
                     p, self.robot_id, self.urdf_file_path, pybullet_data.getDataPath()
                 )
             # Process the URDF to generate the robot model and dynamics.

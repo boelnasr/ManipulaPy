@@ -198,3 +198,42 @@ def test_simulation_has_the_mass_of_the_file(tmp_path, path):
     for info in frames:
         assert info[0] == 0
         assert info[2] == (0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "universal_robots/ur5e/ur5e.urdf",
+        "kinova/gen3/gen3.urdf",
+        "franka_panda/panda.urdf",
+    ],
+)
+def test_simulation_uses_the_inertias_of_the_file(tmp_path, path):
+    """By default PyBullet estimates them from the collision shapes."""
+    p = _pybullet()
+    from ManipulaPy.sim import Simulation
+
+    path = _without_meshes(DATA / path, tmp_path)
+    links = URDF.load(path)._links
+    client = p.connect(p.DIRECT)
+    try:
+        sim = Simulation(str(path), [(-1, 1)], physics_client=client)
+        sim.setup_simulation()
+        ids = range(p.getNumJoints(sim.robot_id))
+        names = [p.getJointInfo(sim.robot_id, i)[12].decode() for i in ids]
+        infos = [p.getDynamicsInfo(sim.robot_id, i) for i in ids]
+        axes = [np.reshape(p.getMatrixFromQuaternion(i[4]), (3, 3)) for i in infos]
+    finally:
+        p.disconnect(client)
+    for name, info, R in zip(names, infos, axes):
+        inertial = links[name].inertial
+        if inertial is None:
+            continue
+        A = inertial.origin.matrix[:3, :3]
+        got, want = R @ np.diag(info[2]) @ R.T, A @ inertial.inertia @ A.T
+        if name == "panda_link4":
+            # PyBullet refuses this tensor (see IMPOSSIBLE_AT_VENDOR in
+            # test_bundled_robot_data.py); only its diagonal can be restored.
+            want = np.diag(np.diag(want))
+        limit = 1e-3 * np.abs(want).max()
+        np.testing.assert_allclose(got, want, atol=limit, err_msg=name)
