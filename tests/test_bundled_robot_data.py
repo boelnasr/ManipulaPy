@@ -53,6 +53,77 @@ JACO_EFFORT_NM = {
     "kinova/jaco/jaco_7dof.urdf": [40, 80, 40, 40, 20, 20, 20],
 }
 
+ROBOTS = sorted(
+    p.relative_to(DATA).as_posix()
+    for p in DATA.rglob("*.urdf")
+    if "_source" not in p.parts
+)
+
+# Weight in kg from the vendor's datasheet, without controller. Sources:
+#   CRX:       fanuc.co.jp, "FANUC Robot CRX series"
+#   Panda:     Franka datasheet, May 2018: arm 18 (approximate) + hand 0.7
+#   Gen3:      Kinova Gen3 user guide R07, no gripper
+#   Jaco:      Kinova 2018 datasheet with 3 fingers (6 DoF); University of
+#              Waterloo RoboHub (7 DoF, no vendor datasheet found)
+#   iiwa:      KUKA LBR iiwa brochure
+#   Robotiq:   2F-85 / 2F-140 manual, 2021, with coupling
+#   UR:        datasheets; the e-Series weights include the cable
+#   xArm:      UFACTORY technical specifications: arm 12.5 + gripper 0.802
+WEIGHT_KG = {
+    "fanuc_crx/crx5ia.urdf": 25,
+    "fanuc_crx/crx10ia.urdf": 40,
+    "fanuc_crx/crx10ia_l.urdf": 40,
+    "fanuc_crx/crx20ia_l.urdf": 41,
+    "fanuc_crx/crx30ia.urdf": 135,
+    "franka_panda/panda.urdf": 18.7,
+    "kinova/gen3/gen3.urdf": 8.2,
+    "kinova/gen3/gen3_v12.urdf": 8.2,
+    "kinova/jaco/jaco_6dof.urdf": 5.2,
+    "kinova/jaco/jaco_7dof.urdf": 5.5,
+    "kuka_iiwa/iiwa14/iiwa14.urdf": 29.9,
+    "kuka_iiwa/iiwa14/lbr_iiwa_14_r820.urdf": 29.9,
+    "kuka_iiwa/iiwa7/iiwa7.urdf": 23.9,
+    "robotiq/robotiq_2f_140.urdf": 1.025,
+    "robotiq/robotiq_2f_85.urdf": 0.925,
+    "universal_robots/ur10/ur10.urdf": 28.9,
+    "universal_robots/ur10e/ur10e.urdf": 33.5,
+    "universal_robots/ur16e/ur16e.urdf": 33.1,
+    "universal_robots/ur3/ur3.urdf": 11,
+    "universal_robots/ur3e/ur3e.urdf": 11.2,
+    "universal_robots/ur5/ur5.urdf": 18.4,
+    "universal_robots/ur5e/ur5e.urdf": 20.6,
+    "xarm/xarm6_robot.urdf": 12.5,
+    "xarm/xarm6_robot_white.urdf": 12.5,
+    "xarm/xarm6_with_gripper.urdf": 13.302,
+}
+# UR's own models of these two are 12 to 14 % heavier than UR's datasheets, and
+# UR marks their 4 kg base mass as possibly incorrect.
+WEIGHT_TOLERANCE = {
+    "universal_robots/ur10/ur10.urdf": 0.15,
+    "universal_robots/ur5/ur5.urdf": 0.15,
+}
+# No usable per-link data was found for these arms, so their files have none.
+NO_MASS_DATA = ["abb/irb2400.urdf", "fanuc/lrmate200ib.urdf", "fanuc/m16ib.urdf"]
+
+# Wrong today, see issue #149. Each fix must remove its entry here.
+WRONG_WEIGHT = [
+    "franka_panda/panda.urdf",
+    "kuka_iiwa/iiwa14/iiwa14.urdf",
+    "kuka_iiwa/iiwa14/lbr_iiwa_14_r820.urdf",
+    "kuka_iiwa/iiwa7/iiwa7.urdf",
+    "robotiq/robotiq_2f_140.urdf",
+    "robotiq/robotiq_2f_85.urdf",
+    "xarm/xarm6_robot.urdf",
+    "xarm/xarm6_robot_white.urdf",
+    "xarm/xarm6_with_gripper.urdf",
+]
+WRONG_INERTIA = [
+    "kinova/gen3/gen3.urdf",
+    "xarm/xarm6_robot.urdf",
+    "xarm/xarm6_robot_white.urdf",
+    "xarm/xarm6_with_gripper.urdf",
+]
+
 
 # Bundled robots whose meshes a plain URDF.load must find.
 MESH_ROBOTS = [f"fanuc_crx/{name}.urdf" for name in CRX_MODELS] + [
@@ -256,3 +327,46 @@ def test_bundled_meshes_are_found(path):
         assert Path(mesh.filename).is_file(), mesh.filename
     for mesh in collisions:
         assert mesh.vertices is not None and len(mesh.vertices), mesh.filename
+
+
+def _expect_failure(paths, wrong):
+    mark = pytest.mark.xfail(strict=True, raises=AssertionError, reason="issue #149")
+    return [pytest.param(p, marks=mark) if p in wrong else p for p in paths]
+
+
+def _inertials(path):
+    links = ET.parse(DATA / path).getroot().findall("link")
+    return {k.get("name"): k for k in links if k.find("inertial") is not None}
+
+
+def _total_mass(path):
+    links = _inertials(path).values()
+    return sum(float(k.find("inertial/mass").get("value")) for k in links)
+
+
+def test_every_robot_has_a_weight_or_no_mass_data():
+    assert sorted([*WEIGHT_KG, *NO_MASS_DATA]) == ROBOTS
+    assert [p for p in NO_MASS_DATA if _inertials(p)] == []
+
+
+@pytest.mark.parametrize("path", _expect_failure(sorted(WEIGHT_KG), WRONG_WEIGHT))
+def test_total_mass_matches_datasheet(path):
+    tolerance = WEIGHT_TOLERANCE.get(path, 0.10)
+    assert _total_mass(path) == pytest.approx(WEIGHT_KG[path], rel=tolerance)
+
+
+@pytest.mark.parametrize("path", _expect_failure(ROBOTS, WRONG_INERTIA))
+def test_inertias_are_physically_possible(path):
+    wrong = []
+    for name, link in _inertials(path).items():
+        mass = float(link.find("inertial/mass").get("value"))
+        inertia = link.find("inertial/inertia")
+        xx, xy, xz, yy, yz, zz = _numbers(
+            inertia, "ixx", "ixy", "ixz", "iyy", "iyz", "izz", default="0"
+        )
+        # Principal moments in kg m^2, ascending.
+        a, b, c = np.linalg.eigvalsh([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
+        # No body has one moment above the sum of the others; 0.1 % for rounding.
+        if mass <= 0 or a <= 0 or c > 1.001 * (a + b):
+            wrong.append(f"{name}: mass {mass} kg, principal moments {a}, {b}, {c}")
+    assert not wrong, "\n".join(wrong)
