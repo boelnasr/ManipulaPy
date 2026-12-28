@@ -107,22 +107,21 @@ NO_MASS_DATA = ["abb/irb2400.urdf", "fanuc/lrmate200ib.urdf", "fanuc/m16ib.urdf"
 
 # Wrong today, see issue #149. Each fix must remove its entry here.
 WRONG_WEIGHT = [
-    "franka_panda/panda.urdf",
     "kuka_iiwa/iiwa14/iiwa14.urdf",
     "kuka_iiwa/iiwa14/lbr_iiwa_14_r820.urdf",
     "kuka_iiwa/iiwa7/iiwa7.urdf",
     "robotiq/robotiq_2f_140.urdf",
-    "robotiq/robotiq_2f_85.urdf",
-    "xarm/xarm6_robot.urdf",
-    "xarm/xarm6_robot_white.urdf",
-    "xarm/xarm6_with_gripper.urdf",
 ]
-WRONG_INERTIA = [
-    "kinova/gen3/gen3.urdf",
-    "xarm/xarm6_robot.urdf",
-    "xarm/xarm6_robot_white.urdf",
-    "xarm/xarm6_with_gripper.urdf",
-]
+# Franka's published tensor for this link is 9.5 % above what a body can have.
+IMPOSSIBLE_AT_VENDOR = {"panda_link4": 1.10}
+
+# Copies of the vendors' model files, not in the sdist. Commits:
+#   ur_description:       UniversalRobots/Universal_Robots_ROS2_Description d2d53bb
+#   franka_description:   frankarobotics/franka_description 7aeeddc
+#   xarm_description:     xArm-Developer/xarm_ros2 6fb707b
+#   kortex_description:   Kinovarobotics/ros2_kortex b2aa46b
+#   robotiq_description:  robotiq/robotiq-ros cb741dd
+SOURCE = DATA / "_source"
 
 
 # Bundled robots whose meshes a plain URDF.load must find.
@@ -355,8 +354,10 @@ def test_total_mass_matches_datasheet(path):
     assert _total_mass(path) == pytest.approx(WEIGHT_KG[path], rel=tolerance)
 
 
-@pytest.mark.parametrize("path", _expect_failure(ROBOTS, WRONG_INERTIA))
+@pytest.mark.parametrize("path", ROBOTS)
 def test_inertias_are_physically_possible(path):
+    joints = ET.parse(DATA / path).getroot().iter("joint")
+    fixed = {j.find("child").get("link") for j in joints if j.get("type") == "fixed"}
     wrong = []
     for name, link in _inertials(path).items():
         mass = float(link.find("inertial/mass").get("value"))
@@ -367,6 +368,164 @@ def test_inertias_are_physically_possible(path):
         # Principal moments in kg m^2, ascending.
         a, b, c = np.linalg.eigvalsh([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
         # No body has one moment above the sum of the others; 0.1 % for rounding.
-        if mass <= 0 or a <= 0 or c > 1.001 * (a + b):
+        if name in fixed and mass == a == b == c == 0:
+            continue  # an empty frame
+        ratio = IMPOSSIBLE_AT_VENDOR.get(name, 1.001)
+        if mass <= 0 or a <= 0 or c > ratio * (a + b):
             wrong.append(f"{name}: mass {mass} kg, principal moments {a}, {b}, {c}")
     assert not wrong, "\n".join(wrong)
+
+
+def _tensor(xx, xy, xz, yy, yz, zz):
+    return np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]], dtype=float)
+
+
+def _inertial(mass, xyz, rpy, tensor, turn=0):
+    """Mass, centre of mass and inertia in link axes; ``turn``: degrees about z."""
+    (cr, cp, cy), (sr, sp, sy) = np.cos(rpy), np.sin(rpy)
+    x = np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]])
+    y = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]])
+    z = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]])
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    turned = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    axes = turned @ z @ y @ x
+    return float(mass), turned @ np.array(xyz, float), axes @ tensor @ axes.T
+
+
+def _urdf_inertial(link, turn=0):
+    inertia = link.find("inertial/inertia")
+    tensor = _tensor(*_numbers(inertia, "ixx", "ixy", "ixz", "iyy", "iyz", "izz"))
+    pose = _origin(link.find("inertial"))
+    mass = link.find("inertial/mass").get("value")
+    return _inertial(mass, pose[:3], pose[3:], tensor, turn)
+
+
+def _yaml(path):
+    import yaml
+
+    return yaml.safe_load((SOURCE / path).read_text(encoding="utf-8"))
+
+
+def _xacro_links(path):
+    """Links with inertial data; of two variants of one link, the first."""
+    links = {}
+    for link in ET.parse(SOURCE / path).getroot().iter("link"):
+        if link.find("inertial/mass") is not None:
+            links.setdefault(link.get("name").replace("${prefix}", ""), link)
+    return links
+
+
+def _ur_inertials(model):
+    data = _yaml(f"ur_description/config/{model}/physical_parameters.yaml")
+    data = data["inertia_parameters"]
+    # UR's macro models the base as a solid cylinder.
+    base, mass = data["links"]["base"], data["base_mass"]
+    r, h = base["radius"], base["length"]
+    side = mass * (3 * r**2 + h**2) / 12
+    tensor = _tensor(side, 0, 0, side, 0, mass * r**2 / 2)
+    result = {"base_link_inertia": _inertial(mass, [0] * 3, [0] * 3, tensor)}
+    for name, inertia in data["tensor"].items():
+        center = data["center_of_mass"][f"{name}_cog"]
+        turn = data["rotation"][name]
+        result[f"{name}_link"] = _inertial(
+            data[f"{name}_mass"],
+            [center[k] for k in "xyz"],
+            [turn[k] for k in ("roll", "pitch", "yaw")],
+            _tensor(*(inertia[f"i{k}"] for k in ("xx", "xy", "xz", "yy", "yz", "zz"))),
+        )
+    return result
+
+
+def _panda_inertials():
+    links = _yaml("franka_description/robots/fer/inertials.yaml")
+    links.update(_yaml("franka_description/end_effectors/franka_hand/inertials.yaml"))
+    result = {}
+    for name, link in links.items():
+        pose = [[float(x) for x in link["origin"][k].split()] for k in ("xyz", "rpy")]
+        tensor = _tensor(*(link["inertia"][k] for k in "xx xy xz yy yz zz".split()))
+        # Franka turns the right finger's frame by 180 degrees, ours is not turned.
+        turn = 180 if name == "rightfinger" else 0
+        result[f"panda_{name}"] = _inertial(link["mass"], *pose, tensor, turn)
+    return result
+
+
+def _xarm6_inertials():
+    base = _xacro_links("xarm_description/urdf/xarm6/xarm6.urdf.xacro")
+    result = {"link_base": _urdf_inertial(base["link_base"])}
+    links = _yaml("xarm_description/config/link_inertial/xarm6_type6_HT_BR2.yaml")
+    for name, link in links.items():
+        tensor = _tensor(
+            *(link["inertia"][f"i{k}"] for k in "xx xy xz yy yz zz".split())
+        )
+        center = [link["origin"][k] for k in "xyz"]
+        result[name] = _inertial(link["mass"], center, [0] * 3, tensor)
+    return result
+
+
+def _gen3_inertials():
+    # The bracelet's first variant has the vision module, like the bundled mesh.
+    names = {
+        "base_link": "base_link",
+        "shoulder_link": "Shoulder_Link",
+        "half_arm_1_link": "HalfArm1_Link",
+        "half_arm_2_link": "HalfArm2_Link",
+        "forearm_link": "ForeArm_Link",
+        "spherical_wrist_1_link": "Wrist1_Link",
+        "spherical_wrist_2_link": "Wrist2_Link",
+        "bracelet_link": "Bracelet_Link",
+    }
+    links = _xacro_links("kortex_description/arms/gen3/7dof/urdf/gen3_macro.xacro")
+    assert set(links) == set(names)
+    result = {names[k]: _urdf_inertial(link) for k, link in links.items()}
+    # Kinova's end-effector frame has no data; ours says zero, for PyBullet.
+    result["EndEffector_Link"] = _inertial(0, [0] * 3, [0] * 3, np.zeros((3, 3)))
+    return result
+
+
+def _robotiq_85_inertials():
+    # Robotiq's fingers open along x, ours along y: +x is -y in our base frame.
+    # Our left links are turned by a further 180 degrees.
+    names = {
+        "knuckle": "outer_knuckle",
+        "finger": "outer_finger",
+        "inner_knuckle": "inner_knuckle",
+        "finger_tip": "inner_finger",
+    }
+    links = _xacro_links("robotiq_description/urdf/robotiq_2f_85_macro.urdf.xacro")
+    base = links.pop("robotiq_85_base_link")
+    result = {"robotiq_arg2f_base_link": _urdf_inertial(base, -90)}
+    for name, link in links.items():
+        side, part = re.fullmatch(r"robotiq_85_(left|right)_(\w+)_link", name).groups()
+        turn = 90 if side == "left" else -90
+        result[f"{side}_{names[part]}"] = _urdf_inertial(link, turn)
+    return result
+
+
+VENDOR_INERTIALS = {
+    "franka_panda/panda.urdf": _panda_inertials,
+    "kinova/gen3/gen3.urdf": _gen3_inertials,
+    "robotiq/robotiq_2f_85.urdf": _robotiq_85_inertials,
+    "xarm/xarm6_robot.urdf": _xarm6_inertials,
+    "xarm/xarm6_robot_white.urdf": _xarm6_inertials,
+    "xarm/xarm6_with_gripper.urdf": _xarm6_inertials,
+    **{
+        f"universal_robots/{m}/{m}.urdf": lambda m=m: _ur_inertials(m)
+        for m in ["ur3", "ur3e", "ur5", "ur5e", "ur10", "ur10e", "ur16e"]
+    },
+}
+
+
+@pytest.mark.skipif(not SOURCE.is_dir(), reason="vendor sources are not in the sdist")
+@pytest.mark.parametrize("path", sorted(VENDOR_INERTIALS))
+def test_inertials_match_vendor(path):
+    want = VENDOR_INERTIALS[path]()
+    # UFACTORY's gripper data is not in our copy of the vendor files.
+    ours = {
+        k: v for k, v in _inertials(path).items() if k in want or "xarm" not in path
+    }
+    assert set(ours) == set(want)
+    for name, link in ours.items():
+        for got, expected in zip(_urdf_inertial(link), want[name]):
+            np.testing.assert_allclose(
+                got, expected, rtol=1e-6, atol=1e-9, err_msg=name
+            )

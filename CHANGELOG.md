@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Wrong or missing masses and inertias in 13 bundled robot files** (#149).
+  They now match the vendors' published models. Forward and inverse kinematics
+  do not change. Mass matrix, gravity, inverse and forward dynamics do: recompute
+  stored torques and check the gains of any controller that uses them.
+  - Franka Panda had no mass data, so the dynamics used 1 kg per moving link.
+    Gravity torques change by up to 15 Nm.
+  - UR3e, UR5e and UR10e had the masses of the UR3, UR5 and UR10. All seven UR
+    files had wrong centres of mass. Gravity torques change by up to 1.6 Nm
+    (UR3, UR3e, UR5), 8 Nm (UR5e, UR16e) and 11 Nm (UR10, UR10e).
+  - The three xArm6 files were 1.7 kg too light, and one inertia was not
+    physically possible. Gravity torques change by up to 6 Nm.
+  - Kinova Gen3 (`gen3.urdf`): gravity torques change by up to 2.4 Nm.
+  - Robotiq 2F-85 had mass data for its base only: 0.23 kg, now 0.92 kg.
+
 ## [1.5.1] — 2026-12-24
 
 ### Added
