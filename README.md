@@ -33,6 +33,7 @@ Most Python robotics packages cover one slice well — kinematics, simulation, o
 - **Differentiable, on four backends** — the same kinematics and dynamics run on NumPy, CuPy, PyTorch, or JAX behind one dispatch API. Under PyTorch and JAX the core math is autodiff-safe, so `∂FK/∂θ` and `∂(inverse dynamics)/∂θ` come straight from `torch.autograd` or `jax.grad` — no finite differences, no second implementation to keep in sync.
 - **CPU by default** — choose [JAX on TPU v5e](#tpu-with-jax) for kinematics and dynamics, or [CuPy on CUDA](#gpu-acceleration) for trajectory generation. The planner uses CUDA only when you select CuPy and set an integer `cuda_threshold`. Trajectory dynamics stay on the CPU.
 - **Production-ready URDF** — native NumPy 2.0–compatible parser with `package://`, `file://`, and ROS package discovery built in.
+- **[URDF physics checks](docs/source/api/urdf.rst)** — inspect mass, inertia, joint limits and mesh references with `python -m ManipulaPy.urdf robot.urdf`. Use `robot.to_manipulator_dynamics(strict=True)` to reject unreliable chain dynamics.
 - **25 bundled robots** — Universal Robots, Fanuc, KUKA, Kinova, Franka, UFactory, Robotiq, ABB. Load any of them by name.
 
 ---

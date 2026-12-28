@@ -146,22 +146,75 @@ Simulation Class
 Constructor Parameters
 ^^^^^^^^^^^^^^^^^^^^^^
 
-.. py:method:: __init__(urdf_file_path, joint_limits, torque_limits=None, time_step=0.01, real_time_factor=1.0, physics_client=None, enable_self_collision=False, disable_pairs=None)
+.. py:method:: __init__(urdf_file_path, joint_limits, torque_limits=None, time_step=0.01, real_time_factor=1.0, physics_client=None, enable_self_collision=False, disable_pairs=None, *, strict=False, joint_names=None, velocity_limits=None)
    :no-index:
 
    Initialize the simulation environment.
 
    :param str urdf_file_path: Path to the robot's URDF file
    :param list joint_limits: List of (min, max) tuples for each joint in radians
-   :param list torque_limits: Optional list of (min, max) torques in N⋅m. If None, uses unlimited torques
+   :param list torque_limits: Optional list of (min, max) torques in N⋅m. If None, uses the ``effort`` limits of the URDF. They can only lower the URDF limits, not raise them
    :param float time_step: Physics simulation time step in seconds (default: 0.01)
    :param float real_time_factor: Playback speed multiplier (1.0 = real-time, 0.5 = half-speed)
    :param int physics_client: Existing PyBullet client ID, or None to create a new client (GUI, falling back to DIRECT when no display is available)
    :param bool enable_self_collision: When True, passes PyBullet's ``URDF_USE_SELF_COLLISION`` flag to ``loadURDF``, enabling self-contact detection (default: False)
    :param list disable_pairs: Optional list of ``(link_name_a, link_name_b)`` tuples whose collision response is disabled via ``setCollisionFilterPair`` after loading (default: None)
+   :param bool strict: Reject a model or command that does not fit, see `Strict Mode`_ (default: False)
+   :param list joint_names: Names of all moving joints, in the order used for commands, readings and limits (default: PyBullet order, or the order of the URDF file in strict mode)
+   :param list velocity_limits: Optional maximum speed per joint in rad/s (m/s for a sliding joint). They can only lower the URDF limits
 
    :raises ImportError: If pybullet is not installed
    :raises pybullet.error: If PyBullet cannot load the URDF file
+   :raises ValueError: In strict mode, if the model fails a check
+
+Strict Mode
+^^^^^^^^^^^
+
+.. code-block:: python
+
+   sim = Simulation("robot.urdf", joint_limits, strict=True)
+
+.. list-table::
+   :header-rows: 1
+   :widths: 44 28 28
+
+   * - Problem
+     - Default
+     - ``strict=True``
+   * - Command that is NaN, infinite or has the wrong length
+     - ``ValueError``
+     - ``ValueError``
+   * - Position outside the limits
+     - Clipped, warns once
+     - ``ValueError``
+   * - Trajectory faster than the velocity limits
+     - Motors lag behind, warns once
+     - ``ValueError``
+   * - Joint without an ``effort`` limit
+     - 1000 N·m or N, warns once
+     - ``ValueError``
+   * - ``joint_limits`` that do not match the moving joints
+     - URDF limits, warns once
+     - ``ValueError``
+   * - Controller and simulation with a different joint order
+     - Warns
+     - ``ValueError``
+   * - File that is not valid XML
+     - ``ValueError``
+     - ``ValueError``
+   * - File that cannot be checked, such as one with ``.xacro`` in its name
+     - Loads without applying the URDF limits, warns once
+     - ``ValueError``
+   * - Mimic joints, missing mass data or collision geometry
+     - Loads
+     - ``ValueError``
+
+Passing ``joint_names`` also makes wrong limits, positions and joint orders an
+error, and passing ``velocity_limits`` does so for a trajectory that is too fast.
+Strict mode rejects 9 of the 28 bundled robot files: the three without mass
+data, the four with mimic joints (Panda, both Robotiq grippers, xArm6 with
+gripper) and the two of the iiwa 14, whose published inertias are not quite
+physical. The Jaco files need ``joint_limits`` that include the fingers. Strict mode checks the model. It does not make a robot safe.
 
 Core Simulation Methods
 ^^^^^^^^^^^^^^^^^^^^^^^
