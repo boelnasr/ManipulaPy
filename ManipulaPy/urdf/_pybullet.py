@@ -6,11 +6,13 @@ What PyBullet changes in, or leaves out of, a URDF file.
 PyBullet gives every link without an ``<inertial>`` block 1 kg, also empty
 frames such as ``tool0``. It also sets an inertia to zero when no rigid body can
 have it, which is the case for Franka's own data of ``panda_link4``. It does not
-report mimic joints. These helpers put the data of the URDF file back.
+report mimic joints, and does not look for the package of a ``package://`` mesh.
+These helpers put the data of the URDF file back and find the meshes.
 
 Copyright (c) 2025 Mohamed Aboelnasr
 """
 
+import tempfile
 import xml.etree.ElementTree as ET  # nosec B405  # types only, never parses
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
@@ -18,6 +20,7 @@ from typing import Any, Dict, Optional, Union
 import numpy as np
 
 from .parser import URDFParser
+from .resolver import PackageResolver
 from .types import Inertial, JointMimic
 
 
@@ -34,6 +37,43 @@ def _read(
         return URDFParser._safe_fromstring(xml_string)
     except ET.ParseError:
         return URDFParser._parse_with_recovery(xml_string)
+
+
+def load_urdf(p: Any, filename: Union[str, Path], *args: Any, **kwargs: Any) -> int:
+    """``p.loadURDF`` that finds ``package://`` meshes the way ``URDF.load`` does.
+
+    PyBullet gets a temporary copy of the file with absolute mesh paths. A file
+    without such meshes, or one that is not found as given, is passed on as it is.
+
+    Args:
+        p: The ``pybullet`` module.
+        filename: Path of the URDF file.
+        *args: Passed on to ``p.loadURDF``.
+        **kwargs: Passed on to ``p.loadURDF``.
+
+    Returns:
+        Body id of the loaded robot.
+    """
+    path = Path(filename).resolve()
+    root = _read(path, path.parent)
+    meshes = [] if root is None else root.findall(".//mesh")
+    if not any(m.get("filename", "").startswith("package://") for m in meshes):
+        return p.loadURDF(str(filename), *args, **kwargs)
+    resolver = PackageResolver.for_urdf(path)
+    resolver.add_search_path(path.parent)
+    for mesh in meshes:
+        name = mesh.get("filename", "")
+        found = resolver.resolve(name) if name.startswith("package://") else name
+        if not Path(found).is_absolute():
+            # PyBullet looks in the folders above the file, which the copy leaves.
+            relative = name.replace("package://", "", 1)
+            places = (folder / relative for folder in path.parents)
+            found = str(next((f for f in places if f.is_file()), found))
+        mesh.set("filename", found)
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder) / path.name
+        ET.ElementTree(root).write(copy, encoding="utf-8", xml_declaration=True)
+        return p.loadURDF(str(copy), *args, **kwargs)
 
 
 def file_inertials(

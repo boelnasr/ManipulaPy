@@ -52,6 +52,7 @@ from . import utils
 from .dynamics import ManipulatorDynamics
 from .kinematics import SerialManipulator
 from .urdf import URDF, Scene, URDFModifier, validate_urdf
+from .urdf._pybullet import load_urdf
 
 
 class URDFToSerialManipulator:
@@ -246,7 +247,7 @@ class URDFToSerialManipulator:
 
         try:
             # Load the URDF in PyBullet
-            robot_id = p.loadURDF(self.urdf_name, useFixedBase=True)
+            robot_id = load_urdf(p, self.urdf_name, useFixedBase=True)
 
             limits_by_name = {}
 

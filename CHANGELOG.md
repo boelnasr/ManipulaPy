@@ -39,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the centre of mass and not to the link frame. Continuous joints were limited to
   0, mimic joints moved on their own, and inertias were PyBullet's estimates. Both
   backends now give the same robot. The default backend was not affected.
+- **`Simulation` could not load most bundled robots.** PyBullet does not look for
+  the package of a `package://` mesh, so 20 of 28 stopped with "Cannot load URDF
+  file", among them all UR models, the Panda and the iiwas. `Simulation`,
+  `use_pybullet_limits=True` and `backend="pybullet"` now find meshes the same way
+  as `URDF.load`.
 - **Simulated robots had the wrong inertias.** `Simulation` ignored the inertias
   in the URDF and let PyBullet estimate them from the collision shapes, up to 89 %
   too high for the last joint of a Panda. It now uses the values of the file.
