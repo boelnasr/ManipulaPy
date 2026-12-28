@@ -228,10 +228,10 @@ Torque Limits
 
 .. warning::
 
-   The ``effort`` limits in a URDF are read but not applied. Without
-   ``torque_limits``, the trajectory planner and the MPC controller do not limit
-   torques, and ``Simulation`` lets each motor use up to 1000 N·m (N for a sliding
-   joint). Some files also have placeholder values: ``0`` for the bundled ABB and
+   The trajectory planner and the MPC controller do not apply the ``effort``
+   limits of a URDF. Without ``torque_limits`` they do not limit torques.
+   ``Simulation`` does apply them. For a joint without an effort limit it warns
+   and allows 1000 N·m (N for a sliding joint). Some files also have placeholder values: ``0`` for the bundled ABB and
    FANUC LR Mate / M-16iB robots.
 
 Pass the limits yourself after checking them against the data sheet:
@@ -476,9 +476,11 @@ URDF File Requirements
 
 For optimal results, ensure your URDF file has:
 
-1. **Proper inertial properties** for all moving links. Without them the
-   dynamics assume 1 kg per link and warn. Do not send torques computed from
-   such a model to a robot
+1. **Proper inertial properties** for each moving body. If the entire body
+   lacks inertial data, dynamics assumes 1 kg at the joint and warns.
+   Use ``URDFToSerialManipulator("robot.urdf", strict=True)`` to reject
+   unreliable dynamics. For a report covering all branches, see
+   :doc:`../api/urdf`.
 
 2. **Realistic joint limits** defined
 

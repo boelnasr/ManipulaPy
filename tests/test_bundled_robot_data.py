@@ -67,7 +67,7 @@ ROBOTS = sorted(
 #   Jaco:      Kinova 2018 datasheet with 3 fingers (6 DoF); University of
 #              Waterloo RoboHub (7 DoF, no vendor datasheet found)
 #   iiwa:      KUKA LBR iiwa brochure
-#   Robotiq:   2F-85 / 2F-140 manual, 2021, with coupling
+#   Robotiq:   2019 e-Series manual section 6.2.3, with coupling (see MANIFEST.md)
 #   UR:        datasheets; the e-Series weights include the cable
 #   xArm:      UFACTORY technical specifications: arm 12.5 + gripper 0.802
 WEIGHT_KG = {
@@ -290,6 +290,20 @@ def test_jaco_effort_limits_match_kinova(path):
     assert got == JACO_EFFORT_NM[path]
 
 
+@pytest.mark.parametrize("path", sorted(JACO_EFFORT_NM))
+def test_jaco_collision_meshes_cover_only_physical_links(path):
+    robot = URDF.load(DATA / path, load_meshes=False)
+    tip = f"{robot.name}_end_effector"
+    frames = {"world", "root", tip}
+    assert {link.name for link in robot.links if not link.collisions} == frames
+    assert {j.child for j in robot.joints if not j.is_actuated} >= {"root", tip}
+    # One base, the arm (including hand) and three two-link fingers.
+    shapes = [shape for link in robot.links for shape in link.collisions]
+    assert len(shapes) == 1 + len(JACO_EFFORT_NM[path]) + 6
+    assert all(isinstance(shape.geometry, Mesh) for shape in shapes)
+    assert not robot.validate_physics(check_meshes=False).collision_issues
+
+
 def test_gen3_v12_ranges_match_kinova():
     # Radians, exactly as in Kinovarobotics/ros2_kortex.
     limits = [j.find("limit") for j in _moving_joints("kinova/gen3/gen3_v12.urdf")]
@@ -346,15 +360,54 @@ def test_catalogue_says_which_mass_data_is_missing(capsys):
     estimated = ["kuka_iiwa/iiwa7/iiwa7.urdf"]
     assert sorted(noted) == sorted(NO_MASS_DATA + WRONG_WEIGHT + estimated)
     assert all(noted[path].startswith("none") for path in NO_MASS_DATA)
+    assert "CAD estimate" in noted[estimated[0]]
+    assert ManipulaPy_data.get_robot_info("iiwa7")["mass_data_status"] == "estimated"
     ManipulaPy_data.print_robot_catalog()
     printed = capsys.readouterr().out
     assert all(f"Mass data: {note}" in printed for note in noted.values())
+
+
+def test_robotiq_140_catalogue_reports_the_actual_mass_gap():
+    # Keep the catalogue accurate even while the datasheet check below fails.
+    info = ManipulaPy_data.get_robot_info("robotiq_2f_140")
+    path = info["urdf"]
+    assert info["expected_mass_kg"] == WEIGHT_KG[path]
+    assert info["mass_data_status"] == "incomplete"
+    assert "incomplete" in info["mass_data"]
+    assert f"{_total_mass(path):.3f} kg" in info["mass_data"]
+    assert f"{WEIGHT_KG[path]:.3f} kg with coupling" in info["mass_data"]
 
 
 @pytest.mark.parametrize("path", _expect_failure(sorted(WEIGHT_KG), WRONG_WEIGHT))
 def test_total_mass_matches_datasheet(path):
     tolerance = WEIGHT_TOLERANCE.get(path, 0.10)
     assert _total_mass(path) == pytest.approx(WEIGHT_KG[path], rel=tolerance)
+
+
+@pytest.mark.parametrize("path", ROBOTS)
+def test_runtime_report_surfaces_known_data_gaps(path):
+    """A vendor exception in the catalogue tests must stay visible on import."""
+    report = URDF.load(DATA / path).validate_physics(
+        expected_mass=WEIGHT_KG.get(path),
+        mass_tolerance=WEIGHT_TOLERANCE.get(path, 0.10),
+        check_meshes=False,
+    )
+    expected = set()
+    if path in NO_MASS_DATA:
+        expected.add("massless_body")
+    if path in IMPOSSIBLE_AT_VENDOR:
+        expected.add("inertia_triangle")
+    if path in WRONG_WEIGHT:
+        expected.add("incomplete_mass_data")
+    assert {issue.code for issue in report.dynamics_errors} == expected
+    assert {
+        issue.element_name
+        for issue in report.issues
+        if issue.code == "inertia_triangle"
+    } == set(IMPOSSIBLE_AT_VENDOR.get(path, {}))
+    assert any(i.code == "mass_mismatch" for i in report.warnings) == (
+        path in WRONG_WEIGHT
+    )
 
 
 @pytest.mark.parametrize("path", ROBOTS)

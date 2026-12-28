@@ -134,7 +134,8 @@ ROBOT_DATABASE: Dict[str, Dict] = {
         'reach': '800 mm',
         'urdf': 'kuka_iiwa/iiwa7/iiwa7.urdf',
         'description': '7-DOF collaborative robot with torque sensors',
-        'mass_data': 'CAD estimate, not measured',
+        'mass_data': 'CAD estimate from lbr-stack, not measured',
+        'mass_data_status': 'estimated',
     },
     'iiwa14': {
         'name': 'KUKA LBR iiwa 14 R820',
@@ -312,13 +313,29 @@ ROBOT_DATABASE: Dict[str, Dict] = {
         'reach': '140 mm stroke',
         'urdf': 'robotiq/robotiq_2f_140.urdf',
         'description': 'Adaptive parallel gripper, 140mm stroke',
-        'mass_data': 'incomplete, 0.36 kg of about 1.03 kg',
+        'mass_data': 'incomplete, 0.364 kg modelled vs 1.025 kg with coupling',
+        'mass_data_status': 'incomplete',
+        'expected_mass_kg': 1.025,
     },
 }
 
 # =============================================================================
 # Public API Functions
 # =============================================================================
+
+
+def _mass_data_note(filename: Path) -> Optional[Tuple[str, str]]:
+    """Match catalogue notes by bundled path, never by a user-supplied robot name."""
+    try:
+        relative = filename.resolve().relative_to(_MODULE_PATH.resolve())
+    except ValueError:
+        return None
+    for info in ROBOT_DATABASE.values():
+        status = info.get("mass_data_status")
+        if status and relative == Path(info["urdf"]):
+            note = f"{info['name']} mass data: {info['mass_data']}"
+            return f"{status}_mass_data", note
+    return None
 
 
 def get_robot_urdf(robot_name: str) -> str:

@@ -69,6 +69,8 @@ class URDFParser:
         load_meshes: bool = False,
         mesh_dir: Optional[Path] = None,
         package_map: Optional[Dict[str, Union[str, Path]]] = None,
+        *,
+        expanded_only: bool = False,
     ) -> "URDF":
         """
         Parse URDF from file.
@@ -78,11 +80,12 @@ class URDFParser:
             load_meshes: Whether to load mesh geometry
             mesh_dir: Base directory for mesh file resolution
             package_map: Optional mapping of package names to paths
+            expanded_only: Require well-formed XML without Xacro expansion.
 
         Returns:
             URDF object
         """
-        from .core import URDF
+        from ..ManipulaPy_data import _mass_data_note
         from .resolver import PackageResolver
 
         path = Path(filename).resolve()
@@ -91,6 +94,10 @@ class URDFParser:
             raise FileNotFoundError(f"URDF file not found: {path}")
 
         # Handle xacro files
+        if expanded_only and ".xacro" in path.name.lower():
+            raise ValueError(
+                "Provide an expanded URDF. This checker does not run Xacro."
+            )
         if path.suffix.lower() in (".xacro", ".urdf.xacro") or ".xacro" in path.name:
             from .xacro import XacroProcessor
 
@@ -109,13 +116,16 @@ class URDFParser:
         if mesh_dir:
             resolver.add_search_path(mesh_dir)
 
-        return cls.parse_string(
+        robot = cls.parse_string(
             xml_string,
             base_path=path.parent,
             mesh_dir=mesh_dir,
             load_meshes=load_meshes,
             filename_handler=resolver.create_handler(),
+            expanded_only=expanded_only,
         )
+        robot._mass_data_note = _mass_data_note(path)
+        return robot
 
     @classmethod
     def parse_string(
@@ -125,6 +135,8 @@ class URDFParser:
         mesh_dir: Optional[Path] = None,
         load_meshes: bool = False,
         filename_handler: Optional[Callable[[str], str]] = None,
+        *,
+        expanded_only: bool = False,
     ) -> "URDF":
         """
         Parse URDF from XML string.
@@ -135,6 +147,7 @@ class URDFParser:
             mesh_dir: Directory for mesh files
             load_meshes: Whether to load mesh geometry
             filename_handler: Optional custom filename resolver
+            expanded_only: Reject malformed XML and unexpanded Xacro elements.
 
         Returns:
             URDF object
@@ -145,11 +158,20 @@ class URDFParser:
         try:
             root = cls._safe_fromstring(xml_string)
         except ET.ParseError as e:
+            if expanded_only:
+                raise ValueError(f"Malformed URDF XML: {e}") from e
             logger.warning(f"XML parse error, attempting recovery: {e}")
             root = cls._parse_with_recovery(xml_string)
 
         if root.tag != "robot":
             raise ValueError(f"Expected <robot> root element, got <{root.tag}>")
+        if expanded_only and any(
+            element.tag.startswith(
+                ("{http://www.ros.org/wiki/xacro}", "{http://ros.org/wiki/xacro}")
+            )
+            for element in root.iter()
+        ):
+            raise ValueError("Expand Xacro elements before validating the URDF.")
 
         name = root.get("name", "robot")
 
@@ -346,13 +368,13 @@ class URDFParser:
     # ==================== Element Parsers ====================
 
     @classmethod
-    def _parse_origin(cls, elem: Optional[ET.Element]) -> Origin:
+    def _parse_origin(cls, elem: Optional[ET.Element], *, context: str = "") -> Origin:
         """Parse an ``<origin>`` element into an Origin.
 
         Args:
-            elem: The ``<origin>`` XML element, or None. When None (or when its
-                ``xyz``/``rpy`` attributes fail to parse) a default Origin is
-                returned.
+            elem: The ``<origin>`` XML element, or None for the identity.
+            context: Reject malformed transforms for joints and inertials.
+                Visual and collision geometry retain the legacy fallback.
 
         Returns:
             Origin: Origin with ``xyz`` translation (meters) and ``rpy`` Euler
@@ -367,7 +389,14 @@ class URDFParser:
         try:
             xyz = np.array([float(x) for x in xyz_str.split()], dtype=np.float64)
             rpy = np.array([float(x) for x in rpy_str.split()], dtype=np.float64)
-        except (ValueError, TypeError):
+            if xyz.size != 3 or rpy.size != 3:
+                raise ValueError("Expected three coordinates")
+        except (ValueError, TypeError) as exc:
+            if context:
+                raise ValueError(
+                    f"Invalid {context} origin: expected three numbers each for "
+                    f"xyz={xyz_str!r} and rpy={rpy_str!r}"
+                ) from exc
             logger.warning(f"Failed to parse origin: xyz={xyz_str}, rpy={rpy_str}")
             return Origin()
 
@@ -414,7 +443,7 @@ class URDFParser:
         if elem is None:
             return None
 
-        origin = cls._parse_origin(elem.find("origin"))
+        origin = cls._parse_origin(elem.find("origin"), context="inertial")
 
         mass_elem = elem.find("mass")
         mass = float(mass_elem.get("value", 0)) if mass_elem is not None else 0.0
@@ -584,12 +613,33 @@ class URDFParser:
             Collision: Collision with name, origin and geometry.
         """
         name = elem.get("name", "")
-        origin = cls._parse_origin(elem.find("origin"))
-        geometry = cls._parse_geometry(
-            elem.find("geometry"), filename_handler, load_mesh
+        # Preserve the legacy fallback for consumers that only need FK, but
+        # let physics validation distinguish defaults from actual dimensions.
+        problem = ""
+        try:
+            origin = cls._parse_origin(elem.find("origin"), context="collision")
+        except ValueError as exc:
+            problem = str(exc)
+            origin = Origin()
+        node = elem.find("geometry")
+        geometry = cls._parse_geometry(node, filename_handler, load_mesh)
+        if len(elem.findall("geometry")) != 1 or node is None or len(node) != 1:
+            problem = "Expected exactly one shape per <collision>"
+        else:
+            required = {
+                "box": ("size",),
+                "sphere": ("radius",),
+                "cylinder": ("radius", "length"),
+                "mesh": ("filename",),
+            }
+            shape = node[0]
+            for attr in required.get(shape.tag, ()):
+                if not shape.get(attr, "").strip():
+                    problem = f"Missing {attr} on <{shape.tag}>"
+                    break
+        return Collision(
+            name=name, origin=origin, geometry=geometry, _parse_error=problem
         )
-
-        return Collision(name=name, origin=origin, geometry=geometry)
 
     @classmethod
     def _parse_link(
@@ -801,7 +851,7 @@ class URDFParser:
         if not parent or not child:
             raise ValueError(f"Joint '{name}' missing parent or child link attribute")
 
-        origin = cls._parse_origin(elem.find("origin"))
+        origin = cls._parse_origin(elem.find("origin"), context=f"joint '{name}'")
 
         # Parse axis
         axis_elem = elem.find("axis")

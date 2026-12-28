@@ -776,6 +776,7 @@ class TestTrajectoryExecution:
     def test_simulate_robot_motion(self) -> None:
         """Test robot motion simulation"""
         sim = Simulation("test.urdf", [(-1, 1)])
+        sim.non_fixed_joints = [0]
 
         trajectory = [[0.0], [0.5], [1.0]]
         final_pos = sim.simulate_robot_motion(trajectory)

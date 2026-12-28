@@ -116,13 +116,18 @@ In Python, `get_robot_info(name).get('mass_data')` gives the same note.
 - **panda** (alias: franka_panda) - 7-DOF, 3 kg payload, 855 mm reach
 
 ### KUKA (2 models)
-- **iiwa7** - 7-DOF, 7 kg payload, 800 mm reach. Mass data: CAD estimate, not measured
+- **iiwa7** - 7-DOF, 7 kg payload, 800 mm reach. The [lbr-stack CAD estimate](https://github.com/lbr-stack/lbr_iiwa7_r800_description/blob/88bd934/urdf/lbr_iiwa7_r800_macro.xacro) totals 23.9 kg. Agreement with the brochure does not establish the accuracy of individual link masses, centres of mass or inertias.
 - **iiwa14** (alias: kuka_iiwa) - 7-DOF, 14 kg payload, 820 mm reach
 
 ### Kinova (3 models)
 - **gen3** (alias: kinova_gen3) - 7-DOF, 4 kg payload, 902 mm reach
 - **jaco_6dof** - 6-DOF, 1.6 kg payload, 900 mm reach
 - **jaco_7dof** - 7-DOF, 1.6 kg payload, 900 mm reach
+
+Both Jaco files omit zero-size collision boxes on the fixed `root` and
+`*_end_effector` frames. Kinova defines these as an [empty root](https://github.com/Kinovarobotics/kinova-ros/blob/924781d/kinova_description/urdf/j2s6s300_standalone.xacro)
+and a [virtual link](https://github.com/Kinovarobotics/kinova-ros/blob/924781d/kinova_description/urdf/kinova_common.xacro).
+The base, arm, hand and fingers retain their collision meshes.
 
 ### Fanuc (7 models)
 - **fanuc_lrmate** - LR Mate 200iB, 6-DOF, 5 kg payload, 704 mm reach. **No mass data**
@@ -142,7 +147,16 @@ In Python, `get_robot_info(name).get('mass_data')` gives the same note.
 
 ### Robotiq (2 models)
 - **robotiq_2f_85** - 2F-85 adaptive gripper, 85 mm stroke
-- **robotiq_2f_140** - 2F-140 adaptive gripper, 140 mm stroke. Mass data: incomplete, 0.36 kg of about 1.03 kg
+- **robotiq_2f_140** - 2F-140 adaptive gripper, 140 mm stroke. **Incomplete mass data.** The links total 0.364 kg. Do not use these inertials to compute the load on a robot wrist.
+
+The mass tests use the [2019 e-Series manual, section 6.2.3](https://assets.robotiq.com/website-assets/support_documents/document/2F-85_2F-140_Instruction_Manual_e-Series_PDF_20190227.pdf#page=124).
+It gives 0.925 kg for the 2F-85 and 1.025 kg for the 2F-140, each with coupling.
+The [2021 manual](https://assets.robotiq.com/website-assets/support_documents/document/2F-85_2F-140_General_PDF_20210623.pdf#page=82)
+gives 0.921 kg and 1.013 kg respectively. Both editions describe whole assemblies.
+Robotiq's [2F-140 base](https://github.com/robotiq/robotiq-ros/blob/cb741dd/grippers/robotiq_description/urdf/robotiq_2f_140_macro.urdf.xacro)
+and [finger links](https://github.com/robotiq/robotiq-ros/blob/cb741dd/grippers/robotiq_description/urdf/robotiq_2f_140.xacro)
+total 0.715 kg and use different link frames. These sources leave the distribution
+of the remaining mass unresolved. The datasheet check stays open under [issue #149](https://github.com/boelnasr/ManipulaPy/issues/149).
 
 ---
 

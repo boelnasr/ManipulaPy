@@ -89,6 +89,9 @@ class URDFToSerialManipulator:
         backend: str = "builtin",
         load_meshes: bool = False,
         validate: bool = False,
+        *,
+        strict: bool = False,
+        tip_link: Optional[str] = None,
     ) -> None:
         """
         Initializes the object with the given urdf_name.
@@ -100,9 +103,16 @@ class URDFToSerialManipulator:
             backend (str): Parser backend - "builtin" (default) or "pybullet"
             load_meshes (bool): Whether to load mesh geometry. Default False.
             validate (bool): Whether to validate URDF structure. Default False.
+            strict (bool): Reject a default tip behind mimic joints and
+                unreliable mass and inertia data on the dynamics chain.
+                Independent of structural validation. Default False.
+            tip_link (str): Select an explicit end effector whose chain has
+                no mimic joints. Defaults to the robot's end effector.
         """
         self.urdf_name = str(urdf_name)
         self.backend = backend
+        self._tip_link = tip_link
+        self._strict = strict
         self.robot = URDF.load(urdf_name, backend=backend, load_meshes=load_meshes)
 
         # Optionally validate
@@ -135,7 +145,6 @@ class URDFToSerialManipulator:
                 self.robot_data["joint_limits"] = pyb_joint_limits
 
         # 3. Create SerialManipulator and dynamics
-        self.robot._check_inertials(self.robot_data["joint_names"], stacklevel=2)
         self.serial_manipulator = self.initialize_serial_manipulator()
         self.dynamics = self.initialize_manipulator_dynamics()
 
@@ -184,7 +193,9 @@ class URDFToSerialManipulator:
             dict: Robot kinematic/dynamic parameters
         """
         # Use native parser's screw axis extraction
-        params = self.robot.extract_screw_axes()
+        params = self.robot._extract_screw_axes(
+            self._tip_link, strict=self._strict, for_dynamics=True, stacklevel=4
+        )
 
         return {
             "M": params["M"],
@@ -528,8 +539,7 @@ class URDFToSerialManipulator:
         Returns:
             (N, 4, 4) array of end-effector transforms
         """
-        ee_name = self.robot.end_effector_link.name
-        return self.batch_forward_kinematics(cfgs, link_name=ee_name)
+        return self.batch_forward_kinematics(cfgs, link_name=self.end_effector_name)
 
     def jacobian(
         self,
@@ -604,6 +614,8 @@ class URDFToSerialManipulator:
     @property
     def end_effector_name(self) -> str:
         """Name of the end-effector link."""
+        if self._tip_link is not None:
+            return self._tip_link
         return self.robot.end_effector_link.name
 
     @property
