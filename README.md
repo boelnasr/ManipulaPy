@@ -432,7 +432,9 @@ UR3 / UR5 / UR10 / UR3e / UR5e / UR10e / UR16e · Fanuc LR Mate 200iB, M-16iB, C
   <img src="https://raw.githubusercontent.com/boelnasr/ManipulaPy/main/docs/source/_static/gifs/robot_zoo.gif" alt="UR5, Panda, iiwa14, and xArm6 in PyBullet — bundled URDFs rendered via ManipulaPy.urdf.PackageResolver" width="540">
 </p>
 
-Every model loads through `ManipulaPy.urdf.URDF.load(...)` without a ROS workspace. Mesh files are in the repository, not in the PyPI package, so clone it to show a robot or check it for collisions.
+Every model loads through `ManipulaPy.urdf.URDF.load(...)` without a ROS workspace. Mesh files are in the repository, not in the PyPI package, so clone it to show a robot, check it for collisions or simulate it.
+
+Three models have no mass data, so only their kinematics are usable: ABB IRB 2400, Fanuc LR Mate 200iB and M-16iB. The data of the Robotiq 2F-140 is incomplete, and that of the iiwa7 is a CAD estimate.
 
 ```python
 from ManipulaPy.ManipulaPy_data import list_robots, print_robot_catalog

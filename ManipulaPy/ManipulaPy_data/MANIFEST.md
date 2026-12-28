@@ -99,6 +99,10 @@ The last six hold only the files that the masses and inertias of our URDFs come 
 
 ## 🤖 Available Robots
 
+"No mass data" means that the vendor publishes none that we know of. Kinematics
+work, but gravity, mass matrix, inverse and forward dynamics are not meaningful.
+In Python, `get_robot_info(name).get('mass_data')` gives the same note.
+
 ### Universal Robots (7 models)
 - **ur3** - 6-DOF, 3 kg payload, 500 mm reach
 - **ur5** - 6-DOF, 5 kg payload, 850 mm reach
@@ -112,7 +116,7 @@ The last six hold only the files that the masses and inertias of our URDFs come 
 - **panda** (alias: franka_panda) - 7-DOF, 3 kg payload, 855 mm reach
 
 ### KUKA (2 models)
-- **iiwa7** - 7-DOF, 7 kg payload, 800 mm reach
+- **iiwa7** - 7-DOF, 7 kg payload, 800 mm reach. Mass data: CAD estimate, not measured
 - **iiwa14** (alias: kuka_iiwa) - 7-DOF, 14 kg payload, 820 mm reach
 
 ### Kinova (3 models)
@@ -121,8 +125,8 @@ The last six hold only the files that the masses and inertias of our URDFs come 
 - **jaco_7dof** - 7-DOF, 1.6 kg payload, 900 mm reach
 
 ### Fanuc (7 models)
-- **fanuc_lrmate** - LR Mate 200iB, 6-DOF, 5 kg payload, 704 mm reach
-- **fanuc_m16ib** - M-16iB, 6-DOF, 16 kg payload, 1885 mm reach
+- **fanuc_lrmate** - LR Mate 200iB, 6-DOF, 5 kg payload, 704 mm reach. **No mass data**
+- **fanuc_m16ib** - M-16iB, 6-DOF, 16 kg payload, 1885 mm reach. **No mass data**
 - **crx5ia** - CRX-5iA collaborative, 6-DOF, 5 kg payload, 994 mm reach
 - **crx10ia** - CRX-10iA collaborative, 6-DOF, 10 kg payload, 1249 mm reach
 - **crx10ia_l** - CRX-10iA/L long reach, 6-DOF, 10 kg payload, 1418 mm reach
@@ -130,7 +134,7 @@ The last six hold only the files that the masses and inertias of our URDFs come 
 - **crx30ia** - CRX-30iA heavy payload, 6-DOF, 30 kg payload, 1756 mm reach (1889 mm at 25 kg)
 
 ### ABB (1 model)
-- **abb_irb2400** - IRB 2400, 6-DOF, 7-20 kg payload, 1550 mm reach
+- **abb_irb2400** - IRB 2400, 6-DOF, 7-20 kg payload, 1550 mm reach. **No mass data**
 
 ### UFactory (2 models)
 - **xarm6** - xArm6, 6-DOF, 5 kg payload, 700 mm reach
@@ -138,7 +142,7 @@ The last six hold only the files that the masses and inertias of our URDFs come 
 
 ### Robotiq (2 models)
 - **robotiq_2f_85** - 2F-85 adaptive gripper, 85 mm stroke
-- **robotiq_2f_140** - 2F-140 adaptive gripper, 140 mm stroke
+- **robotiq_2f_140** - 2F-140 adaptive gripper, 140 mm stroke. Mass data: incomplete, 0.36 kg of about 1.03 kg
 
 ---
 

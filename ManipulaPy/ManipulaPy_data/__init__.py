@@ -37,6 +37,8 @@ _MODULE_PATH = Path(__file__).parent
 # Robot Database
 # =============================================================================
 
+# 'mass_data' is only there when the masses and inertias of a URDF are missing or
+# not from the vendor or a measurement.
 ROBOT_DATABASE: Dict[str, Dict] = {
     # Universal Robots
     'ur3': {
@@ -132,6 +134,7 @@ ROBOT_DATABASE: Dict[str, Dict] = {
         'reach': '800 mm',
         'urdf': 'kuka_iiwa/iiwa7/iiwa7.urdf',
         'description': '7-DOF collaborative robot with torque sensors',
+        'mass_data': 'CAD estimate, not measured',
     },
     'iiwa14': {
         'name': 'KUKA LBR iiwa 14 R820',
@@ -199,6 +202,7 @@ ROBOT_DATABASE: Dict[str, Dict] = {
         'reach': '704 mm',
         'urdf': 'fanuc/lrmate200ib.urdf',
         'description': '6-DOF compact industrial robot',
+        'mass_data': 'none, dynamics are not meaningful',
     },
     'fanuc_m16ib': {
         'name': 'Fanuc M-16iB',
@@ -208,6 +212,7 @@ ROBOT_DATABASE: Dict[str, Dict] = {
         'reach': '1885 mm',
         'urdf': 'fanuc/m16ib.urdf',
         'description': '6-DOF industrial robot',
+        'mass_data': 'none, dynamics are not meaningful',
     },
 
     # Fanuc CRX Collaborative Robots
@@ -266,6 +271,7 @@ ROBOT_DATABASE: Dict[str, Dict] = {
         'reach': '1550 mm',
         'urdf': 'abb/irb2400.urdf',
         'description': '6-DOF industrial robot',
+        'mass_data': 'none, dynamics are not meaningful',
     },
 
     # xArm (existing)
@@ -306,6 +312,7 @@ ROBOT_DATABASE: Dict[str, Dict] = {
         'reach': '140 mm stroke',
         'urdf': 'robotiq/robotiq_2f_140.urdf',
         'description': 'Adaptive parallel gripper, 140mm stroke',
+        'mass_data': 'incomplete, 0.36 kg of about 1.03 kg',
     },
 }
 
@@ -501,6 +508,8 @@ def print_robot_catalog() -> None:
             available = check_robot_available(robot)
             status = "✓" if available else "✗"
             print(f"  {status} {robot:20s} {info['dof']}-DOF  {info.get('payload', 'N/A'):>10s}  {info.get('description', '')[:35]}")
+            if 'mass_data' in info:
+                print(f"      Mass data: {info['mass_data']}")
 
     print("\n" + "=" * 70)
 
