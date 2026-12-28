@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
-Mass data in PyBullet.
+What PyBullet changes in, or leaves out of, a URDF file.
 
 PyBullet gives every link without an ``<inertial>`` block 1 kg, also empty
 frames such as ``tool0``. It also sets an inertia to zero when no rigid body can
-have it, which is the case for Franka's own data of ``panda_link4``. These
-helpers put the data of the URDF file back.
+have it, which is the case for Franka's own data of ``panda_link4``. It does not
+report mimic joints. These helpers put the data of the URDF file back.
 
 Copyright (c) 2025 Mohamed Aboelnasr
 """
@@ -18,7 +18,22 @@ from typing import Any, Dict, Optional, Union
 import numpy as np
 
 from .parser import URDFParser
-from .types import Inertial
+from .types import Inertial, JointMimic
+
+
+def _read(
+    filename: Union[str, Path], search_dir: Union[str, Path]
+) -> Optional[ET.Element]:
+    """Root element of a URDF file, None if the file is not found."""
+    paths = [Path(filename), Path(search_dir) / filename]
+    path = next((p for p in paths if p.is_file()), None)
+    if path is None:
+        return None
+    xml_string = path.read_text(encoding="utf-8")
+    try:
+        return URDFParser._safe_fromstring(xml_string)
+    except ET.ParseError:
+        return URDFParser._parse_with_recovery(xml_string)
 
 
 def file_inertials(
@@ -34,18 +49,25 @@ def file_inertials(
     Returns:
         Link name -> inertial; empty if the file is not found.
     """
-    paths = [Path(filename), Path(search_dir) / filename]
-    path = next((p for p in paths if p.is_file()), None)
-    if path is None:
+    root = _read(filename, search_dir)
+    if root is None:
         return {}
-    xml_string = path.read_text(encoding="utf-8")
-    try:
-        root = URDFParser._safe_fromstring(xml_string)
-    except ET.ParseError:
-        root = URDFParser._parse_with_recovery(xml_string)
     return {
         link.get("name", ""): URDFParser._parse_inertial(link.find("inertial"))
         for link in root.findall("link")
+    }
+
+
+def file_mimics(
+    filename: Union[str, Path], search_dir: Union[str, Path]
+) -> Dict[str, Optional[JointMimic]]:
+    """Mimic data of every joint in a URDF file; see :func:`file_inertials`."""
+    root = _read(filename, search_dir)
+    if root is None:
+        return {}
+    return {
+        joint.get("name", ""): URDFParser._parse_joint_mimic(joint.find("mimic"))
+        for joint in root.findall("joint")
     }
 
 

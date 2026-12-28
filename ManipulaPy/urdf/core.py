@@ -170,18 +170,36 @@ class URDF:
                 "pybullet package not installed. Install with: pip install pybullet"
             )
 
-        from ._pybullet import file_inertials
+        from ._pybullet import file_inertials, file_mimics
         from .types import Inertial, Joint, JointLimit, JointType, Link, Origin
+
+        def inertial_frame(index: int) -> np.ndarray:
+            """Pose of PyBullet's inertial frame in the link frame."""
+            info = p.getDynamicsInfo(robot_id, index)
+            T = np.eye(4)
+            T[:3, :3] = np.reshape(p.getMatrixFromQuaternion(info[4]), (3, 3))
+            T[:3, 3] = info[3]
+            return T
+
+        def inertial_of(name: str, index: int) -> Optional[Inertial]:
+            """Mass data of the file; PyBullet's own if the file is not found."""
+            if in_file:
+                return in_file.get(name)
+            info = p.getDynamicsInfo(robot_id, index)
+            if info[0] <= 0:
+                return None
+            origin = Origin.from_matrix(inertial_frame(index))
+            return Inertial(mass=info[0], inertia=np.diag(info[2]), origin=origin)
 
         # Connect to PyBullet in DIRECT mode (no GUI)
         physics_client = p.connect(p.DIRECT)
         p.setAdditionalSearchPath(pybullet_data.getDataPath())
 
         try:
-            robot_id = p.loadURDF(str(filename))
-            # PyBullet gives these links 1 kg; the file says nothing.
+            robot_id = p.loadURDF(str(filename), flags=p.URDF_USE_INERTIA_FROM_FILE)
+            # PyBullet invents or changes some mass data and drops mimic joints.
             in_file = file_inertials(filename, pybullet_data.getDataPath())
-            no_data = [name for name, data in in_file.items() if data is None]
+            mimics = file_mimics(filename, pybullet_data.getDataPath())
 
             # Get robot info
             num_joints = p.getNumJoints(robot_id)
@@ -192,20 +210,7 @@ class URDF:
 
             # Add base link
             base_name = p.getBodyInfo(robot_id)[0].decode("utf-8")
-            # Get base dynamics info
-            base_dynamics = p.getDynamicsInfo(robot_id, -1)
-            base_mass = base_dynamics[0]
-            base_inertia_diag = base_dynamics[2]
-            base_inertial = (
-                Inertial(
-                    mass=base_mass,
-                    inertia=np.diag(base_inertia_diag),
-                )
-                if base_mass > 0 and base_name not in no_data
-                else None
-            )
-
-            links.append(Link(name=base_name, inertial=base_inertial))
+            links.append(Link(name=base_name, inertial=inertial_of(base_name, -1)))
 
             # Map PyBullet joint types
             pb_joint_type_map = {
@@ -229,14 +234,17 @@ class URDF:
                     else p.getJointInfo(robot_id, parent_idx)[12].decode("utf-8")
                 )
 
-                # Joint position/orientation in parent frame
-                joint_pos = np.array(joint_info[14])
-                joint_orn = np.array(joint_info[15])
-                # Convert quaternion to rpy
-                rpy = np.array(p.getEulerFromQuaternion(joint_orn))
-
-                # Joint axis
-                axis = np.array(joint_info[13])
+                # PyBullet gives the position of the joint in the inertial frame of
+                # the parent, the axis in that of the child, and the rotation from
+                # the parent's inertial frame to the child's. A URDF uses the link
+                # frames.
+                T_joint = np.eye(4)
+                T_joint[:3, 3] = joint_info[14]
+                T_joint = inertial_frame(parent_idx) @ T_joint
+                R_child = inertial_frame(i)[:3, :3]
+                R_pb = np.reshape(p.getMatrixFromQuaternion(joint_info[15]), (3, 3))
+                T_joint[:3, :3] = T_joint[:3, :3] @ R_pb.T @ R_child.T
+                axis = R_child @ np.array(joint_info[13])
 
                 # Joint limits
                 lower_limit = joint_info[8]
@@ -245,28 +253,12 @@ class URDF:
                 max_force = joint_info[10]
 
                 joint_type = pb_joint_type_map.get(joint_type_pb, JointType.FIXED)
+                if joint_type == JointType.REVOLUTE and lower_limit > upper_limit:
+                    # This is how PyBullet marks a joint without limits.
+                    joint_type = JointType.CONTINUOUS
+                    lower_limit = upper_limit = 0.0
 
-                # Get link dynamics info
-                dynamics = p.getDynamicsInfo(robot_id, i)
-                mass = dynamics[0]
-                inertia_diag = dynamics[2]
-                local_inertial_pos = np.array(dynamics[3])
-                local_inertial_orn = dynamics[4]
-                local_inertial_rpy = np.array(
-                    p.getEulerFromQuaternion(local_inertial_orn)
-                )
-
-                inertial = (
-                    Inertial(
-                        mass=mass,
-                        inertia=np.diag(inertia_diag),
-                        origin=Origin(xyz=local_inertial_pos, rpy=local_inertial_rpy),
-                    )
-                    if mass > 0 and link_name not in no_data
-                    else None
-                )
-
-                links.append(Link(name=link_name, inertial=inertial))
+                links.append(Link(name=link_name, inertial=inertial_of(link_name, i)))
 
                 limit = (
                     JointLimit(
@@ -285,9 +277,10 @@ class URDF:
                         joint_type=joint_type,
                         parent=parent_name,
                         child=link_name,
-                        origin=Origin(xyz=joint_pos, rpy=rpy),
+                        origin=Origin.from_matrix(T_joint),
                         axis=axis,
                         limit=limit,
+                        mimic=mimics.get(joint_name),
                     )
                 )
 

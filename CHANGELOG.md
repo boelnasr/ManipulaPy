@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     measured data was found. Gravity torques change by up to 27 Nm.
   - Kinova Gen3 (`gen3.urdf`): gravity torques change by up to 2.4 Nm.
   - Robotiq 2F-85 had mass data for its base only: 0.23 kg, now 0.92 kg.
+- **`URDF.load(..., backend="pybullet")` gave wrong robots.** Link positions were
+  off by up to about a metre, because PyBullet's joint positions are relative to
+  the centre of mass and not to the link frame. Continuous joints were limited to
+  0, mimic joints moved on their own, and inertias were PyBullet's estimates. Both
+  backends now give the same robot. The default backend was not affected.
 - **Simulated robots had the wrong inertias.** `Simulation` ignored the inertias
   in the URDF and let PyBullet estimate them from the collision shapes, up to 89 %
   too high for the last joint of a Panda. It now uses the values of the file.
