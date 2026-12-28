@@ -11,7 +11,7 @@ This directory contains URDF models for 25+ robot manipulators from 7 manufactur
 > emit a "Mesh file not found" warning when called from a PyPI install
 > rather than failing silently.
 
-**Repository size (with meshes):** ~143 MB
+**Repository size (with meshes):** ~164 MB
 **Wheel size (URDF only):** ~240 KB
 **Last Updated:** 2026-05-10
 
@@ -28,11 +28,13 @@ ManipulaPy_data/
 ├── __init__.py          # Robot database API
 ├── MANIFEST.md          # This file
 │
-├── abb/                 # ABB industrial robots (12 KB)
-│   └── irb2400.urdf
-├── fanuc/               # Fanuc industrial robots (20 KB)
+├── abb/                 # ABB industrial robots (1.1 MB)
+│   ├── irb2400.urdf
+│   └── meshes/
+├── fanuc/               # Fanuc industrial robots (2.8 MB)
 │   ├── lrmate200ib.urdf
-│   └── m16ib.urdf
+│   ├── m16ib.urdf
+│   └── meshes/
 ├── fanuc_crx/           # Fanuc CRX collaborative robots (42 MB)
 │   ├── crx5ia.urdf, crx10ia.urdf, crx10ia_l.urdf
 │   ├── crx20ia_l.urdf, crx30ia.urdf
@@ -40,15 +42,16 @@ ManipulaPy_data/
 ├── franka_panda/        # Franka Emika Panda (11 MB)
 │   ├── panda.urdf
 │   └── meshes/
-├── kinova/              # Kinova Gen3 and Jaco (4.3 MB)
+├── kinova/              # Kinova Gen3 and Jaco (13 MB)
 │   ├── gen3/, jaco/
-│   └── meshes/
-├── kuka_iiwa/           # KUKA LBR iiwa robots (20 MB)
+│   └── gen3/meshes/, jaco/meshes/
+├── kuka_iiwa/           # KUKA LBR iiwa robots (28 MB)
 │   ├── iiwa7/, iiwa14/
 │   └── meshes/
-├── robotiq/             # Robotiq grippers (36 KB)
+├── robotiq/             # Robotiq grippers (4.5 MB)
 │   ├── robotiq_2f_85.urdf
-│   └── robotiq_2f_140.urdf
+│   ├── robotiq_2f_140.urdf
+│   └── meshes/
 ├── universal_robots/    # Universal Robots UR series (59 MB)
 │   ├── ur3/, ur5/, ur10/, ur3e/, ur5e/, ur10e/, ur16e/
 │   └── meshes/
@@ -79,14 +82,26 @@ _source/
 ├── fanuc_m10_description/      # M10 series xacro sources (128 KB)
 ├── fanuc_m20_description/      # M20 series xacro sources (212 KB)
 ├── fanuc_r1000ia_description/  # R1000iA series xacro sources (128 KB)
-└── fanuc_r2000_description/    # R2000 series xacro sources (128 KB)
+├── fanuc_r2000_description/    # R2000 series xacro sources (128 KB)
+├── ur_description/             # UR masses and inertias (BSD-3-Clause)
+├── franka_description/         # Panda and hand masses and inertias (Apache-2.0)
+├── xarm_description/           # xArm6 masses and inertias (BSD-3-Clause)
+├── kortex_description/         # Gen3 masses and inertias (BSD-3-Clause)
+├── robotiq_description/        # 2F-85 masses and inertias (BSD-3-Clause)
+└── lbr_iiwa7_r800_description/ # iiwa 7 masses and inertias, CAD estimate by lbr-stack (Apache-2.0)
 ```
+
+The last six hold only the files that the masses and inertias of our URDFs come from, unchanged, with their licences. `tests/test_bundled_robot_data.py` compares the URDFs with them and names the vendor commits.
 
 **Note:** The `_source/` folder contains ROS packages with xacro files. If you just need to use a robot, use the production URDFs above. If you need to modify or customize robot definitions, these packages provide the source files.
 
 ---
 
 ## 🤖 Available Robots
+
+"No mass data" means that the vendor publishes none that we know of. Kinematics
+work, but gravity, mass matrix, inverse and forward dynamics are not meaningful.
+In Python, `get_robot_info(name).get('mass_data')` gives the same note.
 
 ### Universal Robots (7 models)
 - **ur3** - 6-DOF, 3 kg payload, 500 mm reach
@@ -101,7 +116,7 @@ _source/
 - **panda** (alias: franka_panda) - 7-DOF, 3 kg payload, 855 mm reach
 
 ### KUKA (2 models)
-- **iiwa7** - 7-DOF, 7 kg payload, 800 mm reach
+- **iiwa7** - 7-DOF, 7 kg payload, 800 mm reach. The [lbr-stack CAD estimate](https://github.com/lbr-stack/lbr_iiwa7_r800_description/blob/88bd934/urdf/lbr_iiwa7_r800_macro.xacro) totals 23.9 kg. Agreement with the brochure does not establish the accuracy of individual link masses, centres of mass or inertias.
 - **iiwa14** (alias: kuka_iiwa) - 7-DOF, 14 kg payload, 820 mm reach
 
 ### Kinova (3 models)
@@ -109,9 +124,14 @@ _source/
 - **jaco_6dof** - 6-DOF, 1.6 kg payload, 900 mm reach
 - **jaco_7dof** - 7-DOF, 1.6 kg payload, 900 mm reach
 
+Both Jaco files omit zero-size collision boxes on the fixed `root` and
+`*_end_effector` frames. Kinova defines these as an [empty root](https://github.com/Kinovarobotics/kinova-ros/blob/924781d/kinova_description/urdf/j2s6s300_standalone.xacro)
+and a [virtual link](https://github.com/Kinovarobotics/kinova-ros/blob/924781d/kinova_description/urdf/kinova_common.xacro).
+The base, arm, hand and fingers retain their collision meshes.
+
 ### Fanuc (7 models)
-- **fanuc_lrmate** - LR Mate 200iB, 6-DOF, 5 kg payload, 704 mm reach
-- **fanuc_m16ib** - M-16iB, 6-DOF, 16 kg payload, 1885 mm reach
+- **fanuc_lrmate** - LR Mate 200iB, 6-DOF, 5 kg payload, 704 mm reach. **No mass data**
+- **fanuc_m16ib** - M-16iB, 6-DOF, 16 kg payload, 1885 mm reach. **No mass data**
 - **crx5ia** - CRX-5iA collaborative, 6-DOF, 5 kg payload, 994 mm reach
 - **crx10ia** - CRX-10iA collaborative, 6-DOF, 10 kg payload, 1249 mm reach
 - **crx10ia_l** - CRX-10iA/L long reach, 6-DOF, 10 kg payload, 1418 mm reach
@@ -119,7 +139,7 @@ _source/
 - **crx30ia** - CRX-30iA heavy payload, 6-DOF, 30 kg payload, 1756 mm reach (1889 mm at 25 kg)
 
 ### ABB (1 model)
-- **abb_irb2400** - IRB 2400, 6-DOF, 7-20 kg payload, 1550 mm reach
+- **abb_irb2400** - IRB 2400, 6-DOF, 7-20 kg payload, 1550 mm reach. **No mass data**
 
 ### UFactory (2 models)
 - **xarm6** - xArm6, 6-DOF, 5 kg payload, 700 mm reach
@@ -127,7 +147,16 @@ _source/
 
 ### Robotiq (2 models)
 - **robotiq_2f_85** - 2F-85 adaptive gripper, 85 mm stroke
-- **robotiq_2f_140** - 2F-140 adaptive gripper, 140 mm stroke
+- **robotiq_2f_140** - 2F-140 adaptive gripper, 140 mm stroke. **Incomplete mass data.** The links total 0.364 kg. Do not use these inertials to compute the load on a robot wrist.
+
+The mass tests use the [2019 e-Series manual, section 6.2.3](https://assets.robotiq.com/website-assets/support_documents/document/2F-85_2F-140_Instruction_Manual_e-Series_PDF_20190227.pdf#page=124).
+It gives 0.925 kg for the 2F-85 and 1.025 kg for the 2F-140, each with coupling.
+The [2021 manual](https://assets.robotiq.com/website-assets/support_documents/document/2F-85_2F-140_General_PDF_20210623.pdf#page=82)
+gives 0.921 kg and 1.013 kg respectively. Both editions describe whole assemblies.
+Robotiq's [2F-140 base](https://github.com/robotiq/robotiq-ros/blob/cb741dd/grippers/robotiq_description/urdf/robotiq_2f_140_macro.urdf.xacro)
+and [finger links](https://github.com/robotiq/robotiq-ros/blob/cb741dd/grippers/robotiq_description/urdf/robotiq_2f_140.xacro)
+total 0.715 kg and use different link frames. These sources leave the distribution
+of the remaining mass unresolved. The datasheet check stays open under [issue #149](https://github.com/boelnasr/ManipulaPy/issues/149).
 
 ---
 
@@ -201,6 +230,26 @@ print_robot_catalog()
 ---
 
 ## 🔧 Mesh Path Resolution
+
+### Mesh Sources
+
+These meshes are unchanged vendor files, except for one KUKA file (see below).
+Each folder holds the licence.
+
+| Folder | Source | Licence |
+|---|---|---|
+| `abb/meshes/` | ros-industrial/abb `45f4769` | Apache-2.0 |
+| `fanuc/meshes/lrmate200ib/` | ros-industrial/fanuc `d8f42bd` | BSD-3-Clause |
+| `fanuc/meshes/m16ib20/` | ros-industrial/fanuc `6a710f5` | BSD-3-Clause |
+| `kinova/jaco/meshes/` | Kinovarobotics/kinova-ros `924781d` | BSD-3-Clause |
+| `kinova/gen3/meshes/v12/` | Kinovarobotics/ros2_kortex `b2aa46b` | BSD-3-Clause |
+| `kuka_iiwa/meshes/lbr_iiwa_14_r820/` | ros-industrial/kuka_experimental `8d9292b` | Apache-2.0 |
+| `robotiq/meshes/` | ros-industrial/robotiq `45196f6` | BSD-2-Clause |
+
+- `lbr_iiwa_14_r820/visual/base_link.dae` had null bytes and leftover text after
+  its end, so no XML parser could read it. They were cut off.
+- `gen3_v12.urdf` shares six meshes with `gen3.urdf`. They match Kinova's own
+  files for this version to about 1 mm.
 
 ### Universal Robots URDFs
 
@@ -308,20 +357,20 @@ for robot in ROBOT_DATABASE:
 | **Manufacturers** | 7 | - |
 | **Robot Models** | 25 | - |
 | **URDF Files** | 69 | - |
-| **Total Size** | ~143 MB | - |
+| **Total Size** | ~164 MB | - |
 
 ### Breakdown by Manufacturer
 
 | Manufacturer | Models | Size |
 |--------------|--------|------|
 | Universal Robots | 7 | 59 MB |
-| Fanuc | 7 | 42 MB |
-| KUKA | 2 | 20 MB |
+| Fanuc | 7 | 45 MB |
+| KUKA | 2 | 28 MB |
 | Franka Emika | 1 | 11 MB |
 | UFactory | 2 | 5.2 MB |
-| Kinova | 3 | 4.3 MB |
-| Robotiq | 2 | 36 KB |
-| ABB | 1 | 12 KB |
+| Kinova | 3 | 13 MB |
+| Robotiq | 2 | 4.5 MB |
+| ABB | 1 | 1.1 MB |
 
 ---
 

@@ -48,10 +48,12 @@ from .types import (  # Transmission types
     Visual,
 )
 from .validation import (
+    PhysicsValidationResult,
     URDFValidator,
     ValidationIssue,
     ValidationResult,
     ValidationSeverity,
+    validate_physics,
     validate_urdf,
 )
 
@@ -62,6 +64,8 @@ __all__ = [
     "PackageResolver",
     # Validation
     "URDFValidator",
+    "PhysicsValidationResult",
+    "validate_physics",
     "ValidationResult",
     "ValidationIssue",
     "ValidationSeverity",

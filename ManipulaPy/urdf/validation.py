@@ -10,15 +10,99 @@ Copyright (c) 2025 Mohamed Aboelnasr
 """
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
+from pathlib import Path
+from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Set, Tuple
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from .core import URDF
-    from .types import Joint, Transmission
+    from .types import Collision, Inertial, Joint, Link, Transmission
+
+# Allow 0.1% for rounding. A discrepancy in published data is still worth
+# reporting to the caller, even when the file matches the vendor's model.
+_INERTIA_TOLERANCE = 1.001
+
+
+def invalid_inertial(inertial: "Inertial") -> Optional[str]:
+    """Say why no dynamics can be computed from ``inertial``, or return None."""
+    origin = inertial.origin
+    if origin.xyz.shape != (3,) or origin.rpy.shape != (3,):
+        return "inertial origin must have three xyz and three rpy components"
+    if inertial.inertia.shape != (3, 3):
+        return "inertia must be a 3x3 matrix"
+    values = [inertial.mass, *origin.xyz, *origin.rpy, *inertial.inertia.flat]
+    if not np.isfinite(values).all():
+        return "mass, centre of mass or inertia is not a finite number"
+    if inertial.mass < 0:
+        return f"mass is negative ({inertial.mass:g} kg)"
+    if not np.allclose(inertial.inertia, inertial.inertia.T, atol=1e-12):
+        return "inertia tensor must be symmetric"
+    return None
+
+
+def _inertia_problem(inertial: "Inertial") -> Optional[Tuple[str, str]]:
+    """Classify a finite inertia tensor, allowing empty massless frames."""
+    if not inertial.inertia.any():
+        if inertial.mass > 0:
+            return "missing_inertia", "Missing or zero inertia tensor for positive mass"
+        return None
+    a, b, c = np.linalg.eigvalsh(inertial.inertia)
+    if a <= 0:
+        return "nonpositive_inertia", f"Nonpositive principal moment ({a:g} kg m^2)"
+    if c > _INERTIA_TOLERANCE * (a + b):
+        return "inertia_triangle", (
+            f"Inertia violates the triangle inequality ({c:g} > {a:g} + {b:g} kg m^2)"
+        )
+    return None
+
+
+def impossible_inertia(inertial: "Inertial") -> bool:
+    """Check a finite tensor for missing or nonphysical principal moments."""
+    return _inertia_problem(inertial) is not None
+
+
+def moving_bodies(
+    links: Dict[str, "Link"], joints: Iterable["Joint"], moving: Iterable["Joint"]
+) -> Dict[str, List["Link"]]:
+    """Links that have an inertial and move as one body, per ``moving`` joint.
+
+    Args:
+        links: Link name -> Link.
+        joints: All joints of the robot.
+        moving: The joints whose bodies are wanted.
+
+    Returns:
+        Child link name of each moving joint -> the links with an inertial
+        among that child and the links fixed below it.
+    """
+    return {
+        child: [links[n] for n in names if n in links and links[n].inertial is not None]
+        for child, names in _body_names(joints, moving).items()
+    }
+
+
+def _body_names(
+    joints: Iterable["Joint"], moving: Iterable["Joint"]
+) -> Dict[str, List[str]]:
+    """Include all fixed descendants, even intermediate massless frames."""
+    from .types import JointType
+
+    fixed: Dict[str, List[str]] = {}
+    for joint in joints:
+        if joint.joint_type == JointType.FIXED:
+            fixed.setdefault(joint.parent, []).append(joint.child)
+    bodies = {}
+    for joint in moving:
+        names = [joint.child]
+        for name in names:  # grows while it runs
+            names += [n for n in fixed.get(name, []) if n not in names]
+        bodies[joint.child] = names
+    return bodies
 
 
 class ValidationSeverity(Enum):
@@ -37,6 +121,9 @@ class ValidationIssue:
     message: str
     element_type: str = ""  # "link", "joint", "transmission"
     element_name: str = ""  # Name of the problematic element
+    code: str = ""
+    remediation: str = ""
+    affects: Tuple[str, ...] = ()
 
     def __str__(self) -> str:
         """Return a single-line issue summary."""
@@ -61,6 +148,10 @@ class ValidationResult:
         message: str,
         element_type: str = "",
         element_name: str = "",
+        *,
+        code: str = "",
+        remediation: str = "",
+        affects: Tuple[str, ...] = (),
     ) -> None:
         """Add a validation issue."""
         issue = ValidationIssue(
@@ -68,6 +159,9 @@ class ValidationResult:
             message=message,
             element_type=element_type,
             element_name=element_name,
+            code=code,
+            remediation=remediation,
+            affects=affects,
         )
         self.issues.append(issue)
 
@@ -108,6 +202,7 @@ class URDFValidator:
     - Missing link/joint references
     - Invalid joint configurations
     - Missing required elements
+    - Missing, invalid or physically impossible mass data
 
     Example:
         >>> validator = URDFValidator()
@@ -224,6 +319,8 @@ class URDFValidator:
         for joint_name, joint in joints.items():
             self._validate_joint(joint, joint_name, result)
 
+        self._validate_inertials(links, joints, result)
+
         # Validate transmissions
         if transmissions:
             for trans_name, trans in transmissions.items():
@@ -277,6 +374,41 @@ class URDFValidator:
 
         return None
 
+    def _validate_inertials(
+        self,
+        links: Dict[str, "Link"],
+        joints: Dict[str, "Joint"],
+        result: ValidationResult,
+    ) -> None:
+        """Validate masses and inertias."""
+        from .types import JointType
+
+        for name, link in links.items():
+            if link.inertial is None:
+                continue
+            problem = invalid_inertial(link.inertial)
+            if problem:
+                result.add_issue(
+                    ValidationSeverity.ERROR, f"Link '{name}': {problem}", "link", name
+                )
+            elif impossible_inertia(link.inertial):
+                result.add_issue(
+                    ValidationSeverity.WARNING,
+                    f"Link '{name}': no rigid body can have this inertia",
+                    "link",
+                    name,
+                )
+
+        moving = [j for j in joints.values() if j.joint_type != JointType.FIXED]
+        for name, body in moving_bodies(links, joints.values(), moving).items():
+            if all(link.inertial.mass == 0 for link in body):
+                result.add_issue(
+                    ValidationSeverity.WARNING,
+                    f"Moving link '{name}' has no mass",
+                    "link",
+                    name,
+                )
+
     def _validate_joint(
         self,
         joint: "Joint",
@@ -285,8 +417,6 @@ class URDFValidator:
     ) -> None:
         """Validate individual joint."""
         # Check axis normalization
-        import numpy as np
-
         from .types import JointType
 
         axis_norm = np.linalg.norm(joint.axis)
@@ -376,3 +506,491 @@ def validate_urdf(urdf: "URDF") -> ValidationResult:
         joints=urdf._joints,
         transmissions=getattr(urdf, "_transmissions", None),
     )
+
+
+_ALL = ("kinematics", "dynamics", "simulation")
+_DYNAMICS = ("dynamics", "simulation")
+_SIMULATION = ("simulation",)
+_COLLISION_CODES = {
+    "missing_collision",
+    "invalid_collision",
+    "missing_collision_mesh",
+    "unusable_collision_mesh",
+}
+
+
+@dataclass
+class PhysicsValidationResult(ValidationResult):
+    """Physics checks on a parsed robot. Warnings are advisory, errors fail checks."""
+
+    robot: str = ""
+    total_mass: Optional[float] = None
+    expected_mass: Optional[float] = None
+    mass_tolerance: float = 0.1
+
+    @property
+    def dynamics_errors(self) -> List[ValidationIssue]:
+        """Errors that prevent strict dynamics construction."""
+        return [issue for issue in self.errors if "dynamics" in issue.affects]
+
+    @property
+    def dynamics_valid(self) -> bool:
+        """Whether the dynamics checks found no errors."""
+        return not self.dynamics_errors
+
+    @property
+    def collision_issues(self) -> List[ValidationIssue]:
+        """Coverage gaps and unusable shapes, independent of mass properties."""
+        return [i for i in self.issues if i.code in _COLLISION_CODES]
+
+    @property
+    def simulation_errors(self) -> List[ValidationIssue]:
+        """Strict simulation also requires collision coverage and a single tree."""
+        return [
+            i
+            for i in self.issues
+            if "simulation" in i.affects
+            and (
+                i.severity == ValidationSeverity.ERROR
+                or i.code in {"missing_collision", "multiple_roots"}
+            )
+        ]
+
+    @property
+    def checks(self) -> Dict[str, str]:
+        """Worst severity per application."""
+        statuses = {}
+        for area in _ALL:
+            if any(area in i.affects for i in self.errors):
+                statuses[area] = "FAIL"
+            elif any(area in i.affects for i in self.warnings):
+                statuses[area] = "WARNING"
+            else:
+                statuses[area] = "PASS"
+        return statuses
+
+    def to_dict(self) -> dict:
+        """Return JSON-compatible data, with mass in kilograms."""
+        return {
+            "robot": self.robot,
+            "valid": self.valid,
+            "total_mass": self.total_mass,
+            "expected_mass": self.expected_mass,
+            "mass_tolerance": self.mass_tolerance,
+            "checks": self.checks,
+            "issues": [
+                {**asdict(i), "severity": i.severity.value, "affects": list(i.affects)}
+                for i in self.issues
+            ],
+        }
+
+    def __str__(self) -> str:
+        """Show issues, suggested actions, and a summary by application."""
+        mass = f"{self.total_mass:g} kg" if self.total_mass is not None else "unknown"
+        lines = [f"URDF physics validation for {self.robot} (total mass {mass})"]
+        for issue in self.issues:
+            lines.append(f"{issue}  {issue.remediation}")
+        lines.extend(f"{k.capitalize():<12} {v}" for k, v in self.checks.items())
+        return "\n".join(lines)
+
+
+def _check_link(link: "Link", report: PhysicsValidationResult) -> None:
+    """Check mass properties without assigning a mass to empty frames."""
+    data = link.inertial
+    if data is None:
+        return
+    invalid = invalid_inertial(data)
+    if invalid:
+        report.add_issue(
+            ValidationSeverity.ERROR,
+            invalid,
+            "link",
+            link.name,
+            code="invalid_inertial",
+            affects=_DYNAMICS,
+            remediation="Supply finite mass properties, nonnegative mass and a symmetric 3x3 inertia.",
+        )
+        return
+    problem = _inertia_problem(data)
+    if problem:
+        code, message = problem
+        report.add_issue(
+            ValidationSeverity.ERROR,
+            message,
+            "link",
+            link.name,
+            code=code,
+            affects=_DYNAMICS,
+            remediation="Check the inertia about the centre of mass in kg m^2.",
+        )
+    elif data.mass == 0 and data.inertia.any():
+        report.add_issue(
+            ValidationSeverity.WARNING,
+            "Zero mass with nonzero inertia",
+            "link",
+            link.name,
+            code="massless_inertia",
+            affects=_DYNAMICS,
+            remediation="Check the link mass or use zero inertia for an empty frame.",
+        )
+    elif (
+        data.mass == 1
+        and not data.origin.xyz.any()
+        and np.array_equal(data.inertia, np.eye(3))
+    ):
+        report.add_issue(
+            ValidationSeverity.WARNING,
+            "Possible placeholder mass (1 kg) and identity inertia at the link origin",
+            "link",
+            link.name,
+            code="placeholder_inertial",
+            affects=_DYNAMICS,
+            remediation="Compare with measured or CAD mass properties.",
+        )
+
+
+def _check_joint(
+    joint: "Joint", joints: Dict[str, "Joint"], report: PhysicsValidationResult
+) -> None:
+    """Check parsed axes and limits applicable to this type of joint."""
+    from .types import JointType
+
+    kind = joint.joint_type
+    mimic = joint.mimic
+    if mimic:
+        # FK reads the source directly from the independent joint vector.
+        source = joints.get(mimic.joint)
+        if (
+            source is None
+            or not source.is_actuated
+            or source.is_mimic
+            or not np.isfinite([mimic.multiplier, mimic.offset]).all()
+        ):
+            report.add_issue(
+                ValidationSeverity.ERROR,
+                f"Invalid or unsupported mimic source {mimic.joint!r} or parameters",
+                "joint",
+                joint.name,
+                code="invalid_mimic",
+                affects=_ALL,
+                remediation="Reference an independent moving joint with finite multiplier and offset.",
+            )
+    if (
+        joint.origin.xyz.shape != (3,)
+        or joint.origin.rpy.shape != (3,)
+        or not np.isfinite([*joint.origin.xyz, *joint.origin.rpy]).all()
+    ):
+        report.add_issue(
+            ValidationSeverity.ERROR,
+            "Invalid joint origin",
+            "joint",
+            joint.name,
+            code="invalid_origin",
+            affects=_ALL,
+            remediation="Supply three finite values each for xyz and rpy.",
+        )
+    if kind in (JointType.FIXED, JointType.FLOATING):
+        return
+    if joint.axis.shape != (3,) or not np.isclose(
+        np.linalg.norm(joint.axis), 1.0, atol=1e-6, rtol=0
+    ):
+        report.add_issue(
+            ValidationSeverity.ERROR,
+            "Invalid joint axis",
+            "joint",
+            joint.name,
+            code="invalid_axis",
+            affects=_ALL,
+            remediation="Supply a finite nonzero three-component unit vector.",
+        )
+    if kind == JointType.PLANAR:
+        return
+    limit = joint.limit
+    if limit is None:
+        report.add_issue(
+            ValidationSeverity.WARNING,
+            "No joint limits defined",
+            "joint",
+            joint.name,
+            code="missing_limits",
+            affects=_SIMULATION,
+            remediation="Check the manufacturer's position, effort and velocity limits.",
+        )
+        return
+    if kind != JointType.CONTINUOUS and (
+        not np.isfinite([limit.lower, limit.upper]).all() or limit.lower >= limit.upper
+    ):
+        report.add_issue(
+            ValidationSeverity.ERROR,
+            "Invalid joint position limits",
+            "joint",
+            joint.name,
+            code="invalid_limits",
+            affects=("kinematics", "simulation"),
+            remediation="Set finite lower and upper bounds with lower < upper.",
+        )
+    for field_name in ("effort", "velocity"):
+        value = getattr(limit, field_name)
+        if not np.isfinite(value) or value <= 0:
+            report.add_issue(
+                ValidationSeverity.WARNING if value == 0 else ValidationSeverity.ERROR,
+                f"Invalid or missing {field_name} limit ({value:g})",
+                "joint",
+                joint.name,
+                code=f"invalid_{field_name}",
+                affects=_SIMULATION,
+                remediation=f"Supply a finite positive {field_name} limit from the datasheet.",
+            )
+
+
+def _collision_problem(shape: "Collision") -> Optional[str]:
+    """Validate shape parameters without opening mesh files."""
+    from .types import Box, Cylinder, Mesh, Sphere
+
+    if shape._parse_error:
+        return shape._parse_error
+    origin = shape.origin
+    if (
+        origin.xyz.shape != (3,)
+        or origin.rpy.shape != (3,)
+        or not np.isfinite([*origin.xyz, *origin.rpy]).all()
+    ):
+        return "Invalid collision origin"
+    geometry = shape.geometry
+    if isinstance(geometry, Mesh):
+        scale = geometry.scale
+        if not geometry.filename:
+            return "Missing collision mesh filename"
+        # A negative scale mirrors a mesh. Only zero collapses a dimension.
+        if scale.shape != (3,) or not np.isfinite(scale).all() or (scale == 0).any():
+            return "Collision mesh scale needs three finite nonzero components"
+        return None
+    if isinstance(geometry, Box):
+        if geometry.size.shape != (3,):
+            return "Collision box needs three dimensions"
+        dimensions = geometry.size
+    elif isinstance(geometry, Cylinder):
+        dimensions = np.array([geometry.radius, geometry.length])
+    elif isinstance(geometry, Sphere):
+        dimensions = np.array([geometry.radius])
+    else:
+        return "Missing or unsupported collision geometry"
+    if not np.isfinite(dimensions).all() or (dimensions <= 0).any():
+        return "Collision dimensions must be finite and positive"
+    return None
+
+
+def _check_meshes(
+    link: "Link", report: PhysicsValidationResult, load_collision_meshes: bool
+) -> None:
+    """Check resolved paths and optionally build the same hull as CollisionModel."""
+    from .types import Mesh
+
+    for kind, shapes in (("visual", link.visuals), ("collision", link.collisions)):
+        for shape in shapes:
+            if not isinstance(shape.geometry, Mesh):
+                continue
+            filename = shape.geometry.filename
+            # The resolver leaves refused paths and unresolved URIs unchanged.
+            # Never retry those against the process working directory.
+            path = Path(filename or "")
+            try:
+                exists = path.is_absolute() and path.is_file()
+            except (OSError, ValueError):
+                exists = False
+            if exists and kind == "collision" and load_collision_meshes:
+                from ..collision import _mesh_points
+
+                try:
+                    _mesh_points(shape.geometry, f"link {link.name!r}")
+                except (ValueError, OSError) as exc:
+                    report.add_issue(
+                        ValidationSeverity.ERROR,
+                        f"Unusable collision mesh: {exc}",
+                        "link",
+                        link.name,
+                        code="unusable_collision_mesh",
+                        affects=_SIMULATION,
+                        remediation="Supply a readable 3-D mesh or use a collision primitive.",
+                    )
+            if exists:
+                continue
+            report.add_issue(
+                (
+                    ValidationSeverity.ERROR
+                    if kind == "collision"
+                    else ValidationSeverity.WARNING
+                ),
+                f"Missing {kind} mesh {filename!r}",
+                "link",
+                link.name,
+                code=f"missing_{kind}_mesh",
+                affects=_SIMULATION,
+                remediation="Check the filename, mesh directory and package mapping.",
+            )
+
+
+def validate_physics(
+    robot: "URDF",
+    expected_mass: Optional[float] = None,
+    mass_tolerance: float = 0.1,
+    check_meshes: bool = True,
+    *,
+    load_collision_meshes: bool = False,
+    joint_names: Optional[Iterable[str]] = None,
+) -> PhysicsValidationResult:
+    """Check a parsed robot without modifying it or constructing dynamics.
+
+    Compare the sum of specified link masses, including the base and tools, to
+    an optional expected mass in kg. The tolerance is a relative fraction.
+    Set check_meshes=False to avoid filesystem checks. Set load_collision_meshes
+    to check convex hulls instead of only file existence. For dynamics construction,
+    joint_names restricts diagnostics to selected moving bodies and their fixed
+    descendants. Mass comparison always uses the entire model.
+    """
+    if load_collision_meshes and not check_meshes:
+        raise ValueError("load_collision_meshes requires check_meshes=True")
+    if expected_mass is not None and (
+        not np.isfinite(expected_mass) or expected_mass <= 0
+    ):
+        raise ValueError("expected_mass must be finite and positive")
+    if not np.isfinite(mass_tolerance) or mass_tolerance < 0:
+        raise ValueError("mass_tolerance must be finite and nonnegative")
+
+    links, joints = robot._links, robot._joints
+    report = PhysicsValidationResult(
+        robot=robot.name,
+        expected_mass=None if expected_mass is None else float(expected_mass),
+        mass_tolerance=float(mass_tolerance),
+    )
+    # Model-level provenance also applies when constructing a selected chain.
+    note = getattr(robot, "_mass_data_note", None)
+    if note:
+        code, message = note
+        report.add_issue(
+            (
+                ValidationSeverity.ERROR
+                if code == "incomplete_mass_data"
+                else ValidationSeverity.WARNING
+            ),
+            message,
+            code=code,
+            affects=_DYNAMICS,
+            remediation="Review the source and supply verified mass properties.",
+        )
+    if not links:
+        report.add_issue(
+            ValidationSeverity.ERROR,
+            "URDF has no links",
+            code="no_links",
+            affects=_ALL,
+            remediation="Define at least one link.",
+        )
+        return report
+    by_child = {j.child: j for j in joints.values()}
+    roots = sorted(links.keys() - by_child.keys())
+    if joint_names is None and len(roots) > 1:
+        report.add_issue(
+            ValidationSeverity.WARNING,
+            f"Disconnected trees with multiple roots {roots}",
+            code="multiple_roots",
+            affects=_ALL,
+            remediation="Connect the roots or validate each robot separately.",
+        )
+    selected = (
+        joints.values() if joint_names is None else [joints[n] for n in joint_names]
+    )
+    moving = [j for j in selected if j.is_actuated]
+    bodies = _body_names(joints.values(), moving)
+    included = {n for names in bodies.values() for n in names}
+    # A fixed mounting transform changes the screw axes, but its mass is
+    # stationary. Validate the joint geometry without checking its inertia.
+    geometry = included.copy()
+    for joint in moving:
+        parent = joint.parent
+        while parent in by_child and parent not in geometry:
+            upstream = by_child[parent]
+            if upstream.is_actuated:
+                break
+            geometry.add(parent)
+            parent = upstream.parent
+    for joint in joints.values():
+        if joint_names is None or joint.child in geometry:
+            _check_joint(joint, joints, report)
+    if (
+        joint_names is None
+        and len(roots) == 1
+        and robot.actuated_joints
+        and any(j.is_mimic for j in moving)
+        and not any(i.code == "invalid_mimic" for i in report.errors)
+    ):
+        tip = robot._default_end_effector(warn=False)
+        mimics = robot._mimic_joints(tip)
+        if mimics:
+            report.add_issue(
+                ValidationSeverity.WARNING,
+                f"The default screw-axis model holds {robot._describe_mimics(mimics)} at zero",
+                "link",
+                tip.name,
+                code="mimic_tip",
+                affects=("kinematics", "dynamics"),
+                remediation="Choose a tip before the mimic joints or use full URDF forward kinematics.",
+            )
+    for link in links.values():
+        if joint_names is None or link.name in included:
+            _check_link(link, report)
+            for shape in link.collisions:
+                problem = _collision_problem(shape)
+                if problem:
+                    report.add_issue(
+                        ValidationSeverity.ERROR,
+                        problem,
+                        "link",
+                        link.name,
+                        code="invalid_collision",
+                        affects=_SIMULATION,
+                        remediation="Check the collision origin, shape, dimensions and mesh scale.",
+                    )
+            if check_meshes:
+                _check_meshes(link, report, load_collision_meshes)
+    for child, names in bodies.items():
+        if not any(links[n].collisions for n in names):
+            report.add_issue(
+                ValidationSeverity.WARNING,
+                "Moving body has no collision geometry, including its fixed attachments",
+                "link",
+                child,
+                code="missing_collision",
+                affects=_SIMULATION,
+                remediation="Add a <collision> shape to the body. Visuals are not collision shapes.",
+            )
+        if all(links[n].inertial is None or links[n].inertial.mass == 0 for n in names):
+            report.add_issue(
+                ValidationSeverity.ERROR,
+                "Moving body has no mass",
+                "link",
+                child,
+                code="massless_body",
+                affects=_DYNAMICS,
+                remediation="Supply mass and inertia on the moving link or a fixed descendant.",
+            )
+    total = sum(
+        float(link.inertial.mass)
+        for link in links.values()
+        if link.inertial is not None
+    )
+    if np.isfinite(total):
+        report.total_mass = total
+        if (
+            expected_mass is not None
+            and abs(total - expected_mass) > mass_tolerance * expected_mass
+        ):
+            report.add_issue(
+                ValidationSeverity.WARNING,
+                f"Total mass {total:g} kg differs from expected {expected_mass:g} kg "
+                f"by more than {mass_tolerance:.2%}",
+                code="mass_mismatch",
+                affects=_DYNAMICS,
+                remediation="Compare base, tool and cable inclusion with the datasheet.",
+            )
+    return report

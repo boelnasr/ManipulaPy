@@ -266,6 +266,9 @@ class CollisionModel:
         allowed_pairs: Pairs of link or obstacle names that may touch.
         margin: Required clearance, m. A distance of at most this collides.
         mesh_dir: Where to look for mesh files, when ``urdf`` is a path.
+        strict: Require collision geometry on each moving body, counting
+            shapes on its fixed attachments. Reject malformed or defaulted
+            collision descriptions. Mass data is not needed for collision checks.
 
     Raises:
         ValueError: Bad arguments, or collision geometry that cannot be loaded.
@@ -281,6 +284,7 @@ class CollisionModel:
         allowed_pairs: Iterable[Tuple[str, str]] = (),
         margin: float = 0.0,
         mesh_dir: Optional[Union[str, Path]] = None,
+        strict: bool = False,
     ) -> None:
         if not isinstance(urdf, URDF):
             # Absolute, so that the mesh paths the parser resolves are too.
@@ -297,6 +301,19 @@ class CollisionModel:
         self._chain = copy.deepcopy(urdf.kinematic_chain)
         self._roots = [link.name for link in urdf.root_links]
         self._set_joints(list(joint_names), dict(fixed_positions or {}))
+
+        if strict:
+            # _link_shapes below already reads every mesh and builds its hull.
+            report = urdf.validate_physics(check_meshes=False)
+            problems = report.collision_issues
+            problems.extend(
+                issue
+                for issue in report.issues
+                if issue.code in {"invalid_axis", "invalid_origin", "multiple_roots"}
+            )
+            if problems:
+                details = " ".join(f"{i} {i.remediation}" for i in problems)
+                raise ValueError(f"Incomplete or invalid collision model. {details}")
 
         shapes = self._link_shapes(urdf)
         if not shapes:
@@ -541,8 +558,13 @@ def _mesh_points(mesh: urdf_types.Mesh, what: str) -> np.ndarray:
         if path.suffix.lower() not in (".stl", ".obj"):
             try:
                 import trimesh  # noqa: F401
+
+                if path.suffix.lower() in (".dae", ".collada"):
+                    import collada  # noqa: F401
             except ImportError:
                 hint = "; this format needs trimesh"
+                if path.suffix.lower() in (".dae", ".collada"):
+                    hint += " and pycollada"
         raise ValueError(f"{what}: unreadable, truncated or empty{hint}")
     return _hull(loaded.vertices, what)
 

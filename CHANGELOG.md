@@ -7,6 +7,106 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Meshes for nine bundled robots that had none or only some** (#150): ABB IRB 2400,
+  FANUC LR Mate 200iB and M-16iB, Kinova Jaco (6 and 7 DoF) and Gen3 v12, KUKA LBR
+  iiwa 14 R820, Robotiq 2F-85 and 2F-140. A clone of the repository now has the
+  meshes of every bundled robot and grows by 25 MB. `CollisionModel` loads all of
+  them except the two Jaco models. The PyPI package still contains no meshes.
+- **The robot catalogue says when mass data is missing.** `ROBOT_DATABASE` and
+  `get_robot_info()` have a `mass_data` note for the ABB IRB 2400, FANUC LR Mate
+  200iB and M-16iB (none), Robotiq 2F-140 (incomplete) and KUKA iiwa 7 (CAD
+  estimate). `print_robot_catalog()` prints it.
+- **Check a URDF before you use it.** `URDF.validate_physics()` reports problems with
+  kinematics, dynamics and simulation separately and can compare the total mass with a
+  data sheet. `manipulapy-validate-urdf robot.urdf` (or `python -m ManipulaPy.urdf`)
+  does the same on the command line, with JSON output and exit codes for CI.
+- **`strict=True`** turns the warnings about a model into a `ValueError`:
+  - `to_serial_manipulator`, `extract_screw_axes`, `to_manipulator_dynamics` and
+    `URDFToSerialManipulator` reject a tip behind a mimic joint. With the default tip
+    of a Robotiq 2F-85, the pose is 11.7 mm and 17 degrees off at 0.3 rad. Building
+    dynamics also rejects bad mass data.
+  - `CollisionModel` rejects links without usable collision geometry.
+  - `Simulation` checks the model before loading it, compares what PyBullet loaded
+    with the file, and rejects commands outside the limits.
+- `Simulation` accepts `joint_names`, to choose the order of commands and limits, and
+  `velocity_limits`. `ManipulatorController.enforce_limits` accepts `velocity_limits`.
+  `to_manipulator_dynamics` and `URDFToSerialManipulator` accept `tip_link`.
+- **Documentation**: full API pages for `trac_ik` and `ik_helpers`, and a warning that
+  the planner and the MPC controller do not apply the `effort` limits of a URDF. Notebooks 05 and 12 use the corrected
+  Panda mass data.
+
+### Fixed
+- **Wrong or missing masses and inertias in 16 bundled robot files** (#149).
+  They now match published data, from the vendor except for the iiwa. Forward and
+  inverse kinematics do not change. Mass matrix, gravity, inverse and forward
+  dynamics do: recompute stored torques and check the gains of any controller that
+  uses them.
+  - Franka Panda had no mass data, so the dynamics used 1 kg per moving link.
+    Gravity torques change by up to 15 Nm.
+  - UR3e, UR5e and UR10e had the masses of the UR3, UR5 and UR10. All seven UR
+    files had wrong centres of mass. Gravity torques change by up to 1.6 Nm
+    (UR3, UR3e, UR5), 8 Nm (UR5e, UR16e) and 11 Nm (UR10, UR10e).
+  - The three xArm6 files were 1.7 kg too light, and one inertia was not
+    physically possible. Gravity torques change by up to 6 Nm.
+  - KUKA LBR iiwa 14: both files now use the measured values of Stürz et al.
+    (IFAC 2017). `iiwa14.urdf` was 7.4 kg too light, `lbr_iiwa_14_r820.urdf` had no
+    mass data. Gravity torques change by up to 27 and 56 Nm.
+  - KUKA LBR iiwa 7 was 3.2 kg too heavy. It now uses a CAD estimate, because no
+    measured data was found. Gravity torques change by up to 27 Nm.
+  - Kinova Gen3 (`gen3.urdf`): gravity torques change by up to 2.4 Nm.
+  - Robotiq 2F-85 had mass data for its base only: 0.23 kg, now 0.92 kg.
+- **`URDF.load(..., backend="pybullet")` gave wrong robots.** Link positions were
+  off by up to about a metre, because PyBullet's joint positions are relative to
+  the centre of mass and not to the link frame. Continuous joints were limited to
+  0, mimic joints moved on their own, and inertias were PyBullet's estimates. Both
+  backends now give the same robot. The default backend was not affected.
+- **`Simulation` could not load most bundled robots.** PyBullet does not look for
+  the package of a `package://` mesh, so 20 of 28 stopped with "Cannot load URDF
+  file", among them all UR models, the Panda and the iiwas. `Simulation`,
+  `use_pybullet_limits=True` and `backend="pybullet"` now find meshes the same way
+  as `URDF.load`.
+- **Simulated robots had the wrong inertias.** `Simulation` ignored the inertias
+  in the URDF and let PyBullet estimate them from the collision shapes, up to 89 %
+  too high for the last joint of a Panda. It now uses the values of the file.
+  Simulated accelerations change; gravity torques do not.
+- **Simulated robots were too heavy.** PyBullet gives every link without mass
+  data 1 kg, also empty frames such as `flange` and `tool0`. A UR carried 2 kg
+  too much at its tool. `Simulation` and `URDF.load(..., backend="pybullet")` now
+  treat fixed links without mass data as weightless. Simulated motion and torques
+  change.
+
+- **Two `Simulation` methods did not do what they say.**
+  `simulate_robot_with_desired_angles` used 1000 N·m and changed the time step to
+  0.01 ms. `step_simulation` restarted the world instead of advancing it.
+- **`Simulation` used the wrong world** when a script had more than one PyBullet
+  connection. All calls now go to its own `physics_client`.
+- The Kinova Jaco files no longer have collision boxes of size zero.
+
+### Changed
+- **`Simulation` now respects the limits in the URDF.** Before, a motor could use
+  1000 N·m unless you passed `torque_limits`. Now `effort` and `velocity` of the
+  URDF apply, and your own limits can only lower them. Joints without an `effort`
+  limit keep 1000 N·m and warn. Positions outside the limits are clipped and warn,
+  and the home position is moved inside them. For an uneven torque pair such as
+  `(-20, 5)` the motor limit is now 5, not 20. All 28 bundled robots hold a pose as
+  accurately as before.
+- **NaN and infinite commands raise `ValueError`** in `Simulation` and
+  `enforce_limits`, instead of reaching a motor. `enforce_limits` also checks shapes,
+  and still accepts infinite limits and works under `jax.jit`.
+- **A joint or inertial `<origin>` that is not three numbers raises `ValueError` on
+  load.** Before, text that is not a number was read as zero with a warning, which
+  put the joint in the wrong place. `Simulation` also refuses files that are not
+  valid XML, which PyBullet alone would read.
+- **Stricter inertia check.** The tolerance is now 0.1 %, not 10 %, so the published
+  inertias of the Panda and the iiwa 14 warn. The values are unchanged.
+- **Bad mass data no longer passes silently.** A negative or non-finite mass or
+  inertia raises `ValueError` on load. Building the dynamics warns once, naming
+  the links, if a moving link has no mass or an inertia that no rigid body can
+  have. `validate_urdf` reports the same. The bundled ABB IRB 2400, FANUC
+  LR Mate 200iB and FANUC M-16iB have no mass data and now warn. Kinematics are
+  not affected.
+
 ## [1.5.1] — 2026-12-24
 
 ### Added

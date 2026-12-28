@@ -33,6 +33,7 @@ Most Python robotics packages cover one slice well — kinematics, simulation, o
 - **Differentiable, on four backends** — the same kinematics and dynamics run on NumPy, CuPy, PyTorch, or JAX behind one dispatch API. Under PyTorch and JAX the core math is autodiff-safe, so `∂FK/∂θ` and `∂(inverse dynamics)/∂θ` come straight from `torch.autograd` or `jax.grad` — no finite differences, no second implementation to keep in sync.
 - **CPU by default** — choose [JAX on TPU v5e](#tpu-with-jax) for kinematics and dynamics, or [CuPy on CUDA](#gpu-acceleration) for trajectory generation. The planner uses CUDA only when you select CuPy and set an integer `cuda_threshold`. Trajectory dynamics stay on the CPU.
 - **Production-ready URDF** — native NumPy 2.0–compatible parser with `package://`, `file://`, and ROS package discovery built in.
+- **[URDF physics checks](docs/source/api/urdf.rst)** — inspect mass, inertia, joint limits and mesh references with `python -m ManipulaPy.urdf robot.urdf`. Use `robot.to_manipulator_dynamics(strict=True)` to reject unreliable chain dynamics.
 - **25 bundled robots** — Universal Robots, Fanuc, KUKA, Kinova, Franka, UFactory, Robotiq, ABB. Load any of them by name.
 
 ---
@@ -432,7 +433,9 @@ UR3 / UR5 / UR10 / UR3e / UR5e / UR10e / UR16e · Fanuc LR Mate 200iB, M-16iB, C
   <img src="https://raw.githubusercontent.com/boelnasr/ManipulaPy/main/docs/source/_static/gifs/robot_zoo.gif" alt="UR5, Panda, iiwa14, and xArm6 in PyBullet — bundled URDFs rendered via ManipulaPy.urdf.PackageResolver" width="540">
 </p>
 
-Every model loads through `ManipulaPy.urdf.URDF.load(...)` without a ROS workspace. Mesh files are in the repository, not in the PyPI package, so clone it to show a robot or check it for collisions. The meshes of seven models are not in the repository either: ABB IRB 2400, Fanuc LR Mate 200iB and M-16iB, Jaco 6-DOF and 7-DOF, and Robotiq 2F-85 and 2F-140 ([#150](https://github.com/boelnasr/ManipulaPy/issues/150)).
+Every model loads through `ManipulaPy.urdf.URDF.load(...)` without a ROS workspace. Mesh files are in the repository, not in the PyPI package, so clone it to show a robot, check it for collisions or simulate it.
+
+Three models have no mass data, so only their kinematics are usable: ABB IRB 2400, Fanuc LR Mate 200iB and M-16iB. The data of the Robotiq 2F-140 is incomplete, and that of the iiwa7 is a CAD estimate.
 
 ```python
 from ManipulaPy.ManipulaPy_data import list_robots, print_robot_catalog

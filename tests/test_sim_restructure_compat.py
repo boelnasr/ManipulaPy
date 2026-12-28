@@ -52,7 +52,7 @@ RUNTIME_NAMES = frozenset(
     """.split()
 )
 RENDERING_NAMES = frozenset(
-    """List Optional Sequence _RenderingConcern _runtime np plt""".split()
+    """List Optional Sequence _RenderingConcern _runtime client np plt""".split()
 )
 CONTROLLERS_NAMES = frozenset(
     """
@@ -78,21 +78,22 @@ METHOD_OWNERS = {
 }
 # Computed from the pre-split Simulation methods at commit 8883728 with the
 # normalizer above (docstrings included; only ``_runtime.<name>`` reads unwrapped).
+# Updated in 1.5.2: calls go to the selected PyBullet world, and commands are checked.
 AST_HASHES = {
     "set_robot_models": "8d38282263747804a56f4f3171c76e893c9f666f1ced5b6718e3f8eba2d7515d",
     "initialize_planner_and_controller": "f72c9e238ca1b0a36b7a99c88f5bf2719b0fca5dddfc5ee01494da345c084ae2",
-    "add_joint_parameters": "f2f823b0ca73d0cc8d8f9dd139cd539e9e2dc99bc9d4fd5f02d9bdaed5056c38",
-    "add_reset_button": "d23102d91232c061583586e86aa40bd34f6f13f924cba5fa96c76d1c2cef31f2",
-    "set_joint_positions": "5b20965bebb15fe3b9748f1dfc9a2f81af5ddc99dd3f590b49536d4fc668d1e3",
-    "get_joint_positions": "a1f679e1dd2ab1f127457aa59f1ff243543b8a797dc90255b0bf9d1239fea698",
-    "_capsule_line": "cf21479ee87e554d939067b5b2f3e5ba3d686b51f52f6dc52c8b4a343ad2720b",
+    "add_joint_parameters": "4ae1b51cd5ada18d44cc035c356813199885ff280100304481c549d525ba0c85",
+    "add_reset_button": "32beab2774ba107828b0ed1da99fe311b1fdc0396f42e3fcbda10e11728f64c9",
+    "set_joint_positions": "1c1c4e5ca9c85a5651304c7f0b815177fc9a78324e3239714ebe440d98294a42",
+    "get_joint_positions": "086eb5ca711ff747db664ff7019e7db7ab04d380d960cc3f5857d1413a483e0a",
+    "_capsule_line": "abfe100843807c82e32d98b775f5adee64c744bbb4118c1e8098161a259e2174",
     "plot_trajectory": "0f2ecf33eac917bc7ce1b05153fd129687546b56a9f9f07b1b58304951d0228f",
-    "_add_trajectory_markers": "f03acc71907fdda6c37e5eb2ae001e6563b02fa0bb0ac5aeddcfc3ffed457ea8",
-    "clear_trajectory_visualization": "69cd20579e0a612795128e6cde83150e8cdfb886af9e84203473e934539eac2c",
-    "get_joint_parameters": "0758c8f00aa10d74af6e5ab170c840b8d492a1b82a5ff840888aecc29cca2fd0",
-    "add_additional_parameters": "9c485580865cc64465dee0a8590364a6fe54b15725291aa92a53022a2ba33fdc",
-    "update_simulation_parameters": "8159c1193671409325f0ed4de3075e334152d854e1c239b8635e2a659cb94f9b",
-    "save_joint_states": "364d87751984c01593d6d66fe2c5494f67046a9104df58caa81ae0f74f21bf43",
+    "_add_trajectory_markers": "af2637aa7b032165b7fed73e4a811d6f8ddc1107098164f1e0d8b708f82179aa",
+    "clear_trajectory_visualization": "be2453b75f62cf58dc5310b189e972bd112296bf430a6c627172e576d6ef7de7",
+    "get_joint_parameters": "e3cbe2bd4ee4a1c159d96a054cd019f2aadf52bc0e53f7a3f8bdfaed86ed3adb",
+    "add_additional_parameters": "7899b68d368dda15984fc308d0f4202a0536a6c36de0ae741d53c73828811cb1",
+    "update_simulation_parameters": "2c6eb6cafdaad932eaa19d7f90bfbc5f012761c3e4ab9e6be31dfcb6de1d2380",
+    "save_joint_states": "9a73630f478c3119c52e9124c4a9ad43099be62f2a0a92e3a8517f76dedf50ae",
     "plot_trajectory_in_scene": "a9e658c9c129957ba600639238cafd9ed95b3a5f9f3d7669de26e85f1fe5eea7",
 }
 

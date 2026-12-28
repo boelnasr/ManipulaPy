@@ -62,7 +62,8 @@ python -m sphinx -b html docs/source docs/build/html
 ### CI/CD
 
 - **test.yml** (*CI Tests*): runs on pushes and pull requests to `main`,
-  `develop` and `release/v1.4`, and on `v*.*.*` tags. Hosted NumPy, Torch-CPU, and
+  `develop` and `release/v1.4`, on pull requests to `v*.*.*` release branches,
+  and on `v*.*.*` tags. Hosted NumPy, Torch-CPU, and
   JAX-CPU contracts, the full non-TPU regression suite on Python 3.11–3.14, plus
   CuPy, Torch-CUDA, and JAX-CUDA contracts on the self-hosted GPU runner. Every
   axis runs the public-API freeze; Torch/JAX axes also run gradient contracts.
@@ -87,7 +88,7 @@ python -m sphinx -b html docs/source docs/build/html
   `tpu-axes-passed` is required by `tpu-release-gate.yml`, not by branch
   protection; see
   [Self-hosted Colab TPU runner](#self-hosted-colab-tpu-runner).
-- **lint.yml** (*Lint with flake8 and black*): `flake8 ManipulaPy tests --max-line-length=88` + `black --check`; auto-commits formatting fixes (`contents: write`).
+- **lint.yml** (*Lint with flake8 and black*): `flake8 ManipulaPy tests --max-line-length=88` + `black --check`. Advisory: it reports problems but never fails and never changes the branch.
 - **publish.yml** (*Publish to PyPI*): triggered when a GitHub **Release** is published; builds the sdist/wheel, waits for the GPU and TPU release gates, and uploads via PyPI **Trusted Publishing** (OIDC `id-token: write`, `pypi` environment) — no API token.
 - **draft-pdf.yml**: builds the JOSS `paper.pdf` on `v*` tags and attaches it to the release.
 - **codeql.yml** (*CodeQL Advanced*) and **scorecard.yml** (*Scorecard supply-chain security*): security analysis on push/PR plus weekly schedules.

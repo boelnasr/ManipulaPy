@@ -8,6 +8,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from . import _runtime
+from ._safety import client
 
 
 class _RenderingConcern:
@@ -31,6 +32,7 @@ class _RenderingConcern:
         Returns:
             int: PyBullet body ID, or -1 if failed
         """
+        pb = client(self)
         a, b = np.array(a), np.array(b)
         v = b - a
         L = np.linalg.norm(v)
@@ -51,7 +53,7 @@ class _RenderingConcern:
         # Calculate proper orientation for capsule
         # PyBullet capsules are aligned with Z-axis by default
         if abs(z[2]) > 0.99:  # Nearly vertical
-            orn = _runtime.p.getQuaternionFromEuler([0, 0, 0])
+            orn = pb.getQuaternionFromEuler([0, 0, 0])
         else:
             # Calculate rotation to align Z-axis with direction vector
             angle = np.arccos(np.clip(z[2], -1, 1))
@@ -61,30 +63,28 @@ class _RenderingConcern:
                 if axis_norm > 1e-6:
                     axis = axis / axis_norm
                     # Inline axis-angle to quaternion to avoid relying on
-                    # _runtime.p.getQuaternionFromAxisAngle, which is missing from
+                    # pb.getQuaternionFromAxisAngle, which is missing from
                     # several pybullet builds (cross-version portability).
                     half = angle / 2.0
                     s = np.sin(half)
                     orn = (axis[0] * s, axis[1] * s, axis[2] * s, np.cos(half))
                 else:
-                    orn = _runtime.p.getQuaternionFromEuler([0, 0, 0])
+                    orn = pb.getQuaternionFromEuler([0, 0, 0])
             else:
-                orn = _runtime.p.getQuaternionFromEuler([0, 0, 0])
+                orn = pb.getQuaternionFromEuler([0, 0, 0])
 
         # Midpoint of the line segment
         mid = (a + b) / 2
 
         try:
             # Create collision and visual shapes
-            col = _runtime.p.createCollisionShape(
-                _runtime.p.GEOM_CAPSULE, radius=radius, height=L
-            )
-            vis = _runtime.p.createVisualShape(
-                _runtime.p.GEOM_CAPSULE, radius=radius, length=L, rgbaColor=rgba
+            col = pb.createCollisionShape(pb.GEOM_CAPSULE, radius=radius, height=L)
+            vis = pb.createVisualShape(
+                pb.GEOM_CAPSULE, radius=radius, length=L, rgbaColor=rgba
             )
 
             # Create static body (mass=0)
-            body_id = _runtime.p.createMultiBody(
+            body_id = pb.createMultiBody(
                 baseMass=0,
                 baseCollisionShapeIndex=col,
                 baseVisualShapeIndex=vis,
@@ -198,19 +198,20 @@ class _RenderingConcern:
         Returns:
             list: Body IDs of created markers
         """
+        pb = client(self)
         marker_bodies = []
 
         try:
             # START marker (green sphere)
-            start_visual = _runtime.p.createVisualShape(
-                shapeType=_runtime.p.GEOM_SPHERE,
+            start_visual = pb.createVisualShape(
+                shapeType=pb.GEOM_SPHERE,
                 radius=0.02,
                 rgbaColor=[0.0, 1.0, 0.0, 1.0],  # Green
             )
-            start_collision = _runtime.p.createCollisionShape(
-                shapeType=_runtime.p.GEOM_SPHERE, radius=0.02
+            start_collision = pb.createCollisionShape(
+                shapeType=pb.GEOM_SPHERE, radius=0.02
             )
-            start_marker = _runtime.p.createMultiBody(
+            start_marker = pb.createMultiBody(
                 baseMass=0,
                 baseCollisionShapeIndex=start_collision,
                 baseVisualShapeIndex=start_visual,
@@ -223,15 +224,15 @@ class _RenderingConcern:
             marker_bodies.append(start_marker)
 
             # END marker (red sphere)
-            end_visual = _runtime.p.createVisualShape(
-                shapeType=_runtime.p.GEOM_SPHERE,
+            end_visual = pb.createVisualShape(
+                shapeType=pb.GEOM_SPHERE,
                 radius=0.02,
                 rgbaColor=[1.0, 0.0, 0.0, 1.0],  # Red
             )
-            end_collision = _runtime.p.createCollisionShape(
-                shapeType=_runtime.p.GEOM_SPHERE, radius=0.02
+            end_collision = pb.createCollisionShape(
+                shapeType=pb.GEOM_SPHERE, radius=0.02
             )
-            end_marker = _runtime.p.createMultiBody(
+            end_marker = pb.createMultiBody(
                 baseMass=0,
                 baseCollisionShapeIndex=end_collision,
                 baseVisualShapeIndex=end_visual,
@@ -253,15 +254,15 @@ class _RenderingConcern:
 
                 for idx in waypoint_indices:
                     if 0 <= idx < len(ee_positions):
-                        waypoint_visual = _runtime.p.createVisualShape(
-                            shapeType=_runtime.p.GEOM_SPHERE,
+                        waypoint_visual = pb.createVisualShape(
+                            shapeType=pb.GEOM_SPHERE,
                             radius=0.015,
                             rgbaColor=[0.0, 0.0, 1.0, 1.0],  # Blue
                         )
-                        waypoint_collision = _runtime.p.createCollisionShape(
-                            shapeType=_runtime.p.GEOM_SPHERE, radius=0.015
+                        waypoint_collision = pb.createCollisionShape(
+                            shapeType=pb.GEOM_SPHERE, radius=0.015
                         )
-                        waypoint_marker = _runtime.p.createMultiBody(
+                        waypoint_marker = pb.createMultiBody(
                             baseMass=0,
                             baseCollisionShapeIndex=waypoint_collision,
                             baseVisualShapeIndex=waypoint_visual,
@@ -283,11 +284,12 @@ class _RenderingConcern:
         Clear all trajectory visualization bodies from the simulation.
         """
         _runtime._check_pybullet_available()
+        pb = client(self)
         if hasattr(self, "trajectory_body_ids"):
             removed_count = 0
             for body_id in self.trajectory_body_ids:
                 try:
-                    _runtime.p.removeBody(body_id)
+                    pb.removeBody(body_id)
                     removed_count += 1
                 except Exception as e:
                     self.logger.warning(

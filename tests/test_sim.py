@@ -52,6 +52,7 @@ class MockPyBullet:
     GUI = 2
     DIRECT = 1
     JOINT_FIXED = 4
+    URDF_USE_INERTIA_FROM_FILE = 2
     JOINT_REVOLUTE = 0
     POSITION_CONTROL = 1
     GEOM_CAPSULE = 7
@@ -775,6 +776,7 @@ class TestTrajectoryExecution:
     def test_simulate_robot_motion(self) -> None:
         """Test robot motion simulation"""
         sim = Simulation("test.urdf", [(-1, 1)])
+        sim.non_fixed_joints = [0]
 
         trajectory = [[0.0], [0.5], [1.0]]
         final_pos = sim.simulate_robot_motion(trajectory)
@@ -974,6 +976,7 @@ class MockPyBullet:
     GUI = 2
     DIRECT = 1
     JOINT_FIXED = 4
+    URDF_USE_INERTIA_FROM_FILE = 2
     JOINT_REVOLUTE = 0
     POSITION_CONTROL = 1
     GEOM_CAPSULE = 7

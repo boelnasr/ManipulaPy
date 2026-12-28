@@ -268,18 +268,24 @@ if np.any(eigenvalues <= 0):
 
 ### Missing Inertial Properties
 
-**Symptom:** Warning about missing inertial properties.
+**Symptom:** `UserWarning: Dynamics of '...' are not reliable`.
 
-**Solution:**
-```python
-# Check which links are missing inertial
-for link in robot.links:
-    if link.inertial is None:
-        print(f"Warning: {link.name} has no inertial properties")
+A moving link has no mass, or an inertia that no rigid body can have. For a
+moving link without an `<inertial>` block the dynamics assume 1 kg and 1 kg m^2
+at the joint, so torques and mass matrix are wrong. Do not send them to a robot.
+Kinematics are not affected.
 
-# The parser uses defaults (mass=1.0, I=eye(3)) for missing inertials
-# For accurate dynamics, add <inertial> to all moving links
-```
+**Solution:** add the vendor's `<inertial>` data to the links that the warning
+names. Run `print(robot.validate_physics())` to see the affected links and
+suggested corrections. A positive mass with a missing or zero tensor also
+triggers the warning. Use `robot.to_manipulator_dynamics(strict=True)` to
+reject dynamics errors on the selected chain.
+
+A negative mass, or mass data that is not a finite number, raises `ValueError`
+when the file is loaded. Compare the total with the datasheet using
+`robot.validate_physics(expected_mass=12.5)`, substituting the weight in kg
+for your assembly. Verify the base, coupling and payload are included
+consistently. The comparison warns when the difference exceeds 10% by default.
 
 ### Incorrect Inertia Values
 

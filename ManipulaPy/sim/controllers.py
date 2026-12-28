@@ -43,13 +43,17 @@ class _ControlConcern:
         Adds GUI sliders for each joint.
         """
         _runtime._check_pybullet_available()
+        from ._safety import client, slider_ranges
+
+        pb = client(self)
         if not self.joint_params:
+            ranges = slider_ranges(self)
             for i, joint_index in enumerate(self.non_fixed_joints):
-                param_id = _runtime.p.addUserDebugParameter(
+                param_id = pb.addUserDebugParameter(
                     f"Joint {joint_index}",
-                    self.joint_limits[i][0],
-                    self.joint_limits[i][1],
-                    0,
+                    ranges[i][0],
+                    ranges[i][1],
+                    min(max(0, ranges[i][0]), ranges[i][1]),
                 )
                 self.joint_params.append(param_id)
 
@@ -58,9 +62,12 @@ class _ControlConcern:
         Adds a reset button to the simulation.
         """
         _runtime._check_pybullet_available()
+        from ._safety import client
+
+        pb = client(self)
         if self.reset_button is None:
             try:
-                self.reset_button = _runtime.p.addUserDebugParameter("Reset", 1, 0, 1)
+                self.reset_button = pb.addUserDebugParameter("Reset", 1, 0, 1)
             except Exception as e:
                 self.logger.error(f"Failed to add reset button: {e}")
 
@@ -76,41 +83,31 @@ class _ControlConcern:
         Args:
             joint_positions: Target angles for the non-fixed joints, in radians,
                 one entry per non-fixed joint.
-            forces: Optional per-joint maximum motor force. When ``None``, forces
-                are derived from ``self.torque_limits`` (collapsing each
-                (min, max) pair to its largest absolute magnitude) or default to
-                ``1000.0`` for every joint when no torque limits are configured.
+            forces: Optional nonnegative per-motor caps, N or N m. They cannot
+                exceed ``torque_limits`` or the URDF effort ratings. Asymmetric
+                torque pairs use the smaller magnitude because the motor cap is
+                symmetric. A joint without any rating gets 1000 and a warning.
+
+        Raises:
+            ValueError: Wrong number of values, or values that are not finite. In
+                strict mode also a position outside the limits, which is
+                otherwise clipped, or a missing effort rating.
         """
         _runtime._check_pybullet_available()
-        n = len(self.non_fixed_joints)
-        if forces is None:
-            if getattr(self, "torque_limits", None) is not None:
-                # PyBullet wants one scalar per joint, but torque_limits is
-                # commonly a list of (min, max) pairs. Collapse each pair to
-                # the maximum absolute magnitude so the motor can both push
-                # and pull within the configured limits.
-                torque_limits = np.asarray(self.torque_limits, dtype=float)
-                if torque_limits.ndim == 2 and torque_limits.shape[1] == 2:
-                    forces = np.max(np.abs(torque_limits), axis=1).tolist()
-                else:
-                    forces = torque_limits.tolist()
-            else:
-                forces = [1000.0] * n
-        _runtime.p.setJointMotorControlArray(
-            self.robot_id,
-            self.non_fixed_joints,
-            _runtime.p.POSITION_CONTROL,
-            targetPositions=joint_positions,
-            forces=forces,
-        )
+        from ._safety import send_positions
+
+        send_positions(self, joint_positions, forces)
 
     def get_joint_positions(self) -> np.ndarray:
         """
         Gets the current joint positions of the robot.
         """
         _runtime._check_pybullet_available()
+        from ._safety import client
+
+        pb = client(self)
         joint_positions = [
-            _runtime.p.getJointState(self.robot_id, i)[0] for i in self.non_fixed_joints
+            pb.getJointState(self.robot_id, i)[0] for i in self.non_fixed_joints
         ]
         return np.array(joint_positions)
 
@@ -119,22 +116,23 @@ class _ControlConcern:
         Gets the current values of the GUI sliders.
         """
         _runtime._check_pybullet_available()
-        return [
-            _runtime.p.readUserDebugParameter(param_id)
-            for param_id in self.joint_params
-        ]
+        from ._safety import client
+
+        pb = client(self)
+        return [pb.readUserDebugParameter(param_id) for param_id in self.joint_params]
 
     def add_additional_parameters(self) -> None:
         """
         Adds additional GUI parameters for controlling physics properties like gravity and time step.
         """
         _runtime._check_pybullet_available()
+        from ._safety import client
+
+        pb = client(self)
         if not hasattr(self, "gravity_param"):
-            self.gravity_param = _runtime.p.addUserDebugParameter(
-                "Gravity", -20, 20, -9.81
-            )
+            self.gravity_param = pb.addUserDebugParameter("Gravity", -20, 20, -9.81)
         if not hasattr(self, "time_step_param"):
-            self.time_step_param = _runtime.p.addUserDebugParameter(
+            self.time_step_param = pb.addUserDebugParameter(
                 "Time Step", 0.001, 0.1, self.time_step
             )
 
@@ -143,10 +141,16 @@ class _ControlConcern:
         Updates simulation parameters from GUI controls.
         """
         _runtime._check_pybullet_available()
-        gravity = _runtime.p.readUserDebugParameter(self.gravity_param)
-        time_step = _runtime.p.readUserDebugParameter(self.time_step_param)
-        _runtime.p.setGravity(0, 0, gravity)
-        _runtime.p.setTimeStep(time_step)
+        from ._safety import client
+
+        pb = client(self)
+        gravity = pb.readUserDebugParameter(self.gravity_param)
+        time_step = pb.readUserDebugParameter(self.time_step_param)
+        if not np.isfinite(gravity) or not np.isfinite(time_step) or time_step <= 0:
+            self.logger.warning("Ignoring invalid gravity or time step from the GUI")
+            return
+        pb.setGravity(0, 0, gravity)
+        pb.setTimeStep(time_step)
         self.time_step = time_step
 
     def save_joint_states(self, filename: str = "joint_states.csv") -> None:
@@ -157,8 +161,11 @@ class _ControlConcern:
             filename (str): The filename for the CSV file.
         """
         _runtime._check_pybullet_available()
+        from ._safety import client
+
+        pb = client(self)
         joint_states = [
-            _runtime.p.getJointState(self.robot_id, i) for i in self.non_fixed_joints
+            pb.getJointState(self.robot_id, i) for i in self.non_fixed_joints
         ]
         positions = [state[0] for state in joint_states]
         velocities = [state[1] for state in joint_states]

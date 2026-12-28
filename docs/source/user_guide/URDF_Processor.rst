@@ -223,6 +223,40 @@ Custom Joint Limits
    
    robot.joint_limits = custom_limits[:len(robot.joint_limits)]
 
+Torque Limits
+~~~~~~~~~~~~~
+
+.. warning::
+
+   The trajectory planner and the MPC controller do not apply the ``effort``
+   limits of a URDF. Without ``torque_limits`` they do not limit torques.
+   ``Simulation`` does apply them. For a joint without an effort limit it warns
+   and allows 1000 N·m (N for a sliding joint). Some files also have placeholder values: ``0`` for the bundled ABB and
+   FANUC LR Mate / M-16iB robots.
+
+Pass the limits yourself after checking them against the data sheet:
+
+.. code-block:: python
+
+   from ManipulaPy.ManipulaPy_data import get_robot_urdf
+   from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+   from ManipulaPy.urdf import URDF
+   from ManipulaPy.urdf_processor import URDFToSerialManipulator
+
+   path = get_robot_urdf("ur5")
+   processor = URDFToSerialManipulator(path)
+   robot = processor.serial_manipulator
+
+   efforts = [joint.limit.effort for joint in URDF.load(path).actuated_joints]
+   torque_limits = [(-effort, effort) for effort in efforts]  # N·m
+
+   planner = OptimizedTrajectoryPlanning(
+       robot, path, processor.dynamics, robot.joint_limits, torque_limits
+   )
+
+The planner clips the torques it computes to these limits. It does not slow the
+trajectory down to respect them.
+
 Utility Methods
 -------------------
 
@@ -442,7 +476,11 @@ URDF File Requirements
 
 For optimal results, ensure your URDF file has:
 
-1. **Proper inertial properties** for all links
+1. **Proper inertial properties** for each moving body. If the entire body
+   lacks inertial data, dynamics assumes 1 kg at the joint and warns.
+   Use ``URDFToSerialManipulator("robot.urdf", strict=True)`` to reject
+   unreliable dynamics. For a report covering all branches, see
+   :doc:`../api/urdf`.
 
 2. **Realistic joint limits** defined
 

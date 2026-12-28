@@ -48,6 +48,73 @@ limits)::
    serial = robot.to_serial_manipulator()
    dynamics = robot.to_manipulator_dynamics()
 
+Checking a model before building dynamics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use the whole-robot report to inspect a file before choosing a chain.
+For example, the two moving links and base in the test arm total 1.8 kg.
+
+.. code-block:: python
+
+   from ManipulaPy.urdf import URDF
+
+   robot = URDF.load("tests/urdf_fixtures/simple_arm.urdf")
+   report = robot.validate_physics(expected_mass=1.8, mass_tolerance=0.10)
+   print(report)
+   for issue in report.issues:
+       print(issue.code, issue.element_name, issue.remediation)
+   dynamics = robot.to_manipulator_dynamics(strict=True)
+
+The report gives separate results for kinematics, dynamics and simulation.
+An error sets ``report.valid`` to false. Warnings leave it true.
+``report.dynamics_valid`` considers only errors affecting dynamics.
+``report.to_dict()`` provides the same information for JSON output.
+The optional mass comparison sums all specified link masses, including the
+base and tools. Use a reference for the same assembly. The default relative
+tolerance is 10%. A matching total cannot verify individual link values.
+
+The checks cover axes, position bounds, effort and velocity, mimic references,
+mass properties and the presence of visual and collision mesh files.
+Set ``check_meshes=False`` to skip file checks. The validator checks file
+existence without loading geometry. A missing collision mesh is a simulation
+error. A missing visual mesh is a warning.
+
+Each moving body needs positive mass. Links fixed to the body can supply it.
+An empty fixed frame is allowed. A positive mass requires an inertia tensor
+with positive principal moments. The largest moment may exceed the sum of
+the other two by at most 0.1% for rounding. This check also applies to the
+published Panda and iiwa 14 tensors, which exceed that tolerance.
+
+By default, conversion warns about missing mass and questionable tensors.
+``strict=True`` raises ``ValueError`` for dynamics errors on the selected
+chain, including its fixed attachments. Unrelated branches can still have
+errors in the whole-robot report. Invalid joint axes or origins on that chain
+prevent dynamics conversion in either mode. A negative mass or nonfinite
+inertial data fails during parsing. Kinematics alone does not require mass data.
+Strict conversion also rejects a default tip behind a mimic joint, because the
+model would hold that joint at 0. At a driver angle of 0.3 rad the finger pad of
+a Robotiq 2F-85 is then 11.7 mm and 17 degrees off.
+Strict conversion does not enforce advisory findings, mesh availability or
+actuator limits. ``Simulation(..., strict=True)`` checks those, see
+:doc:`../user_guide/Simulation`.
+
+Command-line checks
+~~~~~~~~~~~~~~~~~~~
+
+Run the installed command or use ``python -m ManipulaPy.urdf`` from a checkout.
+Supply expanded URDF XML. The command does not execute Xacro or try to
+repair malformed XML.
+
+.. code-block:: console
+
+   $ manipulapy-validate-urdf robot.urdf
+   $ python -m ManipulaPy.urdf robot.urdf --expected-mass 12.5 --mass-tolerance 0.05 --json --fail-on-warning
+
+The exit code is 0 for success, 1 for failed checks and 2 for input errors.
+``--fail-on-warning`` also returns 1 for warnings. Use ``--skip-meshes``
+when assets are absent by design. Redirect stdout to save the JSON report.
+These checks do not certify a model for hardware control.
+
 Choosing the end effector
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -58,12 +125,9 @@ Choosing the end effector
 
 :meth:`URDF.extract_screw_axes`, :meth:`URDF.to_serial_manipulator` and
 :meth:`URDF.to_manipulator_dynamics` build the robot up to one tip link.
-Only the first two accept ``tip_link``; :meth:`URDF.to_manipulator_dynamics`
-takes no arguments and always uses the default tip. The tip is chosen as
-follows:
+All three accept ``tip_link`` and ``strict``. The tip is chosen as follows:
 
-- **Explicit tip.** Pass ``tip_link="<link name>"`` to
-  :meth:`URDF.extract_screw_axes` or :meth:`URDF.to_serial_manipulator`. A
+- **Explicit tip.** Pass ``tip_link="<link name>"``. A
   ``ValueError`` is raised if the link does not exist, is not reachable from
   the root link, has no actuated joint between it and the root, or has a
   mimic joint on that chain. The screw-axis model has no column for a joint
@@ -77,7 +141,8 @@ follows:
   ``UserWarning`` names them once per URDF object. If every leaf is behind a
   mimic joint (Robotiq 2F grippers, xArm6 with gripper), the first by name is
   still used, and every conversion of it emits a ``UserWarning`` that the
-  model holds those mimic joints at 0. Pass ``tip_link`` to choose a tip explicitly.
+  model holds those mimic joints at 0. With ``strict=True`` it raises
+  ``ValueError`` instead. Pass ``tip_link`` to choose a tip explicitly.
 
 Only the actuated, non-mimic joints on the chain from the root to the tip
 become columns, in chain order. ``S_list``, ``B_list``, ``omega_list``,

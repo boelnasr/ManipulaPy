@@ -405,9 +405,11 @@ class Mesh:
             self._faces = np.asarray(mesh.faces, dtype=np.int64)
             self._trimesh = mesh
         except ImportError:
+            dae = self.filename.lower().endswith((".dae", ".collada"))
+            packages = "trimesh pycollada" if dae else "trimesh"
             logger.warning(
-                f"trimesh not installed — cannot load mesh {self.filename!r}. "
-                "Install with: pip install trimesh"
+                f"Cannot load mesh {self.filename!r}: missing packages. "
+                f"Install with: pip install {packages}"
             )
         except Exception as e:
             logger.warning(f"Failed to load mesh {self.filename!r}: {e!r}")
@@ -473,6 +475,8 @@ class Collision:
     name: str = ""
     origin: Origin = field(default_factory=Origin)
     geometry: Optional[Geometry] = None
+    # Preserve diagnostics when the permissive parser used a default value.
+    _parse_error: str = field(default="", repr=False, compare=False)
 
 
 # ==================== Joint Properties ====================

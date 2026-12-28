@@ -283,7 +283,10 @@ cells = [
         "then $\\theta \\mathrel{+}= \\dot\\theta\\,dt$. Released from `HOME` with **zero "
         "torque**, the arm collapses under its own weight. Feed back the gravity torque "
         "$\\tau=g(\\theta)$ at every step — **gravity compensation** — and it hangs "
-        "motionless, the simplest model-based controller there is."
+        "motionless, the simplest model-based controller there is.\n"
+        "\n"
+        "This model has no joint limits and no friction, so in free fall the light wrist "
+        "joints swing far past the range of the real arm."
     ),
     code(
         "def simulate(torque_fn, q0, T=0.6, dt=0.002):\n"

@@ -4,6 +4,9 @@
 <!-- |    EDITING THIS FILE BY HAND IS NOT RECOMMENDED                                 | -->
 <!-- =================================================================================== -->
 <robot name="robotiq_arg2f_140_model">
+  <!-- Incomplete mass data (issue #149). The links total 0.364 kg. Robotiq's
+       2019 e-Series manual, section 6.2.3, gives 1.025 kg with coupling.
+       Do not use these inertials to compute the load on a robot wrist. -->
   <link name="robotiq_arg2f_base_link">
     <inertial>
       <origin rpy="0 0 0" xyz="8.625E-08 -4.6583E-06 0.03145"/>

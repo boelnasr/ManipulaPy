@@ -159,9 +159,10 @@ Performance Notes
 The practical consequence is that **any time-budgeted algorithm behaves
 differently under JAX**. Most notably, :class:`TracIKSolver` takes a
 ``timeout`` (default 0.2 s) and does not converge within that budget under the
-JAX backend. With a wider budget it reaches the same answer as NumPy. The
-default is deliberately unchanged, because raising it for one backend would
-slow failure detection for everyone else:
+JAX backend. A wider budget helps when the start is close to the solution, but
+often not otherwise, so solve on the NumPy backend if you can. The default is
+deliberately unchanged, because raising it for one backend would slow failure
+detection for everyone else:
 
 .. code-block:: python
 

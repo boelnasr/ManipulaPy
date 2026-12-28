@@ -4,116 +4,159 @@
 <!-- |    EDITING THIS FILE BY HAND IS NOT RECOMMENDED                                 | -->
 <!-- =================================================================================== -->
 <robot name="kuka_lbr_iiwa_14_r820" xmlns:xacro="http://wiki.ros.org/xacro">
+  <!-- Masses and inertias: measured by Stuerz, Affolter and Smith, IFAC 2017,
+       doi 10.1016/j.ifacol.2017.08.1208 (reprinted in doi 10.1109/ACCESS.2020.3000997),
+       moved to these link frames. The base is an estimate. -->
   <!-- link list -->
   <link name="base_link">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.012822 0 0.071507"/>
+      <mass value="9.23042"/>
+      <inertia ixx="0.0408813676" ixy="0" ixz="0.00114032125" iyy="0.0519716791" iyz="0" izz="0.0564295365"/>
+    </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://visual/base_link.dae"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/visual/base_link.dae"/>
       </geometry>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://collision/base_link.stl"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/collision/base_link.stl"/>
       </geometry>
     </collision>
   </link>
   <link name="link_1">
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.00351 -0.0016 0.32861"/>
+      <mass value="3.94781"/>
+      <inertia ixx="0.00455" ixy="0" ixz="0" iyy="0.00454" iyz="-1e-05" izz="0.00029"/>
+    </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://visual/link_1.dae"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/visual/link_1.dae"/>
       </geometry>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://collision/link_1.stl"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/collision/link_1.stl"/>
       </geometry>
     </collision>
   </link>
   <link name="link_2">
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.00810624 -0.00355 0.16669"/>
+      <mass value="4.50275"/>
+      <inertia ixx="0.00032" ixy="0" ixz="0" iyy="0.00042" iyz="0" izz="0.0001"/>
+    </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://visual/link_2.dae"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/visual/link_2.dae"/>
       </geometry>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://collision/link_2.stl"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/collision/link_2.stl"/>
       </geometry>
     </collision>
   </link>
   <link name="link_3">
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.00268624 0.03492 0.39348"/>
+      <mass value="2.4552"/>
+      <inertia ixx="0.00223" ixy="-5e-05" ixz="-7e-05" iyy="0.00219" iyz="-7e-05" izz="0.00073"/>
+    </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://visual/link_3.dae"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/visual/link_3.dae"/>
       </geometry>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://collision/link_3.stl"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/collision/link_3.stl"/>
       </geometry>
     </collision>
   </link>
   <link name="link_4">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.0002 -0.03818 0.05268"/>
+      <mass value="2.61155"/>
+      <inertia ixx="0.03844" ixy="-0.00112" ixz="0.00088" iyy="0.04988" iyz="-0.00111" izz="0.01144"/>
+    </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://visual/link_4.dae"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/visual/link_4.dae"/>
       </geometry>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://collision/link_4.stl"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/collision/link_4.stl"/>
       </geometry>
     </collision>
   </link>
   <link name="link_5">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-5e-05 0.00237 0.18866"/>
+      <mass value="3.41"/>
+      <inertia ixx="0.00277" ixy="-1e-05" ixz="-1e-05" iyy="0.00284" iyz="0" izz="0.00012"/>
+    </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://visual/link_5.dae"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/visual/link_5.dae"/>
       </geometry>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://collision/link_5.stl"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/collision/link_5.stl"/>
       </geometry>
     </collision>
   </link>
   <link name="link_6">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.00049 -0.0275 0.02019"/>
+      <mass value="3.38795"/>
+      <inertia ixx="0.0005" ixy="3e-05" ixz="5e-05" iyy="0.00232" iyz="-4e-05" izz="0.00281"/>
+    </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://visual/link_6.dae"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/visual/link_6.dae"/>
       </geometry>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://collision/link_6.stl"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/collision/link_6.stl"/>
       </geometry>
     </collision>
   </link>
   <link name="link_7">
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.03466 0.02324 0.07138"/>
+      <mass value="0.35432"/>
+      <inertia ixx="0.00795" ixy="0.00022" ixz="0.00029" iyy="0.01089" iyz="0.00029" izz="0.00294"/>
+    </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://visual/link_7.dae"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/visual/link_7.dae"/>
       </geometry>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="package://collision/link_7.stl"/>
+        <mesh filename="package://kuka_lbr_iiwa_support/meshes/lbr_iiwa_14_r820/collision/link_7.stl"/>
       </geometry>
     </collision>
   </link>
