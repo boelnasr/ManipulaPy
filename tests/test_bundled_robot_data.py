@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from ManipulaPy import ManipulaPy_data
 from ManipulaPy.urdf import URDF
 from ManipulaPy.urdf.types import Mesh
 
@@ -334,6 +335,20 @@ def _total_mass(path):
 def test_every_robot_has_a_weight_or_no_mass_data():
     assert sorted([*WEIGHT_KG, *NO_MASS_DATA]) == ROBOTS
     assert [p for p in NO_MASS_DATA if _inertials(p)] == []
+
+
+def test_catalogue_says_which_mass_data_is_missing(capsys):
+    noted = {
+        info["urdf"]: info["mass_data"]
+        for info in ManipulaPy_data.ROBOT_DATABASE.values()
+        if "mass_data" in info
+    }
+    estimated = ["kuka_iiwa/iiwa7/iiwa7.urdf"]
+    assert sorted(noted) == sorted(NO_MASS_DATA + WRONG_WEIGHT + estimated)
+    assert all(noted[path].startswith("none") for path in NO_MASS_DATA)
+    ManipulaPy_data.print_robot_catalog()
+    printed = capsys.readouterr().out
+    assert all(f"Mass data: {note}" in printed for note in noted.values())
 
 
 @pytest.mark.parametrize("path", _expect_failure(sorted(WEIGHT_KG), WRONG_WEIGHT))

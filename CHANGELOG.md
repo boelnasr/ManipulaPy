@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   iiwa 14 R820, Robotiq 2F-85 and 2F-140. A clone of the repository now has the
   meshes of every bundled robot and grows by 25 MB. `CollisionModel` loads all of
   them except the two Jaco models. The PyPI package still contains no meshes.
+- **The robot catalogue says when mass data is missing.** `ROBOT_DATABASE` and
+  `get_robot_info()` have a `mass_data` note for the ABB IRB 2400, FANUC LR Mate
+  200iB and M-16iB (none), Robotiq 2F-140 (incomplete) and KUKA iiwa 7 (CAD
+  estimate). `print_robot_catalog()` prints it.
 
 ### Fixed
 - **Wrong or missing masses and inertias in 16 bundled robot files** (#149).
