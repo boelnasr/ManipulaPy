@@ -8,10 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- **Wrong or missing masses and inertias in 13 bundled robot files** (#149).
-  They now match the vendors' published models. Forward and inverse kinematics
-  do not change. Mass matrix, gravity, inverse and forward dynamics do: recompute
-  stored torques and check the gains of any controller that uses them.
+- **Wrong or missing masses and inertias in 16 bundled robot files** (#149).
+  They now match published data, from the vendor except for the iiwa. Forward and
+  inverse kinematics do not change. Mass matrix, gravity, inverse and forward
+  dynamics do: recompute stored torques and check the gains of any controller that
+  uses them.
   - Franka Panda had no mass data, so the dynamics used 1 kg per moving link.
     Gravity torques change by up to 15 Nm.
   - UR3e, UR5e and UR10e had the masses of the UR3, UR5 and UR10. All seven UR
@@ -19,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (UR3, UR3e, UR5), 8 Nm (UR5e, UR16e) and 11 Nm (UR10, UR10e).
   - The three xArm6 files were 1.7 kg too light, and one inertia was not
     physically possible. Gravity torques change by up to 6 Nm.
+  - KUKA LBR iiwa 14: both files now use the measured values of Stürz et al.
+    (IFAC 2017). `iiwa14.urdf` was 7.4 kg too light, `lbr_iiwa_14_r820.urdf` had no
+    mass data. Gravity torques change by up to 27 and 56 Nm.
+  - KUKA LBR iiwa 7 was 3.2 kg too heavy. It now uses a CAD estimate, because no
+    measured data was found. Gravity torques change by up to 27 Nm.
   - Kinova Gen3 (`gen3.urdf`): gravity torques change by up to 2.4 Nm.
   - Robotiq 2F-85 had mass data for its base only: 0.23 kg, now 0.92 kg.
 - **Simulated robots had the wrong inertias.** `Simulation` ignored the inertias
@@ -36,8 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inertia raises `ValueError` on load. Building the dynamics warns once, naming
   the links, if a moving link has no mass or an inertia that no rigid body can
   have. `validate_urdf` reports the same. The bundled ABB IRB 2400, FANUC
-  LR Mate 200iB and M-16iB and KUKA LBR iiwa 14 R820 have no mass data and now
-  warn. Kinematics are not affected.
+  LR Mate 200iB and FANUC M-16iB have no mass data and now warn. Kinematics are
+  not affected.
 
 ## [1.5.1] — 2026-12-24
 

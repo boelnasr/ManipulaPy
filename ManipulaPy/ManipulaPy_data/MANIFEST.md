@@ -84,10 +84,11 @@ _source/
 ├── franka_description/         # Panda and hand masses and inertias (Apache-2.0)
 ├── xarm_description/           # xArm6 masses and inertias (BSD-3-Clause)
 ├── kortex_description/         # Gen3 masses and inertias (BSD-3-Clause)
-└── robotiq_description/        # 2F-85 masses and inertias (BSD-3-Clause)
+├── robotiq_description/        # 2F-85 masses and inertias (BSD-3-Clause)
+└── lbr_iiwa7_r800_description/ # iiwa 7 masses and inertias, CAD estimate by lbr-stack (Apache-2.0)
 ```
 
-The last five hold only the vendor files that the masses and inertias of our URDFs come from, unchanged, with their licences. `tests/test_bundled_robot_data.py` compares the URDFs with them and names the vendor commits.
+The last six hold only the files that the masses and inertias of our URDFs come from, unchanged, with their licences. `tests/test_bundled_robot_data.py` compares the URDFs with them and names the vendor commits.
 
 **Note:** The `_source/` folder contains ROS packages with xacro files. If you just need to use a robot, use the production URDFs above. If you need to modify or customize robot definitions, these packages provide the source files.
 

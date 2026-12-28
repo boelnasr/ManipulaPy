@@ -4,6 +4,8 @@
 <!-- |    EDITING THIS FILE BY HAND IS NOT RECOMMENDED                                 | -->
 <!-- =================================================================================== -->
 <robot name="iiwa7" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Masses and inertias: CAD estimate from lbr-stack/lbr_iiwa7_r800_description
+       88bd934 (Apache-2.0), moved to these link frames. No measured data was found. -->
   <!-- Import Rviz colors -->
   <material name="Black">
     <color rgba="0.0 0.0 0.0 1.0"/>
@@ -40,9 +42,9 @@
   </joint>
   <link name="iiwa_link_0">
     <inertial>
-      <origin rpy="0 0 0" xyz="-0.1 0 0.07"/>
-      <mass value="5"/>
-      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.06" iyz="0" izz="0.03"/>
+      <origin rpy="0 0 0" xyz="-0.012857 0 0.069964"/>
+      <mass value="4.855658"/>
+      <inertia ixx="0.017839" ixy="0" ixz="0.000781" iyy="0.022294" iyz="0" izz="0.021334"/>
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
@@ -76,9 +78,9 @@
   </joint>
   <link name="iiwa_link_1">
     <inertial>
-      <origin rpy="0 0 0" xyz="0 -0.03 0.12"/>
-      <mass value="3.4525"/>
-      <inertia ixx="0.02183" ixy="0" ixz="0" iyy="0.007703" iyz="-0.003887" izz="0.02083"/>
+      <origin rpy="0 0 0" xyz="0 -0.034819 0.120799"/>
+      <mass value="3.394011"/>
+      <inertia ixx="0.021383" ixy="0" ixz="0" iyy="0.020403" iyz="0.003797" izz="0.007563"/>
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0.0075"/>
@@ -106,9 +108,9 @@
   </joint>
   <link name="iiwa_link_2">
     <inertial>
-      <origin rpy="0 0 0" xyz="0.0003 0.059 0.042"/>
-      <mass value="3.4821"/>
-      <inertia ixx="0.02076" ixy="0" ixz="-0.003626" iyy="0.02179" iyz="0" izz="0.00779"/>
+      <origin rpy="0 0 0" xyz="0 0.086944 0.029293"/>
+      <mass value="4.031991"/>
+      <inertia ixx="0.031697" ixy="0" ixz="0" iyy="0.009666" iyz="0.005889" izz="0.03008"/>
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
@@ -136,9 +138,9 @@
   </joint>
   <link name="iiwa_link_3">
     <inertial>
-      <origin rpy="0 0 0" xyz="0 0.03 0.13"/>
-      <mass value="4.05623"/>
-      <inertia ixx="0.03204" ixy="0" ixz="0" iyy="0.00972" iyz="0.006227" izz="0.03042"/>
+      <origin rpy="0 0 0" xyz="0 0.034819 0.120799"/>
+      <mass value="3.394011"/>
+      <inertia ixx="0.021383" ixy="0" ixz="0" iyy="0.020403" iyz="-0.003797" izz="0.007563"/>
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 -0.026"/>
@@ -166,9 +168,9 @@
   </joint>
   <link name="iiwa_link_4">
     <inertial>
-      <origin rpy="0 0 0" xyz="0 0.067 0.034"/>
-      <mass value="3.4822"/>
-      <inertia ixx="0.02178" ixy="0" ixz="0" iyy="0.02075" iyz="-0.003625" izz="0.007785"/>
+      <origin rpy="0 0 0" xyz="0 0.086944 0.029293"/>
+      <mass value="4.031989"/>
+      <inertia ixx="0.031695" ixy="0" ixz="0" iyy="0.009665" iyz="0.005889" izz="0.030079"/>
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
@@ -196,9 +198,9 @@
   </joint>
   <link name="iiwa_link_5">
     <inertial>
-      <origin rpy="0 0 0" xyz="0.0001 0.021 0.076"/>
-      <mass value="2.1633"/>
-      <inertia ixx="0.01287" ixy="0" ixz="0" iyy="0.005708" iyz="-0.003946" izz="0.01112"/>
+      <origin rpy="0 0 0" xyz="0 0.029824 0.073767"/>
+      <mass value="1.529239"/>
+      <inertia ixx="0.008485" ixy="0" ixz="0" iyy="0.007136" iyz="-0.002806" izz="0.003848"/>
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 -0.026"/>
@@ -226,9 +228,9 @@
   </joint>
   <link name="iiwa_link_6">
     <inertial>
-      <origin rpy="0 0 0" xyz="0 0.0006 0.0004"/>
-      <mass value="2.3466"/>
-      <inertia ixx="0.006509" ixy="0" ixz="0" iyy="0.006259" iyz="0.00031891" izz="0.004527"/>
+      <origin rpy="0 0 0" xyz="0 0.00495 0.06102"/>
+      <mass value="2.403626"/>
+      <inertia ixx="0.007067" ixy="0" ixz="0" iyy="0.004629" iyz="0.000311" izz="0.006804"/>
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
@@ -256,9 +258,9 @@
   </joint>
   <link name="iiwa_link_7">
     <inertial>
-      <origin rpy="0 0 0" xyz="0 0 0.02"/>
-      <mass value="3.129"/>
-      <inertia ixx="0.01464" ixy="0.0005912" ixz="0" iyy="0.01465" iyz="0" izz="0.002872"/>
+      <origin rpy="0 0 0" xyz="2.99999986e-06 -2.00000226e-06 0.023782"/>
+      <mass value="0.259474"/>
+      <inertia ixx="0.000171" ixy="0" ixz="0" iyy="0.000171" iyz="0" izz="0.000299"/>
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 -0.0005"/>
