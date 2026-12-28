@@ -68,6 +68,10 @@ class Simulation:
         physics_client: Optional[int] = None,
         enable_self_collision: bool = False,
         disable_pairs: Optional[Sequence[Tuple[str, str]]] = None,
+        *,
+        strict: bool = False,
+        joint_names: Optional[Sequence[str]] = None,
+        velocity_limits: Optional[Sequence[float]] = None,
     ) -> None:
         """
         Initialize the simulation and set up the PyBullet world.
@@ -81,12 +85,22 @@ class Simulation:
             physics_client: Existing PyBullet client id to reuse, if any.
             enable_self_collision: Whether to enable self-collision checking.
             disable_pairs: Link name pairs to exclude from self-collision.
+            strict: Check physics, collision coverage and actuator limits before
+                resetting the world. Reject unsupported mimic joints.
+            joint_names: Order of every moving joint for commands, readings and
+                limits. Defaults to URDF declaration order in strict mode and
+                PyBullet order otherwise.
+            velocity_limits: Positive per-joint speed caps in rad/s or m/s.
+                Configured limits can only narrow positive URDF ratings.
         """
         if not _PYBULLET_AVAILABLE:
             raise ImportError(
                 "Simulation requires pybullet. Install with: "
                 "pip install 'ManipulaPy[simulation]'"
             )
+        self.strict = strict
+        self._requested_joint_names = joint_names
+        self.velocity_limits = velocity_limits
         self.urdf_file_path = urdf_file_path
         self.joint_limits = joint_limits
         self.torque_limits = torque_limits
@@ -160,10 +174,13 @@ class Simulation:
         self.logger.info("Connecting to PyBullet simulation...")
         if self.physics_client is None:
             self.physics_client = self._connect_client()
-        p.resetSimulation()  # Clear the simulation environment
-        p.setAdditionalSearchPath(pybullet_data.getDataPath())
-        p.setGravity(0, 0, -9.81)
-        p.setTimeStep(self.time_step)
+        from ._safety import client
+
+        pb = client(self)
+        pb.resetSimulation()
+        pb.setAdditionalSearchPath(pybullet_data.getDataPath())
+        pb.setGravity(0, 0, -9.81)
+        pb.setTimeStep(self.time_step)
 
     def disconnect_simulation(self) -> None:
         """
@@ -172,7 +189,9 @@ class Simulation:
         _check_pybullet_available()
         self.logger.info("Disconnecting from PyBullet simulation...")
         if self.physics_client is not None:
-            p.disconnect()
+            from ._safety import client
+
+            client(self).disconnect()
             self.physics_client = None
             self.logger.info("Disconnected successfully.")
 
@@ -181,49 +200,48 @@ class Simulation:
         Sets up the simulation environment.
         """
         _check_pybullet_available()
-        if self.physics_client is None:
-            self.physics_client = self._connect_client()
-        p.resetSimulation()
-        p.setAdditionalSearchPath(pybullet_data.getDataPath())
-        p.setGravity(0, 0, -9.81)
-        p.setTimeStep(self.time_step)
-
-        # Load the ground plane
-        self.plane_id = p.loadURDF("plane.urdf")
-
         from ManipulaPy.urdf._pybullet import load_urdf, restore_file_inertials
+        from ._safety import bind_robot, client, preflight
 
-        # Load the robot, enabling self-collision detection if requested
-        load_flags = p.URDF_USE_INERTIA_FROM_FILE
-        if self.enable_self_collision:
-            load_flags |= p.URDF_USE_SELF_COLLISION
-        self.robot_id = load_urdf(
-            p, self.urdf_file_path, useFixedBase=True, flags=load_flags
-        )
-        restore_file_inertials(
-            p, self.robot_id, self.urdf_file_path, pybullet_data.getDataPath()
-        )
-
-        # Identify non-fixed joints
-        self.non_fixed_joints = [
-            i
-            for i in range(p.getNumJoints(self.robot_id))
-            if p.getJointInfo(self.robot_id, i)[2] != p.JOINT_FIXED
-        ]
-        self.home_position = np.zeros(len(self.non_fixed_joints))
+        model = preflight(self)
+        owns_client = self.physics_client is None
+        self.robot_id = None
+        self._mapping = None
+        try:
+            self.connect_simulation()
+            pb = client(self)
+            self.plane_id = pb.loadURDF("plane.urdf")
+            flags = pb.URDF_USE_INERTIA_FROM_FILE
+            if self.enable_self_collision:
+                flags |= pb.URDF_USE_SELF_COLLISION
+            self.robot_id = load_urdf(
+                pb, self.urdf_file_path, useFixedBase=True, flags=flags
+            )
+            restore_file_inertials(
+                pb, self.robot_id, self.urdf_file_path, pybullet_data.getDataPath()
+            )
+            bind_robot(self, model)
+        except Exception:
+            if owns_client:
+                self.disconnect_simulation()
+            elif self.robot_id is not None:
+                client(self).removeBody(self.robot_id)
+            self.robot_id = None
+            self._mapping = None
+            raise
 
         # Apply per-pair collision filter exclusions when self-collision is on
         if self.enable_self_collision and self._disable_pairs:
             # Build link-name -> pybullet link index map; joint info[12] is child link name
             link_name_to_idx = {
-                p.getJointInfo(self.robot_id, i)[12].decode(): i
-                for i in range(p.getNumJoints(self.robot_id))
+                pb.getJointInfo(self.robot_id, i)[12].decode(): i
+                for i in range(pb.getNumJoints(self.robot_id))
             }
             for name_a, name_b in self._disable_pairs:
                 idx_a = link_name_to_idx.get(name_a)
                 idx_b = link_name_to_idx.get(name_b)
                 if idx_a is not None and idx_b is not None:
-                    p.setCollisionFilterPair(
+                    pb.setCollisionFilterPair(
                         self.robot_id, self.robot_id, idx_a, idx_b, 0
                     )
                 else:
@@ -242,37 +260,25 @@ class Simulation:
         if hasattr(self, "robot") and self.robot is not None:
             self.logger.warning("Robot already initialized. Skipping URDF processing.")
         else:
-            # Even if self.robot_id is already set from setup_simulation(),
-            # we need to process the URDF to set self.robot and self.dynamics.
-            if not (hasattr(self, "robot_id") and self.robot_id is not None):
-                from ManipulaPy.urdf._pybullet import load_urdf, restore_file_inertials
-
-                load_flags = p.URDF_USE_INERTIA_FROM_FILE
-                if self.enable_self_collision:
-                    load_flags |= p.URDF_USE_SELF_COLLISION
-                self.robot_id = load_urdf(
-                    p,
-                    self.urdf_file_path,
-                    [0, 0, 0.1],
-                    useFixedBase=True,
-                    flags=load_flags,
-                )
-                restore_file_inertials(
-                    p, self.robot_id, self.urdf_file_path, pybullet_data.getDataPath()
-                )
-            # Process the URDF to generate the robot model and dynamics.
             from ManipulaPy.urdf_processor import URDFToSerialManipulator
 
-            urdf_processor = URDFToSerialManipulator(self.urdf_file_path)
-            self.robot = urdf_processor.serial_manipulator
-            self.dynamics = urdf_processor.dynamics
-            # Identify non-fixed joints
-            self.non_fixed_joints = [
-                i
-                for i in range(p.getNumJoints(self.robot_id))
-                if p.getJointInfo(self.robot_id, i)[2] != p.JOINT_FIXED
-            ]
-            self.home_position = np.zeros(len(self.non_fixed_joints))
+            if getattr(self, "robot_id", None) is None:
+                self.setup_simulation()
+            options = {"strict": True} if self.strict else {}
+            processor = URDFToSerialManipulator(self.urdf_file_path, **options)
+            if self.joint_names is not None:
+                chain = tuple(processor.robot_data["joint_names"])
+                if chain != self.joint_names:
+                    message = (
+                        f"Controller joint order {chain} does not match simulation "
+                        f"joint order {self.joint_names}. Supply the serial chain's "
+                        "joint_names for a single-chain robot."
+                    )
+                    if self.strict or self._requested_joint_names is not None:
+                        raise ValueError(message)
+                    self.logger.warning(message)
+            self.robot = processor.serial_manipulator
+            self.dynamics = processor.dynamics
 
     set_robot_models = _ControlConcern.__dict__["set_robot_models"]
     initialize_planner_and_controller = _ControlConcern.__dict__[
@@ -308,24 +314,7 @@ class Simulation:
             tuple[float, float, float]: The (x, y, z) world position of the
             end-effector at the final waypoint.
         """
-        _check_pybullet_available()
-        self.logger.info("Running trajectory...")
-        ee_positions = []
-
-        for joint_positions in joint_trajectory:
-            self.set_joint_positions(joint_positions)
-            p.stepSimulation()
-
-            # Get end-effector position
-            ee_pos = p.getLinkState(self.robot_id, p.getNumJoints(self.robot_id) - 1)[4]
-            ee_positions.append(ee_pos)
-
-            time.sleep(self.time_step / self.real_time_factor)
-
-        # Plot trajectory with REAL GEOMETRY that appears in screenshots
-        self.plot_trajectory(ee_positions)
-        self.logger.info("Trajectory completed.")
-        return ee_positions[-1]  # Return the last end-effector position
+        return self.run_controller(joint_trajectory)
 
     def run_controller(
         self, desired_positions: Sequence[Sequence[float]]
@@ -357,32 +346,10 @@ class Simulation:
         self.logger.info("Running controller...")
         ee_positions = []
 
-        # PyBullet boundary: bring a possibly device-side trajectory to the
-        # host through the active backend before feeding the native sim loop.
-        # A backend-native array is converted whole (iterating it first would
-        # yield device-side rows that cannot cross to the host); other
-        # iterables (e.g. generator waypoints) are materialized directly.
-        backend = get_backend()
-        host = (
-            backend.to_numpy(desired_positions)
-            if backend.is_backend_array(desired_positions)
-            else list(desired_positions)
-        )
-        positions_arr = np.asarray(host, dtype=float)
-        if positions_arr.size == 0:
-            raise ValueError("desired_positions is empty; nothing to track")
-        if positions_arr.ndim != 2:
-            raise ValueError(
-                "desired_positions must have shape (N waypoints x DOF); "
-                f"actual shape is {positions_arr.shape}"
-            )
-        expected_dof = len(self.non_fixed_joints)
-        actual_dof = positions_arr.shape[1]
-        if actual_dof != expected_dof:
-            raise ValueError(
-                "desired_positions joint count mismatch: "
-                f"expected {expected_dof}, got {actual_dof}"
-            )
+        from ._safety import client, trajectory
+
+        pb = client(self)
+        positions_arr = trajectory(self, desired_positions, get_backend())
 
         for pos in positions_arr:
             # Open-loop position tracking. Closed-loop torque control via
@@ -390,10 +357,10 @@ class Simulation:
             # For real closed-loop control, use p.TORQUE_CONTROL mode directly
             # in your own loop. See v1.3.2 CHANGELOG.
             self.set_joint_positions(pos)
-            p.stepSimulation()
+            pb.stepSimulation()
 
             # Get end-effector position
-            ee_pos = p.getLinkState(self.robot_id, p.getNumJoints(self.robot_id) - 1)[4]
+            ee_pos = pb.getLinkState(self.robot_id, pb.getNumJoints(self.robot_id) - 1)[4]
             ee_positions.append(ee_pos)
 
             time.sleep(self.time_step / self.real_time_factor)
@@ -423,24 +390,7 @@ class Simulation:
             tuple[float, float, float]: The (x, y, z) world position of the
             end-effector at the final configuration.
         """
-        _check_pybullet_available()
-        self.logger.info("Simulating robot motion...")
-        ee_positions = []
-
-        for joint_positions in desired_angles_trajectory:
-            self.set_joint_positions(joint_positions)
-            p.stepSimulation()
-
-            # Get end-effector position
-            ee_pos = p.getLinkState(self.robot_id, p.getNumJoints(self.robot_id) - 1)[4]
-            ee_positions.append(ee_pos)
-
-            time.sleep(self.time_step / self.real_time_factor)
-
-        # Plot trajectory with REAL GEOMETRY that appears in screenshots
-        self.plot_trajectory(ee_positions)
-        self.logger.info("Robot motion simulation completed.")
-        return ee_positions[-1]  # Return the last end-effector position
+        return self.run_controller(desired_angles_trajectory)
 
     def simulate_robot_with_desired_angles(
         self, desired_angles: Sequence[float]
@@ -454,20 +404,14 @@ class Simulation:
         _check_pybullet_available()
         self.logger.info("Simulating robot with desired joint angles...")
 
-        p.setJointMotorControlArray(
-            self.robot_id,
-            self.non_fixed_joints,
-            p.POSITION_CONTROL,
-            targetPositions=desired_angles,
-            forces=[1000] * len(desired_angles),
-        )
+        from ._safety import client
 
-        time_step = 0.00001
-        p.setTimeStep(time_step)
+        self.set_joint_positions(desired_angles)
+        pb = client(self)
         try:
             while True:
-                p.stepSimulation()
-                time.sleep(time_step / self.real_time_factor)
+                pb.stepSimulation()
+                time.sleep(self.time_step / self.real_time_factor)
         except KeyboardInterrupt:
             self.logger.info("Simulation stopped by user.")
             self.logger.info("Robot simulation with desired angles completed.")
@@ -506,7 +450,9 @@ class Simulation:
         # PyBullet's per-joint linkIndexA filter excludes base-link contacts
         # (base index is -1, never a non-fixed joint). Query without filter to
         # catch base<->link pairs (the most common self-collision on folded arms).
-        for pt in p.getContactPoints(self.robot_id, self.robot_id) or []:
+        from ._safety import client
+
+        for pt in client(self).getContactPoints(self.robot_id, self.robot_id) or []:
             link_a, link_b, position = pt[3], pt[4], pt[5]
             contacts.append((link_a, link_b, position))
             self.logger.warning(
@@ -519,9 +465,9 @@ class Simulation:
         Steps the simulation forward by one time step.
         """
         _check_pybullet_available()
-        self.logger.info("Setting up the simulation environment...")
-        self.connect_simulation()
-        self.add_additional_parameters()
+        from ._safety import client
+
+        client(self).stepSimulation()
 
     add_additional_parameters = _ControlConcern.__dict__["add_additional_parameters"]
     update_simulation_parameters = _ControlConcern.__dict__[
@@ -533,6 +479,9 @@ class Simulation:
         Allows manual control of the robot through the PyBullet UI sliders.
         """
         _check_pybullet_available()
+        from ._safety import client
+
+        pb = client(self)
         self.logger.info("Starting manual control...")
         if not self.joint_params:
             self.add_joint_parameters()  # Ensure sliders are created
@@ -555,13 +504,13 @@ class Simulation:
                 self.check_collisions()  # Check for collisions in each step
                 self.update_simulation_parameters()  # Update simulation parameters
 
-                p.stepSimulation()
+                pb.stepSimulation()
                 time.sleep(self.time_step / self.real_time_factor)
 
                 # Check if reset button exists before reading it
                 if (
                     self.reset_button is not None
-                    and p.readUserDebugParameter(self.reset_button) == 1
+                    and pb.readUserDebugParameter(self.reset_button) == 1
                 ):
                     self.logger.info("Resetting simulation state...")
                     self.set_joint_positions(self.home_position)
@@ -589,6 +538,9 @@ class Simulation:
                 simulation step) to execute, each a sequence of joint angles in
                 radians.
         """
+        from ._safety import client
+
+        pb = client(self)
         try:
             reset_pressed = False
             mode = "trajectory"  # Mode can be 'trajectory' or 'manual'
@@ -600,10 +552,10 @@ class Simulation:
                     mode = "wait_reset"
 
                 while mode == "wait_reset" and not reset_pressed:
-                    p.stepSimulation()
+                    pb.stepSimulation()
                     time.sleep(0.01)
 
-                    if p.readUserDebugParameter(self.reset_button) > 0:
+                    if pb.readUserDebugParameter(self.reset_button) > 0:
                         self.logger.info(
                             "Reset button pressed. Returning to home position and entering manual control..."
                         )

@@ -1907,7 +1907,8 @@ class TestUrdfRegressions(unittest.TestCase):
             target.write_text("data")
 
             resolver = PackageResolver(use_ros=False)
-            resolved = resolver.resolve(f"file://{target}")
+            # Use a real file URI on Windows (file:///C:/...), too.
+            resolved = resolver.resolve(target.as_uri())
             self.assertEqual(Path(resolved), target)
 
     def test_mesh_load_failure_does_not_flood_warnings(self) -> None:
@@ -1981,8 +1982,9 @@ class TestUrdfRegressions(unittest.TestCase):
             mesh_loader._load_with_trimesh(Path("/tmp/right/robot.dae"))
 
         joined = "\n".join(cm.output)
-        self.assertIn("/tmp/left/robot.dae", joined)
-        self.assertIn("/tmp/right/robot.dae", joined)
+        # The logger quotes the native filename with repr, escaping backslashes.
+        self.assertIn(repr(str(Path("/tmp/left/robot.dae"))), joined)
+        self.assertIn(repr(str(Path("/tmp/right/robot.dae"))), joined)
 
     def test_mesh_loader_import_warning_mentions_file_and_install_hint(self) -> None:
         """Verify the mesh-loader import warning names the file and an install hint."""
@@ -2938,10 +2940,10 @@ class TestCodeRabbitRoundTwo(unittest.TestCase):
         self.assertEqual(len(forces), 3, "one scalar per joint required")
         for f in forces:
             self.assertIsInstance(f, float, f"forces must be scalars, got {type(f)}")
-        # Max abs magnitudes from each (min, max) pair.
+        # The motor cap is symmetric, so it must fit both ends of each pair.
         self.assertAlmostEqual(forces[0], 10.0)
-        self.assertAlmostEqual(forces[1], 20.0)
-        self.assertAlmostEqual(forces[2], 30.0)
+        self.assertAlmostEqual(forces[1], 5.0)
+        self.assertAlmostEqual(forces[2], 3.0)
 
     def test_manifest_load_example_imports_get_robot_urdf(self) -> None:
         """The ManipulaPy_data/MANIFEST.md snippet that calls
@@ -3640,7 +3642,7 @@ class TestSelfCollision(unittest.TestCase):
                 )
 
             # Find the robot loadURDF call (not the plane)
-            robot_calls = [c for c in load_calls if urdf_file in str(c[0])]
+            robot_calls = [c for c in load_calls if c[0] and c[0][0] == urdf_file]
             self.assertGreater(
                 len(robot_calls), 0, "loadURDF was not called for the robot"
             )

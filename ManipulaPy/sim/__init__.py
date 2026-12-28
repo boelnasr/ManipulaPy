@@ -45,6 +45,16 @@ from .simulation import (
     tp,
 )
 
-for _internal_module in ("_runtime", "rendering", "controllers"):
+# Load the internal helpers once so later local imports do not change
+# this package's historical re-export surface.
+from . import _safety
+
+for _internal_module in (
+    "_runtime",
+    "rendering",
+    "controllers",
+    "_safety",
+    "joint_mapping",
+):
     globals().pop(_internal_module, None)
 del _internal_module
