@@ -2023,9 +2023,9 @@ tox==4.68.3 \
     --hash=sha256:24fa1118893967a80b54b6763f82de4c0447b80388eb80520d6f525d4f7518da \
     --hash=sha256:b0fef7470a903aca0d09200676d05b326634ae2c00ee5f116499bfe195fc873c
     # via manipulapy (pyproject.toml)
-trimesh==5.2.4 \
-    --hash=sha256:7df0c41da5733bc55b701d2ad5a22f2100733c006d6a2a83177c39264d0d1b03 \
-    --hash=sha256:8b02945e45eea6021ddd60d29a578c08f5fa1a923056e07e892417e6f2f0acb2
+trimesh==5.2.5 \
+    --hash=sha256:3be5998490fcaaae275b6b1e06bf7d46797f429f1781b7548ebf470072f586cc \
+    --hash=sha256:4e0bc8cfa393a2367d3a08a442f9f41e2de36537cb9f258ce7d7cba2d523f503
     # via manipulapy (pyproject.toml)
 triton==3.9.0 \
     --hash=sha256:1622118a038b0c6e16fa4a0305da62c8b3c15904ee1cc4d4e65846a25969e41e \
