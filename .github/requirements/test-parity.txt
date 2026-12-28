@@ -1751,9 +1751,9 @@ torch==2.15.0 \
     --hash=sha256:fbefd73b521d3c75c5a1d7c77056b2c6339b81468d14d4e33c55f525418a5855 \
     --hash=sha256:fbf74b432a5c1cac0824af3d482ecc64a0a8187a3d58cc6733efe349697daac4
     # via manipulapy (pyproject.toml)
-tox==4.68.3 \
-    --hash=sha256:24fa1118893967a80b54b6763f82de4c0447b80388eb80520d6f525d4f7518da \
-    --hash=sha256:b0fef7470a903aca0d09200676d05b326634ae2c00ee5f116499bfe195fc873c
+tox==4.71.1 \
+    --hash=sha256:ccbd0364b379f04d1c81fc28946fc6ef4f4753469822cdcd062d36a0f4c0a96f \
+    --hash=sha256:edb1f1c35f37ad6a8e67d3ce0cf9c06d176da33bf1b6e1f1751e502b8e2a6d20
     # via manipulapy (pyproject.toml)
 triton==3.9.0 \
     --hash=sha256:1622118a038b0c6e16fa4a0305da62c8b3c15904ee1cc4d4e65846a25969e41e \
