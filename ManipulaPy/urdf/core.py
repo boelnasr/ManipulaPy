@@ -170,7 +170,7 @@ class URDF:
                 "pybullet package not installed. Install with: pip install pybullet"
             )
 
-        from ._pybullet import file_inertials, file_mimics
+        from ._pybullet import file_inertials, file_mimics, load_urdf
         from .types import Inertial, Joint, JointLimit, JointType, Link, Origin
 
         def inertial_frame(index: int) -> np.ndarray:
@@ -196,7 +196,7 @@ class URDF:
         p.setAdditionalSearchPath(pybullet_data.getDataPath())
 
         try:
-            robot_id = p.loadURDF(str(filename), flags=p.URDF_USE_INERTIA_FROM_FILE)
+            robot_id = load_urdf(p, filename, flags=p.URDF_USE_INERTIA_FROM_FILE)
             # PyBullet invents or changes some mass data and drops mimic joints.
             in_file = file_inertials(filename, pybullet_data.getDataPath())
             mimics = file_mimics(filename, pybullet_data.getDataPath())

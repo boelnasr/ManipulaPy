@@ -16,6 +16,11 @@ from ManipulaPy.urdf.types import JointType
 from ManipulaPy.urdf_processor import URDFToSerialManipulator
 
 DATA = Path(ManipulaPy_data.__file__).parent
+ROBOTS = sorted(
+    p.relative_to(DATA).as_posix()
+    for p in DATA.rglob("*.urdf")
+    if "_source" not in p.parts
+)
 GOOD = (0.02, 0.02, 0.01)
 
 
@@ -164,14 +169,7 @@ def _without_meshes(path, tmp_path):
     return tmp_path / path.name
 
 
-@pytest.mark.parametrize(
-    "path",
-    sorted(
-        p.relative_to(DATA).as_posix()
-        for p in DATA.rglob("*.urdf")
-        if "_source" not in p.parts
-    ),
-)
+@pytest.mark.parametrize("path", ROBOTS)
 def test_pybullet_backend_matches_the_builtin_one(tmp_path, path):
     """Same joints, poses and mass data for every bundled robot."""
     _pybullet()
@@ -278,3 +276,42 @@ def test_simulation_uses_the_inertias_of_the_file(tmp_path, path):
             want = np.diag(np.diag(want))
         limit = 1e-3 * np.abs(want).max()
         np.testing.assert_allclose(got, want, atol=limit, err_msg=name)
+
+
+@pytest.mark.skipif(
+    not any(DATA.glob("*/meshes/**/*.stl")), reason="meshes are not installed"
+)
+@pytest.mark.parametrize("path", ROBOTS)
+def test_simulation_loads_the_meshes(path):
+    """PyBullet alone does not find the ``package://`` meshes of most robots."""
+    p = _pybullet()
+    from ManipulaPy.sim import Simulation
+
+    client = p.connect(p.DIRECT)
+    try:
+        sim = Simulation(str(DATA / path), [(-1, 1)], physics_client=client)
+        sim.setup_simulation()
+        ids = range(p.getNumJoints(sim.robot_id))
+        got = {
+            p.getJointInfo(sim.robot_id, i)[12].decode()
+            for i in ids
+            if p.getCollisionShapeData(sim.robot_id, i)
+        }
+        if p.getCollisionShapeData(sim.robot_id, -1):
+            got.add(p.getBodyInfo(sim.robot_id)[0].decode())
+    finally:
+        p.disconnect(client)
+    links = ET.parse(DATA / path).getroot().findall("link")
+    want = {
+        k.get("name") for k in links if k.find("collision/geometry/mesh") is not None
+    }
+    assert want and want <= got
+
+
+def test_pybullet_limits_need_no_ros_package():
+    _pybullet()
+    robot = URDFToSerialManipulator(
+        DATA / "universal_robots/ur5e/ur5e.urdf", use_pybullet_limits=True
+    )
+    want = URDF.load(DATA / "universal_robots/ur5e/ur5e.urdf").joint_limits
+    np.testing.assert_allclose(robot.robot_data["joint_limits"], want)
