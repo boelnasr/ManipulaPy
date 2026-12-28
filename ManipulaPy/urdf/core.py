@@ -170,7 +170,7 @@ class URDF:
                 "pybullet package not installed. Install with: pip install pybullet"
             )
 
-        from ._pybullet import links_without_inertial
+        from ._pybullet import file_inertials
         from .types import Inertial, Joint, JointLimit, JointType, Link, Origin
 
         # Connect to PyBullet in DIRECT mode (no GUI)
@@ -180,7 +180,8 @@ class URDF:
         try:
             robot_id = p.loadURDF(str(filename))
             # PyBullet gives these links 1 kg; the file says nothing.
-            no_data = links_without_inertial(filename, pybullet_data.getDataPath())
+            in_file = file_inertials(filename, pybullet_data.getDataPath())
+            no_data = [name for name, data in in_file.items() if data is None]
 
             # Get robot info
             num_joints = p.getNumJoints(robot_id)

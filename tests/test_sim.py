@@ -52,6 +52,7 @@ class MockPyBullet:
     GUI = 2
     DIRECT = 1
     JOINT_FIXED = 4
+    URDF_USE_INERTIA_FROM_FILE = 2
     JOINT_REVOLUTE = 0
     POSITION_CONTROL = 1
     GEOM_CAPSULE = 7
@@ -974,6 +975,7 @@ class MockPyBullet:
     GUI = 2
     DIRECT = 1
     JOINT_FIXED = 4
+    URDF_USE_INERTIA_FROM_FILE = 2
     JOINT_REVOLUTE = 0
     POSITION_CONTROL = 1
     GEOM_CAPSULE = 7
