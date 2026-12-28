@@ -223,6 +223,40 @@ Custom Joint Limits
    
    robot.joint_limits = custom_limits[:len(robot.joint_limits)]
 
+Torque Limits
+~~~~~~~~~~~~~
+
+.. warning::
+
+   The ``effort`` limits in a URDF are read but not applied. Without
+   ``torque_limits``, the trajectory planner and the MPC controller do not limit
+   torques, and ``Simulation`` lets each motor use up to 1000 N·m (N for a sliding
+   joint). Some files also have placeholder values: ``0`` for the bundled ABB and
+   FANUC LR Mate / M-16iB robots.
+
+Pass the limits yourself after checking them against the data sheet:
+
+.. code-block:: python
+
+   from ManipulaPy.ManipulaPy_data import get_robot_urdf
+   from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+   from ManipulaPy.urdf import URDF
+   from ManipulaPy.urdf_processor import URDFToSerialManipulator
+
+   path = get_robot_urdf("ur5")
+   processor = URDFToSerialManipulator(path)
+   robot = processor.serial_manipulator
+
+   efforts = [joint.limit.effort for joint in URDF.load(path).actuated_joints]
+   torque_limits = [(-effort, effort) for effort in efforts]  # N·m
+
+   planner = OptimizedTrajectoryPlanning(
+       robot, path, processor.dynamics, robot.joint_limits, torque_limits
+   )
+
+The planner clips the torques it computes to these limits. It does not slow the
+trajectory down to respect them.
+
 Utility Methods
 -------------------
 
