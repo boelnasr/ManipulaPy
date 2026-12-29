@@ -517,8 +517,10 @@ The full release notes are in [CHANGELOG.md](CHANGELOG.md).
   results change: recompute stored torques and check the gains of model-based
   controllers. Kinematics do not change.
 - **URDF checks** — `robot.validate_physics()` and the command
-  `manipulapy-validate-urdf` report problems in a robot file. `strict=True`
-  rejects it.
+  `manipulapy-validate-urdf` report problems in a robot file. Use
+  `--fail-on-warning` to make the command fail on warnings. Pass `strict=True`
+  to `robot.to_manipulator_dynamics()` or `Simulation(...)` to reject models
+  that fail their checks.
 - **Safer simulation** — `Simulation` loads every bundled robot from a clone of
   the repository, uses the inertias, effort and velocity limits of the URDF, and
   refuses commands that are NaN or infinite.
