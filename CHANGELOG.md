@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.2] — 2026-12-29
+
+**Dynamics results change for 16 bundled robot files**, because their masses and
+inertias were wrong. Recompute stored torques and check the gains of model-based
+controllers. Forward and inverse kinematics do not change.
+
 ### Added
 - **Meshes for nine bundled robots that had none or only some** (#150): ABB IRB 2400,
   FANUC LR Mate 200iB and M-16iB, Kinova Jaco (6 and 7 DoF) and Gen3 v12, KUKA LBR
@@ -33,8 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `velocity_limits`. `ManipulatorController.enforce_limits` accepts `velocity_limits`.
   `to_manipulator_dynamics` and `URDFToSerialManipulator` accept `tip_link`.
 - **Documentation**: full API pages for `trac_ik` and `ik_helpers`, and a warning that
-  the planner and the MPC controller do not apply the `effort` limits of a URDF. Notebooks 05 and 12 use the corrected
-  Panda mass data.
+  the planner and the MPC controller do not apply the `effort` limits of a URDF.
+  Notebooks 05 and 12 use the corrected Panda mass data.
 
 ### Fixed
 - **Wrong or missing masses and inertias in 16 bundled robot files** (#149).
@@ -75,7 +81,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   too much at its tool. `Simulation` and `URDF.load(..., backend="pybullet")` now
   treat fixed links without mass data as weightless. Simulated motion and torques
   change.
-
 - **Two `Simulation` methods did not do what they say.**
   `simulate_robot_with_desired_angles` used 1000 N·m and changed the time step to
   0.01 ms. `step_simulation` restarted the world instead of advancing it.
