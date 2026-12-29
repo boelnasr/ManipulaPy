@@ -103,6 +103,10 @@ jobs:
           # ("Allocation request for V5E1 timed out"). 20 minutes of waiting
           # plus a ~35-minute run stays inside the 60-minute stop below.
           COLAB_CLI_REQUEST_TIMEOUT: "1200"
+          # Use the Colab Public API. On 2026-12-29 the CLI's default API
+          # refused six v5e requests with HTTP 502 or 503, while a request
+          # through the public one got a TPU after 7 minutes.
+          COLAB_CLI_PUBLIC_API: "1"
         run: |
           set -euo pipefail
           echo "Testing commit ${TESTED_SHA}"
