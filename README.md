@@ -508,6 +508,23 @@ python Examples/intermediate_examples/simulation_intermediate_demo.py   # [simul
 
 ---
 
+## What's new in v1.5.2
+
+The full release notes are in [CHANGELOG.md](CHANGELOG.md).
+
+- **Corrected robot data** — 16 bundled robot files had wrong or missing masses
+  and inertias, among them the Panda, all UR, xArm6 and iiwa models. Dynamics
+  results change: recompute stored torques and check the gains of model-based
+  controllers. Kinematics do not change.
+- **URDF checks** — `robot.validate_physics()` and the command
+  `manipulapy-validate-urdf` report problems in a robot file. `strict=True`
+  rejects it.
+- **Safer simulation** — `Simulation` now loads all bundled robots, uses the
+  inertias, effort and velocity limits of the URDF, and refuses commands that
+  are NaN or infinite.
+- **Meshes** — the repository now has the meshes of every bundled robot. The
+  PyPI package contains none.
+
 ## What's new in v1.5.1
 
 The full release notes are in [CHANGELOG.md](CHANGELOG.md).
