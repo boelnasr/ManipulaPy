@@ -519,9 +519,9 @@ The full release notes are in [CHANGELOG.md](CHANGELOG.md).
 - **URDF checks** — `robot.validate_physics()` and the command
   `manipulapy-validate-urdf` report problems in a robot file. `strict=True`
   rejects it.
-- **Safer simulation** — `Simulation` now loads all bundled robots, uses the
-  inertias, effort and velocity limits of the URDF, and refuses commands that
-  are NaN or infinite.
+- **Safer simulation** — `Simulation` loads every bundled robot from a clone of
+  the repository, uses the inertias, effort and velocity limits of the URDF, and
+  refuses commands that are NaN or infinite.
 - **Meshes** — the repository now has the meshes of every bundled robot. The
   PyPI package contains none.
 
