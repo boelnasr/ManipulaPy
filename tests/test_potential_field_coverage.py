@@ -387,6 +387,39 @@ class TestCollisionCheckerMocked(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, message):
                         CollisionChecker("mock_robot.urdf")
 
+    def test_planner_refuses_unusable_collision_vertices(self) -> None:
+        """The planner must not carry on without any collision check."""
+        from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+
+        element = MagicMock()
+        element.geometry.mesh_data.vertices = np.ones((5, 2))
+        link = MagicMock()
+        link.name = "bad_link"
+        link.collisions = [element]
+        robot = MagicMock()
+        robot.links = [link]
+        robot.joints = []
+
+        with patch(
+            "ManipulaPy.potential_field.collision.URDF.load", return_value=robot
+        ):
+            with self.assertRaisesRegex(ValueError, "bad_link"):
+                OptimizedTrajectoryPlanning(
+                    MagicMock(), "mock.urdf", MagicMock(), [(-1, 1)], use_cuda=False
+                )
+
+    def test_planner_still_warns_when_the_urdf_cannot_be_loaded(self) -> None:
+        from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+
+        with patch(
+            "ManipulaPy.potential_field.collision.URDF.load",
+            side_effect=ValueError("broken file"),
+        ):
+            planner = OptimizedTrajectoryPlanning(
+                MagicMock(), "mock.urdf", MagicMock(), [(-1, 1)], use_cuda=False
+            )
+        self.assertIsNone(planner.collision_checker)
+
     def test_create_convex_hulls_no_geometry(self) -> None:
         """Visual with geometry=None should be skipped."""
         from ManipulaPy.potential_field import CollisionChecker

@@ -63,7 +63,7 @@ _BASE_CALLABLE_HASHES = {
     # check_collision() then always returns False. Also rejects mesh vertices
     # that are not finite (N, 3).
     "CollisionChecker._create_convex_hulls": (
-        "a851be550db50924fb925bb215cc7f7c263358b88a2818304ad145f6a9f5ef4e"
+        "30092640b096bd8aa39ab95d111b27cdddfa5dcd32f43d6f62d31a496c48ad32"
     ),
     "CollisionChecker._transform_convex_hull": (
         "90827c5daa134b1d7a28d9b0f34b82d01f548c1e4144d9f7cc779aa8ccee82f0"

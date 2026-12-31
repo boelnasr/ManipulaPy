@@ -24,6 +24,10 @@ def _to_host_numpy(backend: Any, value: Any) -> NDArray[Any]:
     return np.asarray(value)
 
 
+class _UnusableCollisionMesh(ValueError):
+    """A collision mesh that would make the collision check silently wrong."""
+
+
 class CollisionChecker:
     """
     Collision checker using URDF visual/collision geometry and convex hulls.
@@ -109,7 +113,7 @@ class CollisionChecker:
                 # A hull from the wrong columns, or no hull at all, would make
                 # check_collision() silently wrong.
                 if vertices.ndim != 2 or vertices.shape[1] != 3:
-                    raise ValueError(
+                    raise _UnusableCollisionMesh(
                         f"link {link.name!r}: collision vertices must have shape "
                         f"(N, 3), got {vertices.shape}"
                     )
@@ -128,7 +132,7 @@ class CollisionChecker:
 
                 # Checked after the transform, so a bad <origin> is caught too.
                 if not np.isfinite(vertices).all():
-                    raise ValueError(
+                    raise _UnusableCollisionMesh(
                         f"link {link.name!r}: collision vertices are not finite"
                     )
 
