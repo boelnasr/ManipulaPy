@@ -395,6 +395,30 @@ def test_locked_joint_gets_a_usable_slider(world, monkeypatch):
     sim.set_joint_positions([high, sliders[1][2]])
 
 
+@pytest.mark.parametrize("value", [100.0, 100.1, -100.1, 3.1])
+def test_locked_joint_command_is_exact_for_the_whole_slider(world, monkeypatch, value):
+    """No float32 lies within the position tolerance of 100.1."""
+    p, client = world
+    sim = Simulation(str(ARM), [(None, None)] * 2, physics_client=client)
+    sim.joint_limits = [(value, value), (-1.0, 1.0)]
+    sim._mapping = None
+    sliders = _float32_sliders(p, monkeypatch)
+    sim.add_joint_parameters()
+    for column in range(3):
+        monkeypatch.setattr(
+            p, "readUserDebugParameter", lambda i, **kw: sliders[i][column]
+        )
+        command = sim.get_joint_parameters()
+        assert command[0] == value
+        assert -1.0 <= command[1] <= 1.0
+
+
+@pytest.mark.parametrize("value", [1e308, -1e308])
+def test_widget_ranges_are_finite_for_a_huge_locked_joint(value):
+    low, high = np.float32(_safety.widget_ranges([(value, value)])[0])
+    assert np.isfinite([low, high]).all() and low < high
+
+
 def test_interpreter_exit_is_quiet():
     if not isinstance(pytest.importorskip("pybullet"), types.ModuleType):
         pytest.skip("needs the real pybullet")

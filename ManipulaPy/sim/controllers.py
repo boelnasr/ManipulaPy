@@ -116,10 +116,13 @@ class _ControlConcern:
         Gets the current values of the GUI sliders.
         """
         _runtime._check_pybullet_available()
-        from ._safety import client
+        from ._safety import client, undo_widget_rounding
 
         pb = client(self)
-        return [pb.readUserDebugParameter(param_id) for param_id in self.joint_params]
+        return undo_widget_rounding(
+            self,
+            [pb.readUserDebugParameter(param_id) for param_id in self.joint_params],
+        )
 
     def add_additional_parameters(self) -> None:
         """

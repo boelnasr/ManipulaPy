@@ -349,12 +349,31 @@ def widget_ranges(ranges):
     low, high = exact.astype(np.float32).T
     up, down = np.float32(np.inf), np.float32(-np.inf)
     low = np.where(low < exact[:, 0], np.nextafter(low, up), low)
+    # Room for a finite upper end above it.
+    low = np.minimum(low, np.nextafter(np.float32(largest), down))
     high = np.where(high > exact[:, 1], np.nextafter(high, down), high)
     locked = np.maximum(
         np.nextafter(low, up), np.float32(low + _POSITION_TOLERANCE / 2)
     )
     high = np.where(high > low, high, locked)
     return np.column_stack((low, high)).tolist()
+
+
+def undo_widget_rounding(sim, values):
+    """Slider readings with the float32 rounding at a limit undone.
+
+    Next to a large limit one float32 step exceeds the position tolerance, so
+    strict mode would reject the slider's own value. Any other reading is kept.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    ranges = np.reshape(slider_ranges(sim), (-1, 2))
+    if values.shape != (len(ranges),):
+        return values.tolist()  # manual_control reports the wrong count
+    nearest = np.clip(values, ranges[:, 0], ranges[:, 1])
+    with np.errstate(over="ignore", invalid="ignore"):
+        step = np.spacing(np.abs(nearest).astype(np.float32))
+        rounded = np.abs(nearest - values) <= np.maximum(_POSITION_TOLERANCE, 2 * step)
+    return np.where(rounded, nearest, values).tolist()
 
 
 def _within_limits(sim, q, bounds):
