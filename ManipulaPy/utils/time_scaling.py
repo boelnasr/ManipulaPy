@@ -24,6 +24,31 @@ You should have received a copy of the GNU Affero General Public License
 along with ManipulaPy. If not, see <https://www.gnu.org/licenses/>.
 """
 
+import math
+
+
+def _validate_duration(Tf) -> None:
+    """Require a finite trajectory duration ``Tf`` > 0 (seconds).
+
+    A traced scalar (``jax.jit``/``jax.grad``) has no readable value and is let
+    through: reading it would break the trace.
+
+    Raises:
+        ValueError: ``Tf`` is not a finite real number greater than zero.
+    """
+    message = f"Tf must be a finite number > 0 (seconds), got {Tf!r}"
+    if isinstance(Tf, (str, bytes)):
+        raise ValueError(message)
+    try:
+        # detach(): reading a Torch tensor that requires grad warns otherwise.
+        value = float(Tf.detach() if hasattr(Tf, "detach") else Tf)
+    except (TypeError, RuntimeError) as exc:
+        if getattr(Tf, "shape", None) == ():
+            return
+        raise ValueError(message) from exc
+    if not (math.isfinite(value) and value > 0):
+        raise ValueError(message)
+
 
 def CubicTimeScaling(Tf: float, t: float) -> float:
     """
@@ -35,7 +60,11 @@ def CubicTimeScaling(Tf: float, t: float) -> float:
 
     Returns:
         float: The cubic time scaling factor.
+
+    Raises:
+        ValueError: ``Tf`` is not a finite number greater than zero.
     """
+    _validate_duration(Tf)
     return 3 * (t / Tf) ** 2 - 2 * (t / Tf) ** 3
 
 
@@ -49,5 +78,9 @@ def QuinticTimeScaling(Tf: float, t: float) -> float:
 
     Returns:
         float: The quintic time scaling factor.
+
+    Raises:
+        ValueError: ``Tf`` is not a finite number greater than zero.
     """
+    _validate_duration(Tf)
     return 10 * (t / Tf) ** 3 - 15 * (t / Tf) ** 4 + 6 * (t / Tf) ** 5

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Joint- and Cartesian-space trajectory generation mixin - ManipulaPy"""
 
+from ..utils.time_scaling import _validate_duration
 from . import _kernels as _runtime
 from ._host import host_compute, host_scope_needed, on_host
 from ._kernels import (
@@ -154,8 +155,10 @@ class _GenerationMixin:
             dict: A dictionary containing positions, velocities, and accelerations.
 
         Raises:
-            ValueError: For nonfinite or out-of-range start or end angles.
+            ValueError: For nonfinite or out-of-range start or end angles, or a
+                ``Tf`` that is not a finite number greater than zero.
         """
+        _validate_duration(Tf)
         # Use instance defaults if not specified, with safety checks
         if kernel_type is None:
             kernel_type = getattr(self, "kernel_type", "auto")
@@ -387,8 +390,10 @@ class _GenerationMixin:
             dict: Batch trajectory data with shape (batch_size, N, num_joints)
 
         Raises:
-            ValueError: For nonfinite or out-of-range start or end angles.
+            ValueError: For nonfinite or out-of-range start or end angles, or a
+                ``Tf`` that is not a finite number greater than zero.
         """
+        _validate_duration(Tf)
         if kernel_type is None:
             kernel_type = getattr(self, "kernel_type", "auto")
 
@@ -566,7 +571,11 @@ class _GenerationMixin:
 
         Returns:
             dict: Positions, velocities, accelerations, and orientations.
+
+        Raises:
+            ValueError: ``Tf`` is not a finite number greater than zero.
         """
+        _validate_duration(Tf)
         _runtime.logger.info(f"Generating Cartesian trajectory: N={N}, method={method}")
 
         backend = _runtime.get_backend()

@@ -76,6 +76,7 @@ _BASE_CLASS_METHOD_NAMES = frozenset(
 # _forward_dynamics_cpu also removes outward velocity when an integer state
 # refuses the position update. _joint_trajectory_cpu clips the kernel's host
 # output in place before re-entering the backend (no full-size temporaries).
+# Updated the three planning entry points for the Tf guard (finite, > 0).
 _BASE_MOVED_METHOD_HASHES = {
     "_batch_joint_trajectory_cpu": "0c6638d8a9413828208d49224a1577322e147d35be0c4f2a3d7b254eae54c2a4",
     "_cartesian_trajectory_cpu": "35afa72dd28a5f07acc866d09e0307504764587bf0e073c9ba98d71deddf3171",
@@ -87,9 +88,9 @@ _BASE_MOVED_METHOD_HASHES = {
     # through np.ascontiguousarray into a silent CPU rerun and the success path
     # returned host arrays under a non-default backend. Everything else in this
     # map is still byte-identical to the pre-restructure body.
-    "batch_joint_trajectory": "67abc19809b75082cc8a4466319834518d4bb91b79ffcd5b19f6dcdb013617a9",
-    "cartesian_trajectory": "e239b92886b18c16dd058186d8e4b5baa65e299baab75ad2917ee0b26a7a845a",
-    "joint_trajectory": "4bf9e0a191ac5d7e4582fb286d932e96d1c1bf5b19059193863c75f4d770e8e4",
+    "batch_joint_trajectory": "69fb3ca1c7ca6de8543aeff2ac0656b468dbad44df2c2222af1ce3ecb8d7fea9",
+    "cartesian_trajectory": "272c00e01263f4cdbfcbe02e155887f51702c740703c235beea1db1408490953",
+    "joint_trajectory": "7dd4751d691a8a40a3e1291e2788b9aed7188bd85c277babed3b68da23d23532",
     "_forward_dynamics_cpu": "97f2b7484e3f980be0ffcd262b6f637ca5859fd682746f94b8c43bb876b24a89",
     "_inverse_dynamics_cpu": "09df49a46d984b18ff291c9fe9d1fcd36dcb196421e187a25756060c991e946d",
     "calculate_derivatives": "5850b1c775a5675e3e1d513d2348574ff2dd6cd82790084ef9ab63599b6ac516",
