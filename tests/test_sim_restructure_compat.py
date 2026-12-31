@@ -79,10 +79,11 @@ METHOD_OWNERS = {
 # Computed from the pre-split Simulation methods at commit 8883728 with the
 # normalizer above (docstrings included; only ``_runtime.<name>`` reads unwrapped).
 # Updated in 1.5.2: calls go to the selected PyBullet world, and commands are checked.
+# Updated in 1.5.3: add_joint_parameters fits the slider ranges to the GUI.
 AST_HASHES = {
     "set_robot_models": "8d38282263747804a56f4f3171c76e893c9f666f1ced5b6718e3f8eba2d7515d",
     "initialize_planner_and_controller": "f72c9e238ca1b0a36b7a99c88f5bf2719b0fca5dddfc5ee01494da345c084ae2",
-    "add_joint_parameters": "4ae1b51cd5ada18d44cc035c356813199885ff280100304481c549d525ba0c85",
+    "add_joint_parameters": "1779b1d64931a44ee197dead9a8422ceb4857180ebab98a58205aaf918324d5d",
     "add_reset_button": "32beab2774ba107828b0ed1da99fe311b1fdc0396f42e3fcbda10e11728f64c9",
     "set_joint_positions": "1c1c4e5ca9c85a5651304c7f0b815177fc9a78324e3239714ebe440d98294a42",
     "get_joint_positions": "086eb5ca711ff747db664ff7019e7db7ab04d380d960cc3f5857d1413a483e0a",

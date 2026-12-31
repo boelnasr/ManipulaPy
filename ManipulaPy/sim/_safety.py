@@ -24,6 +24,8 @@ _logger = logging.getLogger("SimulationLogger")
 _FALLBACK_EFFORT = 1000.0
 # rad or m. Planners return float32, which can round past an exact limit.
 _POSITION_TOLERANCE = 1e-6
+# rad or m. GUI slider travel on a side without a position limit.
+_SLIDER_FALLBACK_SPAN = 2 * np.pi
 
 
 class _Client:
@@ -316,11 +318,43 @@ def command_limits(sim):
 
 
 def slider_ranges(sim):
-    """Finite (lower, upper) per joint for the GUI, inside the position limits."""
+    """Finite (lower, upper) per joint for the GUI, inside the position limits.
+
+    rad for revolute and continuous joints, m for prismatic joints. Finite
+    limits are kept; only a side without a limit gets a fallback.
+    """
     bounds, _, _ = command_limits(sim)
     if bounds is None:
-        return sim.joint_limits
-    return np.clip(bounds, -2 * np.pi, 2 * np.pi).tolist()
+        bounds = np.tile([-np.inf, np.inf], (len(sim.non_fixed_joints), 1))
+    lower, upper = bounds[:, 0], bounds[:, 1]
+    # The fallback is measured from zero, or from a limit beyond zero.
+    low = np.where(
+        np.isfinite(lower), lower, np.minimum(upper, 0) - _SLIDER_FALLBACK_SPAN
+    )
+    high = np.where(
+        np.isfinite(upper), upper, np.maximum(lower, 0) + _SLIDER_FALLBACK_SPAN
+    )
+    return np.column_stack((low, high)).tolist()
+
+
+def widget_ranges(ranges):
+    """Slider ranges as the PyBullet GUI can hold them.
+
+    The GUI stores float32, so a bound can round outside its limit; round inward
+    instead. It segfaults on an infinite value or unless min < max, so a locked
+    joint gets a range of about the position tolerance.
+    """
+    largest = np.finfo(np.float32).max
+    exact = np.clip(np.reshape(ranges, (-1, 2)), -largest, largest)
+    low, high = exact.astype(np.float32).T
+    up, down = np.float32(np.inf), np.float32(-np.inf)
+    low = np.where(low < exact[:, 0], np.nextafter(low, up), low)
+    high = np.where(high > exact[:, 1], np.nextafter(high, down), high)
+    locked = np.maximum(
+        np.nextafter(low, up), np.float32(low + _POSITION_TOLERANCE / 2)
+    )
+    high = np.where(high > low, high, locked)
+    return np.column_stack((low, high)).tolist()
 
 
 def _within_limits(sim, q, bounds):

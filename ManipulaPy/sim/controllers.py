@@ -43,11 +43,11 @@ class _ControlConcern:
         Adds GUI sliders for each joint.
         """
         _runtime._check_pybullet_available()
-        from ._safety import client, slider_ranges
+        from ._safety import client, slider_ranges, widget_ranges
 
         pb = client(self)
         if not self.joint_params:
-            ranges = slider_ranges(self)
+            ranges = widget_ranges(slider_ranges(self))
             for i, joint_index in enumerate(self.non_fixed_joints):
                 param_id = pb.addUserDebugParameter(
                     f"Joint {joint_index}",
