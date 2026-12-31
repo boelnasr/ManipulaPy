@@ -449,7 +449,7 @@ jobs:
           import sys, xml.etree.ElementTree as ET
           # Not a no-skips gate: some tests skip on CUDA or on PyBullet runtime
           # conditions. Only dependency-shaped skips mean nothing was tested.
-          markers = ("not available", "not installed", "No module named", "needs the real")
+          markers = ("not available", "not installed", "No module named", "needs the real", "requires real")
           root = ET.parse("hosted-pybullet.xml").getroot()
           offenders = [
               f"{case.get('classname')}.{case.get('name')}: {skip.get('message', '')}"

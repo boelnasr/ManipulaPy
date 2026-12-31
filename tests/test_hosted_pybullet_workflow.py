@@ -70,7 +70,12 @@ def test_groups_cover_the_pybullet_and_trimesh_suites_once() -> None:
         if path.name != Path(__file__).name
         and any(
             word in path.read_text(encoding="utf-8")
-            for word in ("import pybullet", 'importorskip("pybullet")', "trimesh")
+            for word in (
+                "import pybullet",
+                'importorskip("pybullet")',
+                "real pybullet",
+                "trimesh",
+            )
         )
     }
     assert needed <= set(files), sorted(needed - set(files))
@@ -83,6 +88,7 @@ def test_groups_cover_the_pybullet_and_trimesh_suites_once() -> None:
         ("Simulation dependencies not available or skipped", False),
         ("PyBullet is not installed", False),
         ("needs the real pybullet", False),
+        ("requires real pybullet", False),
         ("PyBullet not connected: Not connected to physics server.", True),
     ],
 )
