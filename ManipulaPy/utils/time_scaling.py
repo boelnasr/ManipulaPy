@@ -62,7 +62,8 @@ def CubicTimeScaling(Tf: float, t: float) -> float:
         float: The cubic time scaling factor.
 
     Raises:
-        ValueError: ``Tf`` is not a finite number greater than zero.
+        ValueError: ``Tf`` is not a finite number greater than zero. A traced
+            ``Tf`` (inside ``jax.jit`` or ``torch.func``) is not checked.
     """
     _validate_duration(Tf)
     return 3 * (t / Tf) ** 2 - 2 * (t / Tf) ** 3
@@ -80,7 +81,8 @@ def QuinticTimeScaling(Tf: float, t: float) -> float:
         float: The quintic time scaling factor.
 
     Raises:
-        ValueError: ``Tf`` is not a finite number greater than zero.
+        ValueError: ``Tf`` is not a finite number greater than zero. A traced
+            ``Tf`` (inside ``jax.jit`` or ``torch.func``) is not checked.
     """
     _validate_duration(Tf)
     return 10 * (t / Tf) ** 3 - 15 * (t / Tf) ** 4 + 6 * (t / Tf) ** 5
