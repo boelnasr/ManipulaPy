@@ -438,7 +438,7 @@ class URDFToSerialManipulator:
         Returns:
             SerialManipulator instance
         """
-        return self.robot.to_serial_manipulator()
+        return self.robot.to_serial_manipulator(self._tip_link, strict=self._strict)
 
     def get_manipulator_dynamics(self) -> ManipulatorDynamics:
         """
@@ -450,7 +450,7 @@ class URDFToSerialManipulator:
         Returns:
             ManipulatorDynamics instance
         """
-        return self.robot.to_manipulator_dynamics()
+        return self.robot.to_manipulator_dynamics(self._tip_link, strict=self._strict)
 
     # ==================== New Methods for Enhanced Functionality ====================
 
