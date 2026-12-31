@@ -149,3 +149,17 @@ def test_supplied_depth_beyond_far_is_kept(distance):
     positions, _ = vision.detect_obstacles(depth, rgb, depth_threshold=10.0)
 
     assert positions[0, 2] == pytest.approx(distance)
+
+
+@pytest.mark.parametrize("invalid", [np.inf, np.nan, 0.0])
+def test_invalid_readings_do_not_hide_an_obstacle(invalid):
+    vision = _vision()
+    _detect_everything(vision)
+    depth = np.full((480, 640), invalid, dtype=np.float32)
+    rgb = np.zeros((480, 640, 3), dtype=np.uint8)
+    assert vision.detect_obstacles(depth, rgb, depth_threshold=np.inf)[0].size == 0
+
+    depth[:, :160] = 2.0  # a quarter of the box
+    positions, _ = vision.detect_obstacles(depth, rgb, depth_threshold=10.0)
+
+    assert positions[0, 2] == pytest.approx(2.0)

@@ -757,7 +757,8 @@ class Vision:
 
             # Subsample ROI to speed up median depth if 'step' > 1
             depth_roi = depth_image[y1:y2:step, x1:x2:step]
-            valid_depths = depth_roi[(depth_roi > 0) & (depth_roi != background)]
+            valid = np.isfinite(depth_roi) & (depth_roi > 0) & (depth_roi != background)
+            valid_depths = depth_roi[valid]
             if valid_depths.size == 0:
                 continue
 
