@@ -827,6 +827,63 @@ def test_bad_arguments(bad):
 
 
 # ---------------------------------------------------------------------------
+# Numbers at the edge of float64
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"max_joint_step": 1e-310},
+        {"max_joint_step": 5e-324},  # halving it gives 0
+        {"max_joint_step": 1e-307},  # countable, but not after the halvings
+        {"velocity_limits": np.array([1e-200])},
+        {"acceleration_limits": np.array([1e-200])},
+        {"acceleration_limits": np.array([1e-320])},
+    ],
+)
+def test_numbers_that_cannot_be_computed_with_are_rejected(bad):
+    recorder = Recorder(lambda q: True)
+    arguments = {
+        "joint_limits": [(-2.0, 2.0)],
+        "velocity_limits": np.array([1.0]),
+        "acceleration_limits": np.array([2.0]),
+        "seed": 0,
+        **bad,
+    }
+    with pytest.raises(ValueError, match=next(iter(bad))):
+        plan_motion(np.zeros(1), np.ones(1), recorder, **arguments)
+    assert recorder.calls == 0
+
+
+def test_tiny_but_countable_step_ends_at_the_timeout():
+    begin = time.monotonic()
+    with pytest.raises(PlanningError) as error:
+        plan_line([0.0], [1.0], lambda q: True, max_joint_step=1e-300, timeout=0.2)
+    assert error.value.reason == "timeout"
+    assert time.monotonic() - begin < 5
+
+
+@pytest.mark.parametrize("name", ["velocity_limits", "acceleration_limits"])
+def test_small_limits_still_work(name):
+    plan = plan_line([0.0], [1e-3], lambda q: True, **{name: np.array([1e-3])})
+    assert plan.positions[-1] == 1e-3
+
+
+@pytest.mark.parametrize("small", [1e-10, 1e-11, 1e-13])
+@pytest.mark.parametrize("sign", [1, -1])
+def test_acceleration_limit_of_a_hardly_moving_joint_holds(small, sign):
+    waypoints = [[-1, -sign * small], [0, 0], [1, 0]]
+    limits = np.array([1.0, 1e-3 * small])
+    with np.errstate(divide="raise", invalid="raise"):
+        times, _, velocities, accelerations = time_waypoints(
+            waypoints, np.array([0.0, 0.5, 0.0]), [10.0, 10.0], limits
+        )
+    assert np.all(np.isfinite(times)) and np.all(np.isfinite(velocities))
+    assert (np.abs(accelerations) / limits).max() <= WITHIN
+
+
+# ---------------------------------------------------------------------------
 # Several goals
 # ---------------------------------------------------------------------------
 
