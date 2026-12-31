@@ -398,6 +398,72 @@ jobs:
           print("no dependency-gated skips")
           PY
 
+  # The hosted jobs above have no PyBullet or trimesh and deselect the
+  # `simulation` and `vision` markers. This job runs those suites without the
+  # self-hosted runner, so they also cover fork pull requests.
+  hosted-pybullet:
+    name: hosted-pybullet (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: simulation
+            files: >-
+              tests/test_sim.py tests/test_sim_joint_mapping.py
+              tests/test_sim_restructure_compat.py tests/test_sim_strict_loaded.py
+              tests/test_v132_regressions.py tests/test_hosted_pybullet_workflow.py
+          - name: robot-models
+            files: >-
+              tests/test_bundled_robot_data.py tests/test_collision_model.py
+              tests/test_strict_collision_model.py tests/test_urdf_inertial_checks.py
+          - name: urdf-vision
+            files: >-
+              tests/test_urdf_accuracy.py tests/test_urdf_comparison.py
+              tests/test_urdf_tip_chain.py tests/test_vision.py
+              tests/test_perception.py
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # 3.11: pybullet publishes no wheel for newer versions.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install PyBullet, trimesh, OpenCV and scikit-learn
+        run: |
+          python -m pip install --require-hashes -r .github/requirements/test-simulation.txt
+          python -m pip install --no-deps --no-build-isolation -e .
+      - name: Assert the real libraries are importable, not stand-ins
+        run: |
+          python -c "import cv2, pybullet, sklearn.cluster, trimesh"
+      - name: Run the suites that need the real libraries
+        env:
+          FILES: ${{ matrix.files }}
+        run: |
+          python -m pytest $FILES --junitxml=hosted-pybullet.xml -q
+      - name: Refuse a run where a dependency was missing
+        run: |
+          python - <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          # Not a no-skips gate: some tests skip on CUDA or on PyBullet runtime
+          # conditions. Only dependency-shaped skips mean nothing was tested.
+          markers = ("not available", "not installed", "No module named", "needs the real")
+          root = ET.parse("hosted-pybullet.xml").getroot()
+          offenders = [
+              f"{case.get('classname')}.{case.get('name')}: {skip.get('message', '')}"
+              for case in root.iter("testcase")
+              for skip in case.findall("skipped")
+              if any(marker in (skip.get("message") or "") for marker in markers)
+          ]
+          if offenders:
+              print("dependency-gated skips on a runner that should have them:")
+              print("\n".join(offenders))
+              sys.exit(1)
+          print("no dependency-gated skips")
+          PY
+
   coverage:
     name: coverage
     runs-on: ubuntu-latest
