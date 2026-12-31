@@ -160,7 +160,7 @@ YOLO Integration
 
    2. **Bounding Box Extraction**: box.xyxy[0].tolist() coordinates
 
-   3. **Depth Analysis**: Median depth within bounding box region, ignoring background (at or beyond the camera's ``far`` plane)
+   3. **Depth Analysis**: Median depth within bounding box region, ignoring background (depth equal to the camera's ``far``)
 
    4. **3D Reprojection**: Camera intrinsics-based coordinate transformation
 

@@ -673,8 +673,8 @@ class Vision:
         """
         Detect obstacles with YOLO (if available) and estimate 3D positions via depth.
 
-        Depth pixels at or beyond the camera's ``far`` plane are background and
-        are ignored, whatever ``depth_threshold`` is.
+        Depth pixels equal to the camera's ``far``, the value ``capture_image``
+        gives to background, are ignored whatever ``depth_threshold`` is.
 
         Returns
         -------
@@ -736,12 +736,11 @@ class Vision:
         cx_i = self.cameras[camera_index]["intrinsic_matrix"][0, 2]
         cy_i = self.cameras[camera_index]["intrinsic_matrix"][1, 2]
 
-        # Depth at the far plane is background, not a surface. The margin covers
-        # float32 rounding of `far` in the depth image.
-        max_depth = np.inf
+        # capture_image reads exactly `far` for background, which is not a surface.
+        # Only that value is dropped: a real sensor can see past `far`.
         far = self.cameras[camera_index].get("far")
-        if far is not None and np.isfinite(far) and far > 0:
-            max_depth = far * (1.0 - 4 * np.finfo(np.float32).eps)
+        has_far = far is not None and np.isfinite(far) and far > 0
+        background = np.float32(far) if has_far else np.nan
 
         positions = []
         orientations = []
@@ -758,7 +757,7 @@ class Vision:
 
             # Subsample ROI to speed up median depth if 'step' > 1
             depth_roi = depth_image[y1:y2:step, x1:x2:step]
-            valid_depths = depth_roi[(depth_roi > 0) & (depth_roi < max_depth)]
+            valid_depths = depth_roi[(depth_roi > 0) & (depth_roi != background)]
             if valid_depths.size == 0:
                 continue
 

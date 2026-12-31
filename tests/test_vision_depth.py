@@ -136,3 +136,16 @@ def test_camera_without_usable_far_keeps_every_depth(far):
     positions, _ = vision.detect_obstacles(depth, rgb, depth_threshold=10.0)
 
     assert positions[0, 2] == pytest.approx(7.0)
+
+
+@pytest.mark.parametrize("distance", [4.9, 5.1, 7.0])
+def test_supplied_depth_beyond_far_is_kept(distance):
+    """``far`` is a rendering setting; a real sensor can see past it."""
+    vision = _vision(far=5.0)
+    _detect_everything(vision)
+    depth = np.full((480, 640), distance, dtype=np.float32)
+    rgb = np.zeros((480, 640, 3), dtype=np.uint8)
+
+    positions, _ = vision.detect_obstacles(depth, rgb, depth_threshold=10.0)
+
+    assert positions[0, 2] == pytest.approx(distance)
