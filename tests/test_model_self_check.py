@@ -366,6 +366,39 @@ def test_mounting_far_from_the_origin_is_no_error(distance):
     assert not MISMATCHES & _codes(_check(robot))
 
 
+def test_small_arm_far_from_the_origin_is_no_error():
+    # Links of a few centimetres, mounted in the coordinates of a site (m).
+    links = [_link(f"l{i}", 0.05, "0.01 0.002 0.003", "2e-6") for i in range(3)]
+    joints, parent = [], "base"
+    for i, axis in enumerate(("0 0 1", "0 1 0", "0 1 0")):
+        xyz = "0.03 0 0.01" if i else "1000 -1000 2"
+        joints.append(
+            f'<joint name="j{i}" type="revolute"><parent link="{parent}"/>'
+            f'<child link="l{i}"/><origin xyz="{xyz}"/><axis xyz="{axis}"/>'
+            '<limit lower="-2" upper="2" effort="1" velocity="1"/></joint>'
+        )
+        parent = f"l{i}"
+    robot = URDF.from_xml_string(
+        '<robot name="small"><link name="base"/>' + "".join(links + joints) + "</robot>"
+    )
+    assert not MISMATCHES & _codes(_check(robot))
+
+
+def test_tip_that_the_root_does_not_reach_is_skipped():
+    # Two separate parts: the first root has no moving joint.
+    robot = URDF.from_xml_string(
+        '<robot name="two">'
+        + "".join(_link(n) for n in ("a_root", "z_leaf", "b_root", "b_tip"))
+        + '<joint name="f" type="fixed"><parent link="a_root"/>'
+        '<child link="z_leaf"/></joint>'
+        '<joint name="j" type="continuous"><parent link="b_root"/>'
+        '<child link="b_tip"/><axis xyz="0 0 1"/></joint></robot>'
+    )
+    report = _check(robot)
+    assert _codes(report) == {"model_check_skipped"}
+    assert report.valid
+
+
 def test_balanced_turntable_has_no_gravity_torque_to_compare_with():
     # The centre of mass stays on a tilted axis, so both torques are round-off.
     robot = URDF.from_xml_string(

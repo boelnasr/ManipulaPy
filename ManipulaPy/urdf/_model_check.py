@@ -29,15 +29,16 @@ if TYPE_CHECKING:
     from .validation import PhysicsValidationResult
 
 _SAMPLES = 10  # joint positions; the first one is zero
-_STEP = 1e-6  # of the central differences, rad or m
-_MASS_STEP = 1e-3  # of the differences of the mass matrix, rad or m
+# Step of the central differences, rad or m. They are of fourth order, so that
+# it can be this large: a small one drowns in round-off far from the origin.
+_STEP = 1e-3
 _GRAVITY = np.array([0.0, 0.0, -9.81])  # the default of ManipulatorDynamics
 # Limits that are missing, reversed, infinite or larger than this are replaced.
 _MAX_POSITION = 100.0  # rad or m
 
 # Relative tolerances. Over the bundled robots the largest deviations are
-# 3e-15 (pose), 0 (symmetry), 4e-13 (round trip) and 2e-9 (what is compared with
-# central differences), so each limit has a margin of 500 or more.
+# 3e-15 (pose), 0 (symmetry), 4e-13 (round trip) and 2e-11 (what is compared with
+# central differences). The margin is for small robots far from the origin.
 _TOLERANCES = {
     "pose": 1e-9,
     "jacobian": 1e-6,
@@ -114,7 +115,11 @@ def _compare(robot: "URDF", report: "PhysicsValidationResult") -> Dict[str, list
     path = []
     if robot.actuated_joints:
         tip = robot._default_end_effector(warn=False).name
-        path = robot.get_chain(robot.root_link.name, tip)
+        try:
+            path = robot.get_chain(robot.root_link.name, tip)
+        except ValueError as exc:  # several separate trees
+            _skip(report, "the model", str(exc), _ALL)
+            return {}
     chain = [j for j in path if j.is_actuated and not j.is_mimic]
     if not chain:
         _skip(report, "the model", "no moving joint leads to a tip", _ALL)
@@ -250,6 +255,15 @@ def _twists(T: np.ndarray, dT: np.ndarray, frame: str) -> np.ndarray:
     return np.vstack([0.5 * np.array(omega), twist[:, :3, 3].T])
 
 
+_OFFSETS = (-2, -1, 1, 2)  # in steps
+
+
+def _difference(values: list) -> np.ndarray:
+    """Derivative from the values at ``_OFFSETS``."""
+    a, b, c, d = values
+    return (a - 8 * b + 8 * c - d) / (12 * _STEP)
+
+
 def _deviations(
     robot: "URDF",
     model: object,
@@ -296,13 +310,10 @@ def _deviations(
 
     for q in _positions(robot, chain, rng):
         here = fk(q)
-        ahead = [fk(q + step) for step in _STEP * np.eye(n)]
-        behind = [fk(q - step) for step in _STEP * np.eye(n)]
+        near = [[fk(q + k * step) for k in _OFFSETS] for step in _STEP * np.eye(n)]
 
         def derivative(name: str) -> np.ndarray:
-            return np.array(
-                [(a[name] - b[name]) / (2 * _STEP) for a, b in zip(ahead, behind)]
-            )
+            return np.array([_difference([p[name] for p in poses]) for poses in near])
 
         T, dT = here[end] @ mount, derivative(end) @ mount
         # Both frames: "space" is what the dynamics use (the spatial twist, v
@@ -355,14 +366,10 @@ def _deviations(
         # the inertias, as above, at the speed of the fastest joint.
         velocity = rng.uniform(-1.0, 1.0, n)  # rad/s or m/s
         rest, no_wrench = np.zeros(n), np.zeros(6)
-        # Fourth order with a large step: far from the origin the mass matrix
-        # has more round-off than a small step can bear.
-        M_at = model.mass_matrix
         dM = np.array(
             [
-                (8 * (M_at(q + h) - M_at(q - h)) - M_at(q + 2 * h) + M_at(q - 2 * h))
-                / (12 * _MASS_STEP)
-                for h in _MASS_STEP * np.eye(n)
+                _difference([model.mass_matrix(q + k * step) for k in _OFFSETS])
+                for step in _STEP * np.eye(n)
             ]
         )
         c_ref = velocity @ (dM @ velocity) - 0.5 * (dM @ velocity) @ velocity
