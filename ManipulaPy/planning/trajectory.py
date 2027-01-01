@@ -165,7 +165,8 @@ class _GenerationMixin:
             follow the cubic or quintic profile, and its joints can move faster:
             check them against the robot's velocity and acceleration limits. If
             there is no detour, the requested trajectory is returned.
-            A warning is logged in both cases. A search takes up to 10 s.
+            A warning is logged in both cases. A search takes up to 10 s;
+            checking the samples comes on top and grows with ``N``.
 
         Raises:
             ValueError: For nonfinite or out-of-range start or end angles, or a

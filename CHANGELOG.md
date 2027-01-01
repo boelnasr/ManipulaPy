@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returns a detour found by `plan_motion`, with the same start, goal, `Tf` and `N`, at
   rest at both ends, and logs a warning. The detour does not follow the cubic or quintic
   profile and can move faster, so check your velocity and acceleration limits. If the
-  start or goal collides, no path is found within 10 s, or `N` is too small for the
+  start or goal collides, the search finds no path within 10 s, or `N` is too small for the
   detour, the requested trajectory is returned and the warning says why.
 
 ### Fixed

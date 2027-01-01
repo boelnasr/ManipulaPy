@@ -724,7 +724,8 @@ another path with :func:`~ManipulaPy.motion_planner.plan_motion`:
   Check them, and use a longer ``Tf`` if needed.
 - A warning says that the path differs and compares the highest joint speed with
   that of the requested path.
-- The same call gives the same detour. The search stops after 10 s; if that
+- The same call gives the same detour. The search stops after 10 s, and
+  checking the samples comes on top, which grows with ``N``. If that
   limit cuts it short, for example on a slow machine, results can differ.
 
 The requested trajectory is returned unchanged, and the warning says why, if the

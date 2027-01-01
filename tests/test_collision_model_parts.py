@@ -5,10 +5,13 @@
 Lengths are in m, angles in rad.
 """
 
+import tracemalloc
+
 import numpy as np
 import pytest
 from scipy.spatial import ConvexHull, cKDTree
 
+from ManipulaPy import collision
 from ManipulaPy.collision import Box, CollisionModel
 from ManipulaPy.ManipulaPy_data import get_robot_urdf
 from ManipulaPy.urdf import URDF
@@ -199,3 +202,17 @@ def test_links_apart_in_a_hollow_are_free(name, q, pair):
     model = CollisionModel(robot, robot.actuated_joint_names)
     assert gap(robot, model, q, pair) > 0.01
     assert model.colliding_pairs(q) == []
+
+
+def test_choosing_a_cut_keeps_only_the_best_candidate(monkeypatch):
+    """Twelve clipped copies of a large mesh would not fit into memory."""
+    corners = np.random.default_rng(0).random((20000, 3, 3))
+    monkeypatch.setattr(collision, "_volume", lambda triangles, cell: 1.0)
+    tracemalloc.start()
+    try:
+        collision._best_cut(corners, frozenset(), 0.1)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    # About 11 times the mesh, and 30 times if every candidate is kept.
+    assert peak < 15 * corners.nbytes

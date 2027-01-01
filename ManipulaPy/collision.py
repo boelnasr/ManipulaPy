@@ -702,7 +702,7 @@ def _volume(triangles: np.ndarray, cell: float) -> float:
 def _best_cut(triangles: np.ndarray, axes: frozenset, cell: float) -> tuple:
     """(summed volume, axis, sides, volumes) of the best cut by an axis plane."""
     low, high = triangles.min(axis=(0, 1)), triangles.max(axis=(0, 1))
-    cuts = []
+    best: tuple = (math.inf,)
     # Never all three axes in one line of descent: a corner where three cuts
     # meet can lie inside the solid, outside every hull of the surface pieces.
     for axis in axes if len(axes) == 2 else range(3):
@@ -711,8 +711,10 @@ def _best_cut(triangles: np.ndarray, axes: frozenset, cell: float) -> tuple:
             height = triangles[:, :, axis] - at
             sides = [_clip(triangles, height), _clip(triangles, -height)]
             volumes = [_volume(side, cell) for side in sides]
-            cuts.append((sum(volumes), axis, sides, volumes))
-    return min(cuts, key=lambda cut: cut[0])
+            # Keep one candidate only: each holds a copy of the mesh.
+            if len(best) == 1 or sum(volumes) < best[0]:
+                best = (sum(volumes), axis, sides, volumes)
+    return best
 
 
 def _split(
