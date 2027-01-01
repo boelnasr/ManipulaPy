@@ -7,15 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.3] — 2027-01-01
+
+**Some defaults change.** A Franka Panda loads with 7 joints instead of 8, a camera's
+`rotation` is used, camera depth is in metres, and a joint trajectory that would collide
+with the robot itself goes around the collision. Read "Changed" and "Fixed" before you
+update.
+
 ### Added
 - **Robotiq 2F-140 mass data** from Robotiq (CC BY 4.0) for all its links, 0.892 kg
   instead of the incomplete 0.364 kg; the coupling is not included.
 - **Model self-check.** `robot.validate_physics(check_model=True)` and
   `manipulapy-validate-urdf --check-model` compare the computed pose, Jacobian, mass
-  matrix, gravity torques, velocity-dependent forces and forward dynamics of the default model with references
-  made from the URDF alone. It also warns about mass behind other moving joints, which
-  the model leaves out, and about a badly conditioned mass matrix. It shows that the
-  computation agrees with the URDF, not that the URDF agrees with the real robot.
+  matrix, gravity torques, velocity-dependent forces and forward dynamics of the default
+  model with references made from the URDF alone. It also warns about mass behind other
+  moving joints, which the model leaves out, and about a badly conditioned mass matrix.
+  It shows that the computation agrees with the URDF, not that the URDF agrees with the
+  real robot.
 - **Meshes for a PyPI install.** `pip install "ManipulaPy[meshes]"` installs the new
   data package `manipulapy-meshes` with the mesh files of the bundled robots, about
   55 MB. Until now only a clone of the repository had them. The meshes are not under
@@ -2107,7 +2115,8 @@ When making changes, add entries under `[Unreleased]` in the appropriate categor
 
 ---
 
-[Unreleased]: https://github.com/boelnasr/ManipulaPy/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/boelnasr/ManipulaPy/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/boelnasr/ManipulaPy/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/boelnasr/ManipulaPy/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/boelnasr/ManipulaPy/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/boelnasr/ManipulaPy/compare/v1.4.2...v1.5.0
