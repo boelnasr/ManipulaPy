@@ -10,8 +10,8 @@ This comprehensive guide covers the potential field path-planning tools in Manip
 .. note::
    **New in v1.4:** the field computations dispatch through the compute backend
    and run on NumPy, CuPy, PyTorch or JAX. They carry **no gradient
-   guarantee**: ``CollisionChecker`` uses SciPy's ``ConvexHull``, which is
-   host-only, so the backend arrays are converted at that boundary. The
+   guarantee**: ``CollisionChecker`` runs on the host in NumPy and SciPy, so
+   the backend arrays are converted at that boundary. The
    *analytic* field gradient documented below is unrelated to autodiff — it is
    computed in closed form. See the :doc:`Compute Backends guide <Backends>`.
 
@@ -112,7 +112,7 @@ ManipulaPy provides two main classes in this module:
   Compute attractive & repulsive potentials and their gradients.
 
 - **CollisionChecker**  
-  Use URDF geometry to build convex hulls and test for self-collision.
+  Test URDF collision geometry for self-collision.
 
 Installation
 ~~~~~~~~~~~~

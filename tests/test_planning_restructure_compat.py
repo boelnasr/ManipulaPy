@@ -97,7 +97,8 @@ _BASE_MOVED_METHOD_HASHES = {
     "inverse_dynamics_trajectory": "4eb8bc6e1fa3b7a7226df1ccf2d6f9b65babcc9a061a26d2dfaaca9f5f2aced0",
     "_apply_collision_avoidance_cpu": "20873ee00320943622ad8c403937f104bb4db1fd4cbbe2c6660f6efafd5f739c",
     "_apply_collision_avoidance_gpu": "636cac21eeda604736bc97ee0c0cf2d2b6d53e680884ec469986f6042d50056e",
-    "plan_trajectory": "6ff8739f484e73e4ae305e28d3cb883fa9b4cebd56255dfe17a831577d48ab12",
+    # Changed after the split: one nudge step when there is no collision checker.
+    "plan_trajectory": "d8e88ae5f146c492b72785fc6ca60e5efac38bc5d19fa139adcb34bee4557af3",
     "plot_cartesian_trajectory": "198fe815e263d618aed97a1b46840653de153177c274ca2af05b8ed22aac6783",
     "plot_ee_trajectory": "980511a94726dca6e3921f8845283e9ffc791622a60bd243837096e5634d7976",
     "plot_tcp_trajectory": "14336c8fed8947cc26edad80d3c7f73962f0d3d82dd8ca4e5ed691af8c76b43c",

@@ -702,8 +702,7 @@ Collision Avoidance
 configurations. They do **not** avoid obstacles in the workspace:
 
 - ``joint_trajectory()`` moves a sample only when ``CollisionChecker`` reports a
-  self-collision. In this release the checker loads no shapes from a URDF, so it
-  never does (see :doc:`Collision_Checker`).
+  self-collision (see :doc:`Collision_Checker`).
 - ``plan_trajectory()`` takes ``obstacle_points`` as joint configurations (rad),
   not as points in metres.
 

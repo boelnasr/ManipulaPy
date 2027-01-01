@@ -53,8 +53,9 @@ _BASE_CALLABLE_HASHES = {
     "PotentialField.compute_gradient": (
         "787caacc84d40dbba6e60be915ea3e40dc4e91120fea6b868f52eb3a464c02a0"
     ),
+    # Changed after the split: builds a CollisionModel for a URDF file.
     "CollisionChecker.__init__": (
-        "0cb51ec4fc06f9700a7dd371e8a3ca316ef9d5a7e009af0a57c98db4f2a80c0e"
+        "50b6e7a6eadd4ae4f2641b3bb17dddd04e7bb4ef1d1e1ac1746b012fef445e0c"
     ),
     "CollisionChecker._warn_visual_fallback_once": (
         "575ad9d597f6366730d05cfac9d555a6c1b151b1e9031dc2810386c512648235"
@@ -68,8 +69,9 @@ _BASE_CALLABLE_HASHES = {
     "CollisionChecker._transform_convex_hull": (
         "90827c5daa134b1d7a28d9b0f34b82d01f548c1e4144d9f7cc779aa8ccee82f0"
     ),
+    # Changed after the split: asks the CollisionModel when there is one.
     "CollisionChecker.check_collision": (
-        "288a64f0430c3f96e1ca08eebf8e17cc44964c34aa7637735f9d67faf1cb1b67"
+        "a891ab5c5e7b7c4f8d35ca3063e6020f99df2d67e9fd12f107b7c8c6e8996c5c"
     ),
     "CollisionChecker._points_intersect": (
         "b3c416a92047a6c55db4ce97b2109183d15ae18a24bb7f056431ee5132814e8d"

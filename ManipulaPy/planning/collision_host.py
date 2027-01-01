@@ -143,10 +143,13 @@ class _CollisionMixin:
                         waypoint_host - 0.01 * gradient, dtype=waypoint_host.dtype
                     )
 
-                    # Check if waypoint is collision-free
-                    if self.collision_checker:
-                        if not self.collision_checker.check_collision(waypoint_host):
-                            break
+                    # Check if waypoint is collision-free; without a checker
+                    # one step is taken.
+                    if not (
+                        self.collision_checker
+                        and self.collision_checker.check_collision(waypoint_host)
+                    ):
+                        break
                 waypoint = backend.asarray(waypoint_host)
 
             joint_trajectory.append(backend.to_numpy(waypoint).tolist())

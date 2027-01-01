@@ -463,8 +463,8 @@ class TestCollisionCheckerMocked(unittest.TestCase):
         hulls = checker._create_convex_hulls()
         self.assertEqual(len(hulls), 0)
 
-    def test_checker_without_shapes_warns_once(self) -> None:
-        """A robot made only of boxes and cylinders loads no shapes and says so."""
+    def test_checker_of_primitive_shapes_does_not_warn(self) -> None:
+        """Boxes and cylinders of a URDF file are checked, without a warning."""
         from ManipulaPy.potential_field import CollisionChecker
 
         urdf = """<robot name="primitives">
@@ -485,10 +485,29 @@ class TestCollisionCheckerMocked(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "primitives.urdf"
             path.write_text(urdf)
-            with self.assertLogs(_CHECKER_LOGGER, level="WARNING") as logs:
+            with self.assertNoLogs(_CHECKER_LOGGER, level="WARNING"):
                 checker = CollisionChecker(str(path))
+                # The two links are joined by one joint, so they may touch.
                 self.assertFalse(checker.check_collision(np.zeros(1)))
                 self.assertFalse(checker.check_collision(np.ones(1)))
+
+    def test_checker_without_shapes_warns_once(self) -> None:
+        """A stand-in URDF that yields no shapes says so."""
+        from ManipulaPy.potential_field import CollisionChecker
+
+        link = MagicMock()
+        link.name = "bare_link"
+        link.collisions = []
+        link.visuals = []
+        robot = MagicMock()
+        robot.links = [link]
+        robot.joints = []
+
+        with patch(
+            "ManipulaPy.potential_field.collision.URDF.load", return_value=robot
+        ):
+            with self.assertLogs(_CHECKER_LOGGER, level="WARNING") as logs:
+                checker = CollisionChecker("mock_robot.urdf")
 
         self.assertEqual(checker.convex_hulls, {})
         self.assertEqual(
