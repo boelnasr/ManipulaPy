@@ -156,7 +156,7 @@ Computing Mass Matrix
 
    # Check properties
    print(f"Matrix is symmetric: {np.allclose(M, M.T)}")
-   print(f"Matrix is positive definite: {np.all(np.linalg.eigvals(M) > 0)}")
+   print(f"Matrix is positive definite: {np.all(np.linalg.eigvalsh(M) > 0)}")
 
 Configuration Dependence
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -956,7 +956,7 @@ Analyze the robot's dynamic manipulability:
            # J = robot.jacobian(config)  # This would need robot instance
            
            # For now, use mass matrix properties
-           eigenvals = np.linalg.eigvals(M)
+           eigenvals = np.linalg.eigvalsh(M)
            
            # Dynamic manipulability (simplified)
            manip = np.prod(eigenvals) ** (1.0 / len(eigenvals))
@@ -1350,7 +1350,8 @@ Analyze required forces and torques for different tasks:
                'theta': np.array([0.1, 0.4, -0.2]),
                'theta_dot': np.array([0.5, -0.3, 0.2]),
                'theta_ddot': np.array([0.0, 0.0, 0.0]),
-               'F_ext': np.array([10, 5, -8, 0, 0, 2]),
+               # Tip wrench [moment (N·m); force (N)], space frame
+               'F_ext': np.array([0, 0, 2, 10, 5, -8]),
                'description': 'Interacting with environment'
            }
        }
@@ -1378,17 +1379,13 @@ Analyze required forces and torques for different tasks:
            tau_coriolis = dynamics.velocity_quadratic_forces(theta, theta_dot)
            tau_gravity = dynamics.gravity_forces(theta, [0, 0, -9.81])
            
-           # Compute external force contribution
-           if hasattr(dynamics, 'jacobian'):
-               # This would need robot instance - simplified here
-               tau_external = np.zeros(3)  # Placeholder
-           else:
-               tau_external = np.zeros(3)
+           # The external wrench adds the rest
+           tau_external = tau_total - tau_inertial - tau_coriolis - tau_gravity
            
            print(f"Joint angles: {np.array2string(np.degrees(theta), precision=1)} degrees")
            print(f"Joint velocities: {np.array2string(theta_dot, precision=2)} rad/s")
            print(f"Joint accelerations: {np.array2string(theta_ddot, precision=2)} rad/s²")
-           print(f"External forces: {np.array2string(F_ext[:3], precision=1)} N, {np.array2string(F_ext[3:], precision=2)} N⋅m")
+           print(f"External wrench: {np.array2string(F_ext[3:], precision=1)} N, {np.array2string(F_ext[:3], precision=2)} N⋅m")
            print()
            print("Torque breakdown:")
            print(f"  Inertial:   {np.array2string(tau_inertial, precision=2)} N⋅m")
@@ -1444,7 +1441,7 @@ Common Issues
            print("✅ Good conditioning")
        
        # Check positive definiteness
-       eigenvals = np.linalg.eigvals(M)
+       eigenvals = np.linalg.eigvalsh(M)
        min_eigenval = np.min(eigenvals)
        print(f"Minimum eigenvalue: {min_eigenval:.6f}")
        
@@ -1637,7 +1634,7 @@ Code Organization
    theta_dot = np.array([0.5, -0.3, 0.8])
    theta_ddot = np.array([1.0, -0.5, 0.3])
    g = [0, 0, -9.81]
-   F_ext = np.array([2.0, 1.0, -5.0, 0.1, 0.2, 0.0])
+   F_ext = np.array([0.1, 0.2, 0.0, 2.0, 1.0, -5.0])  # [moment; force]
    
    results = dynamics_manager.compute_full_dynamics(theta, theta_dot, theta_ddot, g, F_ext)
    print(f"Verification error: {results['verification_error']:.6f}")
@@ -1859,7 +1856,7 @@ Testing and Validation
                print(f"Mass matrix symmetric: {is_symmetric} (error: {symmetry_error:.2e})")
                
                # Positive definiteness test
-               eigenvals = np.linalg.eigvals(M)
+               eigenvals = np.linalg.eigvalsh(M)
                is_positive_definite = np.all(eigenvals > 0)
                min_eigenval = np.min(eigenvals)
                print(f"Positive definite: {is_positive_definite} (min eigenval: {min_eigenval:.6f})")

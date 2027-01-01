@@ -54,7 +54,8 @@ python -m flake8 ManipulaPy/ tests/
 python -m black ManipulaPy/ tests/
 python -m isort ManipulaPy/ tests/
 
-# Build docs (needs Python 3.13+)
+# Build docs (needs Python 3.13+, and pandoc for the notebooks; on
+# Debian/Ubuntu: sudo apt-get install pandoc)
 pip install -e ".[docs]"
 python -m sphinx -b html docs/source docs/build/html
 ```

@@ -520,10 +520,12 @@ class BasicControlDemo:
             else:
                 rise_time = float('inf')
 
-            # Settling time (within 2% of the step magnitude around the target)
-            settling_indices = np.where(np.abs(response - target) <= 0.02 * magnitude)[0]
-            settling_time = (time_hist[settling_indices[0]]
-                             if len(settling_indices) > 0 else float('inf'))
+            # Settling time: after this the response stays within 2% of the step
+            # around the target. The first entry into the band does not count,
+            # because an oscillating response leaves it again.
+            settling_time = self.controller.calculate_settling_time(
+                time_hist, response, target, tolerance=0.02
+            )
 
             # Overshoot beyond the target, as a percentage of the step magnitude
             overshoot = max(0.0, (np.max(progress) - magnitude) / magnitude * 100.0)
