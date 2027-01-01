@@ -479,6 +479,32 @@ class TestProcessorDimensions:
         assert data["joint_names"] == ["j1", "j2"]
         assert data["joint_limits"] == [(-1.0, 1.0), (-2.0, 2.0)]
 
+    def test_getters_use_the_processor_tip_link(self, bundled_panda) -> None:
+        proc = self._processor(bundled_panda, tip_link="panda_link8")
+        assert proc.num_dofs == 7
+        serial = proc.get_serial_manipulator()
+        dynamics = proc.get_manipulator_dynamics()
+        for model in (serial, dynamics):
+            assert model.S_list.shape == (6, 7)
+            np.testing.assert_allclose(model.M_list, proc.robot_data["M"], atol=1e-12)
+
+    def test_getters_keep_the_processor_strict_flag(self, isolated_dir) -> None:
+        """A model that turns unreliable after loading must still be rejected."""
+        from ManipulaPy.urdf import JointMimic
+
+        source = REPO_ROOT / "tests" / "urdf_fixtures" / "simple_arm.urdf"
+        path = Path(shutil.copy(source, isolated_dir / "strict_arm.urdf"))
+
+        massless = self._processor(path, strict=True)
+        massless.robot.get_link("link2").inertial = None
+        with pytest.raises(ValueError, match="not reliable"):
+            massless.get_manipulator_dynamics()
+
+        mimicked = self._processor(path, strict=True)
+        mimicked.robot.get_joint("joint2").mimic = JointMimic(joint="joint1")
+        with pytest.raises(ValueError, match="mimic joint"):
+            mimicked.get_serial_manipulator()
+
 
 # ------------------------------------- default tip after copy / rename
 

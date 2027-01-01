@@ -24,6 +24,10 @@ def _to_host_numpy(backend: Any, value: Any) -> NDArray[Any]:
     return np.asarray(value)
 
 
+class _UnusableCollisionMesh(ValueError):
+    """A collision mesh that would make the collision check silently wrong."""
+
+
 class CollisionChecker:
     """
     Collision checker using URDF visual/collision geometry and convex hulls.
@@ -68,6 +72,9 @@ class CollisionChecker:
         Returns:
             dict: A dictionary where the keys are the names of the robot links
                   and the values are the corresponding convex hulls.
+
+        Raises:
+            ValueError: If a link's mesh vertices are not a finite (N, 3) array.
         """
         backend = get_backend()
         convex_hulls = {}
@@ -103,7 +110,14 @@ class CollisionChecker:
                     continue
                 # Mesh data feeds host-only NumPy/SciPy geometry operations.
                 vertices = np.asarray(_to_host_numpy(backend, vertices), dtype=float)
-                if vertices.ndim != 2 or vertices.shape[0] < 1:
+                # A hull from the wrong columns, or no hull at all, would make
+                # check_collision() silently wrong.
+                if vertices.ndim != 2 or vertices.shape[1] != 3:
+                    raise _UnusableCollisionMesh(
+                        f"link {link.name!r}: collision vertices must have shape "
+                        f"(N, 3), got {vertices.shape}"
+                    )
+                if len(vertices) < 1:
                     continue
 
                 # Transform vertices into the link frame via the element's
@@ -113,12 +127,14 @@ class CollisionChecker:
                 T = getattr(origin, "matrix", None) if origin is not None else None
                 if T is not None:
                     T = _to_host_numpy(backend, T)
-                if (
-                    isinstance(T, np.ndarray)
-                    and T.shape == (4, 4)
-                    and vertices.shape[1] == 3
-                ):
+                if isinstance(T, np.ndarray) and T.shape == (4, 4):
                     vertices = vertices @ T[:3, :3].T + T[:3, 3]
+
+                # Checked after the transform, so a bad <origin> is caught too.
+                if not np.isfinite(vertices).all():
+                    raise _UnusableCollisionMesh(
+                        f"link {link.name!r}: collision vertices are not finite"
+                    )
 
                 link_vertices.append(vertices)
 

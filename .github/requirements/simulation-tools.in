@@ -1,0 +1,3 @@
+# Real libraries for the vision and perception tests, without torch.
+opencv-python-headless>=4.8.1.78
+scikit-learn>=1.5.0

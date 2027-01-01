@@ -350,6 +350,76 @@ class TestCollisionCheckerMocked(unittest.TestCase):
         hulls = checker._create_convex_hulls()
         self.assertIn("legacy_link", hulls)
 
+    def test_create_convex_hulls_rejects_unusable_vertices(self) -> None:
+        """Vertices that are not finite (N, 3) raise and name the link: a hull
+        that is wrong or missing would make the collision check unsafe."""
+        from ManipulaPy.potential_field import CollisionChecker
+
+        tetra = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], dtype=float)
+        nan, inf = tetra.copy(), tetra.copy()
+        nan[0, 0], inf[0, 0] = np.nan, np.inf
+        for vertices, message in (
+            (np.ones((5, 2)), r"bad_link.*\(5, 2\)"),
+            (np.ones((5, 4)), r"bad_link.*\(5, 4\)"),
+            (np.ones(6), r"bad_link.*\(6,\)"),
+            (np.ones((2, 4, 3)), r"bad_link.*\(2, 4, 3\)"),
+            (nan, "bad_link.*not finite"),
+            (inf, "bad_link.*not finite"),
+        ):
+            # A good mesh beside the bad one must not hide the error.
+            elements = []
+            for points in (tetra, vertices):
+                element = MagicMock()
+                element.geometry.mesh_data.vertices = points
+                elements.append(element)
+            link = MagicMock()
+            link.name = "bad_link"
+            link.collisions = elements
+            robot = MagicMock()
+            robot.links = [link]
+            robot.joints = []
+
+            with self.subTest(shape=vertices.shape, message=message):
+                with patch(
+                    "ManipulaPy.potential_field.collision.URDF.load",
+                    return_value=robot,
+                ):
+                    with self.assertRaisesRegex(ValueError, message):
+                        CollisionChecker("mock_robot.urdf")
+
+    def test_planner_refuses_unusable_collision_vertices(self) -> None:
+        """The planner must not carry on without any collision check."""
+        from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+
+        element = MagicMock()
+        element.geometry.mesh_data.vertices = np.ones((5, 2))
+        link = MagicMock()
+        link.name = "bad_link"
+        link.collisions = [element]
+        robot = MagicMock()
+        robot.links = [link]
+        robot.joints = []
+
+        with patch(
+            "ManipulaPy.potential_field.collision.URDF.load", return_value=robot
+        ):
+            with self.assertRaisesRegex(ValueError, "bad_link"):
+                OptimizedTrajectoryPlanning(
+                    MagicMock(), "mock.urdf", MagicMock(), [(-1, 1)], use_cuda=False
+                )
+
+    def test_planner_still_warns_when_the_urdf_cannot_be_loaded(self) -> None:
+        from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+
+        with patch(
+            "ManipulaPy.potential_field.collision.URDF.load",
+            side_effect=ValueError("broken file"),
+        ):
+            planner = OptimizedTrajectoryPlanning(
+                MagicMock(), "mock.urdf", MagicMock(), [(-1, 1)], use_cuda=False
+            )
+        self.assertIsNone(planner.collision_checker)
+
     def test_create_convex_hulls_no_geometry(self) -> None:
         """Visual with geometry=None should be skipped."""
         from ManipulaPy.potential_field import CollisionChecker

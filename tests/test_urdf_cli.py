@@ -67,6 +67,10 @@ def test_mesh_check_can_be_skipped(tmp_path, capsys):
             "macro.urdf",
             '<robot xmlns:xacro="http://www.ros.org/wiki/xacro"><xacro:arm/></robot>',
         ),
+        (
+            "current_namespace.urdf",
+            '<robot xmlns:xacro="http://wiki.ros.org/xacro"><xacro:arm/></robot>',
+        ),
     ],
 )
 def test_invalid_input_returns_json_error(tmp_path, filename, xml, capsys):
@@ -76,6 +80,18 @@ def test_invalid_input_returns_json_error(tmp_path, filename, xml, capsys):
     assert main([str(path), "--json"]) == 2
     error = json.loads(capsys.readouterr().out)
     assert error["error"] and not error["valid"]
+
+
+def test_unused_xacro_namespace_is_valid(tmp_path, capsys):
+    """Expanded files often keep the declaration, e.g. the bundled iiwa14."""
+    path = tmp_path / "expanded.urdf"
+    path.write_text(
+        '<robot name="expanded" xmlns:xacro="http://wiki.ros.org/xacro">'
+        '<link name="base"/></robot>',
+        encoding="utf-8",
+    )
+    assert main([str(path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["valid"]
 
 
 @pytest.mark.parametrize("context", ["inertial", "joint"])

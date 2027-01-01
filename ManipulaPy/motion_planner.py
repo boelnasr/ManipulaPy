@@ -43,6 +43,14 @@ _TIMING_STEP = 0.02  # rad of path length per interval of constant s''
 _SAMPLE_BATCH = 4096  # validate dense motions before allocating more samples
 _SAME_POINT = 1e-9  # rad: waypoints closer than this are one point
 _STEP_HALVINGS = 4  # of max_joint_step, after motions with a blocked sample
+# Timing works with s'^2, so the square of a limit must not underflow: 1.5e-154.
+_SMALLEST_LIMIT = float(np.sqrt(np.finfo(np.float64).tiny))
+# Of an acceleration limit. An x1 term that moves a constraint less is left out:
+# dividing by it would magnify rounding about as much as leaving it out costs.
+_NEGLIGIBLE = 1e-8
+# s. The number of samples is duration / sample_period and must stay finite, but
+# the duration is not known yet when the arguments are checked.
+_SMALLEST_PERIOD = 1e-12
 
 
 @dataclass(frozen=True)
@@ -117,8 +125,9 @@ def plan_motion(
             the shortest duration. It ends earlier when no goal can be reached
             more than 0.1 % faster, or at the deadline with the best so far. So a
             large value means: keep improving until the time is up.
-        sample_period: Largest time between two returned samples, s. Every
-            sample costs one check, so a tiny period makes calls slower.
+        sample_period: Largest time between two returned samples, s, at least
+            1e-12. Every sample costs one check, so a tiny period makes calls
+            slower.
         seed: Makes searches repeatable, unless the deadline cuts them short.
 
     Returns:
@@ -155,6 +164,14 @@ def plan_motion(
     ):
         if np.ndim(value) != 0:
             raise ValueError(f"{name} must be a single number")
+    for name, value in (
+        ("velocity_limits", velocity_limits),
+        ("acceleration_limits", acceleration_limits),
+    ):
+        if np.any(value < _SMALLEST_LIMIT):
+            raise ValueError(f"{name} is too small to time a motion")
+    if sample_period < _SMALLEST_PERIOD:
+        raise ValueError(f"sample_period must be at least {_SMALLEST_PERIOD} s")
     if (
         not isinstance(attempts, (int, np.integer))
         or isinstance(attempts, bool)
@@ -165,6 +182,12 @@ def plan_motion(
     timeout = float(timeout)
     sample_period = float(sample_period)
     max_joint_step = float(max_joint_step)
+    # No edge or corner inside joint_limits is longer than this, rad. Its count
+    # of steps must stay finite even after all the halvings.
+    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+        longest = (upper - lower).max() * np.sqrt(size)
+        if not np.isfinite(longest / (max_joint_step / 2**_STEP_HALVINGS)):
+            raise ValueError("max_joint_step is too small for joint_limits")
     rng = np.random.default_rng(seed)
     deadline = time.monotonic() + timeout
     checker = _Checker(is_valid, max_joint_step, deadline)
@@ -673,11 +696,20 @@ def _acceleration_rows(
     return alpha, beta, np.tile(acceleration_limits, 2)
 
 
+def _uses_x1(beta: np.ndarray, limit: np.ndarray, x1_max: float) -> np.ndarray:
+    """Rows in which some x1 in [0, x1_max] changes the constraint noticeably.
+
+    Relative to the limit: a small beta still matters when the limit is small.
+    """
+    with np.errstate(invalid="ignore", over="ignore"):  # 0 * inf is not used
+        return np.abs(beta) * x1_max > _NEGLIGIBLE * limit
+
+
 def _largest_start(
     alpha: np.ndarray, beta: np.ndarray, limit: np.ndarray, x1_max: float
 ) -> float:
     """Largest x0 for which some x1 in [0, x1_max] meets every row."""
-    in_x1 = np.abs(beta) > 1e-9
+    in_x1 = _uses_x1(beta, limit, x1_max)
     # Rows without x1 bound x0 directly.
     only_x0 = ~in_x1 & (alpha != 0)
     best = np.min(limit[only_x0] / np.abs(alpha[only_x0]), initial=np.inf)
@@ -694,10 +726,10 @@ def _largest_start(
 
 
 def _largest_end(
-    alpha: np.ndarray, beta: np.ndarray, limit: np.ndarray, x0: float
+    alpha: np.ndarray, beta: np.ndarray, limit: np.ndarray, x0: float, x1_max: float
 ) -> float:
-    """Largest x1 that meets every row for this x0."""
-    in_x1 = np.abs(beta) > 1e-9
+    """Largest x1 that meets every row for this x0, if it is at most x1_max."""
+    in_x1 = _uses_x1(beta, limit, x1_max)
     upper = (limit[in_x1] / np.abs(beta[in_x1])) - alpha[in_x1] / beta[in_x1] * x0
     return float(np.min(upper, initial=np.inf))
 
@@ -718,7 +750,8 @@ def _speed_profile(
     # Forward: accelerate as hard as that allows.
     x = np.zeros(count + 1)
     for i in range(count):
-        x[i + 1] = max(0.0, min(reachable[i + 1], _largest_end(*rows[i], x[i])))
+        fastest = _largest_end(*rows[i], x[i], reachable[i + 1])
+        x[i + 1] = max(0.0, min(reachable[i + 1], fastest))
     return intervals, x
 
 

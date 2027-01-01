@@ -119,6 +119,15 @@ In Python, `get_robot_info(name).get('mass_data')` gives the same note.
 - **iiwa7** - 7-DOF, 7 kg payload, 800 mm reach. The [lbr-stack CAD estimate](https://github.com/lbr-stack/lbr_iiwa7_r800_description/blob/88bd934/urdf/lbr_iiwa7_r800_macro.xacro) totals 23.9 kg. Agreement with the brochure does not establish the accuracy of individual link masses, centres of mass or inertias.
 - **iiwa14** (alias: kuka_iiwa) - 7-DOF, 14 kg payload, 820 mm reach
 
+The `effort` limits of the three iiwa files are the maximum joint torques in the
+axis data of KUKA's [LBR iiwa brochure](https://www.croris.hr/oprema/oprema/file/4782/download),
+A1 to A7: 176, 176, 110, 110, 110, 40, 40 Nm for the 7 R800 and 320, 320, 176,
+176, 110, 40, 40 Nm for the 14 R820. Fraunhofer's robot profiles list the same
+torques for the [iiwa 7](https://websites.fraunhofer.de/aroundrobots/wp-content/uploads/2021/03/robot_kuka_iiwa7.json)
+and the [iiwa 14](https://websites.fraunhofer.de/aroundrobots/wp-content/uploads/2021/03/robot_kuka_iiwa_14.json).
+The 200 Nm in lbr-stack's `joint_limits.yaml` files is the same for every joint
+and is not used.
+
 ### Kinova (3 models)
 - **gen3** (alias: kinova_gen3) - 7-DOF, 4 kg payload, 902 mm reach
 - **jaco_6dof** - 6-DOF, 1.6 kg payload, 900 mm reach
