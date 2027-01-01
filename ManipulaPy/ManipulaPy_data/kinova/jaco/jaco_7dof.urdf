@@ -73,7 +73,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/base.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/base.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -106,7 +106,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/shoulder.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/shoulder.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -149,7 +149,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/arm_half_1.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/arm_half_1.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -192,7 +192,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/arm_half_2.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/arm_half_2.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -235,7 +235,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/forearm.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/forearm.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -278,7 +278,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/wrist_spherical_1.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/wrist_spherical_1.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -321,7 +321,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/wrist_spherical_2.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/wrist_spherical_2.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -364,7 +364,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/hand_3finger.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/hand_3finger.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -416,7 +416,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/finger_proximal.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/finger_proximal.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -453,7 +453,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/finger_distal.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/finger_distal.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -480,7 +480,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/finger_proximal.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/finger_proximal.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -517,7 +517,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/finger_distal.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/finger_distal.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -544,7 +544,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/finger_proximal.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/finger_proximal.stl"/>
       </geometry>
     </collision>
     <inertial>
@@ -581,7 +581,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="package://kinova_description/meshes/finger_distal.dae"/>
+        <mesh filename="package://kinova_description/meshes/collision/finger_distal.stl"/>
       </geometry>
     </collision>
     <inertial>
