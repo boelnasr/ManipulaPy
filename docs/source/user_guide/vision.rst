@@ -88,8 +88,10 @@ frame is OpenCV's: +X right in the image, +Y down, +Z forward. ``rotation`` is
   A configuration with neither ``translation`` nor ``rotation`` is at the origin
   and looks up.
 
-``extrinsic_matrix`` is the same pose as a 4x4 matrix, and ``capture_image``
-renders from it.
+``extrinsic_matrix`` is the same pose as a 4x4 matrix. To move a camera later, change
+``vision.cameras[i]["translation"]`` or ``["rotation"]``; the next ``capture_image``
+uses them and updates the matrix. A moved camera does not turn back to
+``[0, 0, 0.5]`` by itself.
 
 Custom Camera Configuration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~

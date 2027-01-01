@@ -80,6 +80,21 @@ def _vision(client, **config):
     return Vision(camera_configs=[config], physics_client=client, show_plot=False)
 
 
+def test_camera_moved_after_construction(client):
+    """Editing the stored pose moves the camera and keeps the matrix in step."""
+    point = [1.0, 0.2, 0.0]
+    _add_ball(client, point)
+    vision = _vision(client, translation=[0, 0, 2], rotation=[180, 0, 0])
+    camera = vision.cameras[0]
+    camera["translation"] = [1.1, 0.0, 1.5]
+    camera["rotation"] = [180, 0, 30]
+
+    rgb, _ = vision.capture_image()
+
+    np.testing.assert_allclose(camera["extrinsic_matrix"][:3, 3], [1.1, 0.0, 1.5])
+    np.testing.assert_allclose(_centroid(rgb), _predicted_pixel(camera, point), atol=1)
+
+
 POSES = [
     ([0.0, 0.0, 0.0], [0, 0, 0]),  # straight up
     ([0.3, -0.2, 2.0], [180, 0, 0]),  # straight down

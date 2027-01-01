@@ -134,7 +134,8 @@ PyBullet Integration
    **Processing Pipeline:**
    
    1. Validates camera_index existence in self.cameras
-   2. Constructs view matrix from the camera's ``extrinsic_matrix``
+   2. Updates ``extrinsic_matrix`` from the camera's ``translation`` and ``rotation`` and
+      constructs the view matrix from it
    3. Builds projection matrix from camera parameters
    4. Calls pb.getCameraImage() with computed matrices
    5. Processes RGBA to RGB conversion

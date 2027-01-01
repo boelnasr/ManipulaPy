@@ -28,8 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `camera_configs` entry (from a copy, if `stereo_configs`, which require it, share the
   dict). Without `rotation`, `extrinsic_matrix` now holds the rotation of that view
   instead of the identity, for OpenCV devices too; with neither `translation` nor
-  `rotation` it is still the identity. `capture_image` renders from `extrinsic_matrix`, so changing
-  `vision.cameras[i]["translation"]` after construction no longer moves the camera.
+  `rotation` it is still the identity. A camera moved after construction, through
+  `vision.cameras[i]["translation"]`, keeps its rotation and no longer turns to that point.
 - **The default camera is 2 m above the origin and looks down.** Before, it was at the
   origin, where its view was undefined.
 - **An invalid trajectory duration raises `ValueError`**, on CPU and CUDA. `Tf` must be

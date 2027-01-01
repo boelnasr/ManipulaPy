@@ -689,7 +689,8 @@ class Vision:
         """
         Captures an RGB and depth image from PyBullet cameras.
 
-        The view is rendered from the camera's ``extrinsic_matrix``.
+        The view is rendered from the camera's ``translation`` and ``rotation`` in
+        ``self.cameras``; its ``extrinsic_matrix`` is updated to match.
         Depth is in metres along the optical axis; background reads ``far``.
         """
         if camera_index not in self.cameras:
@@ -698,6 +699,11 @@ class Vision:
 
         cfg = self.cameras[camera_index]
         width, height = _IMAGE_WIDTH, _IMAGE_HEIGHT
+
+        # From the stored pose, so that a camera can be moved after construction.
+        cfg["extrinsic_matrix"] = self._make_extrinsic_matrix(
+            cfg["translation"], cfg["rotation"]
+        )
 
         client = _client_kwargs(self.physics_client)
         # OpenGL cameras have +Y up and look along -Z; PyBullet wants the
