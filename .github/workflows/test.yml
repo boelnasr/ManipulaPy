@@ -87,7 +87,8 @@ jobs:
         run: |
           python -m pytest tests/test_backend_dispatch.py tests/test_torch_call_sites.py \
             -k torch -q
-          python -m pytest tests/test_gradient_contract.py -k torch -q
+          python -m pytest tests/test_gradient_contract.py tests/test_trajectory_duration.py \
+            -k torch -q
 
       - name: Run JAX CPU and gradient contracts
         if: matrix.backend == 'jax'
@@ -97,7 +98,8 @@ jobs:
         run: |
           python -m pytest tests/test_backend_dispatch.py tests/test_jax_call_sites.py \
             -k jax -q
-          python -m pytest tests/test_gradient_contract.py -k jax -q
+          python -m pytest tests/test_gradient_contract.py tests/test_trajectory_duration.py \
+            -k jax -q
 
   non-tpu-regression:
     name: non-tpu-regression (${{ matrix.python-version }})

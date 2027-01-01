@@ -8,6 +8,7 @@ from typing import Any, Dict, NoReturn, Optional, Tuple
 
 import numpy as np
 
+from ..utils.time_scaling import _validate_duration
 from . import _runtime
 from ._runtime import CUDA_AVAILABLE, FAST_MATH, cuda, float32, logger
 from .memory import _h2d_pinned, get_cuda_array, return_cuda_array
@@ -29,8 +30,7 @@ def trajectory_cpu_fallback(
     Args:
         thetastart: (num_joints,) ndarray of starting joint angles, radians.
         thetaend: (num_joints,) ndarray of ending joint angles, radians.
-        Tf: Total trajectory duration, seconds. Values <= 0 collapse to the
-            start configuration with zero velocity and acceleration.
+        Tf: Total trajectory duration, seconds; finite and > 0.
         N: Number of trajectory time steps. Values <= 1 collapse to the start
             configuration.
         method: Time-scaling polynomial order: 3 for cubic, 5 for quintic, any
@@ -41,14 +41,16 @@ def trajectory_cpu_fallback(
         traj_acc)``, each an ``(N, num_joints)`` float32 ndarray of joint
         positions (radians), velocities (radians/s), and accelerations
         (radians/s^2).
+
+    Raises:
+        ValueError: ``Tf`` is not a finite number greater than zero.
     """
+    _validate_duration(Tf)
     num_joints = len(thetastart)
 
     # Degenerate inputs collapse to "sit at start": s = s_dot = s_ddot = 0.
-    # Matches the GPU kernels' N<=1 guard and avoids the divide-by-zero
-    # RuntimeWarning when callers pass Tf=0 (regression coverage in
-    # test_zero_time_trajectory accepts NaN but the warning is noisy).
-    if N <= 1 or Tf <= 0.0:
+    # Matches the GPU kernels' N<=1 guard.
+    if N <= 1:
         s = np.zeros(N, dtype=np.float32)
         s_dot = np.zeros(N, dtype=np.float32)
         s_ddot = np.zeros(N, dtype=np.float32)
@@ -955,7 +957,11 @@ if CUDA_AVAILABLE:
             traj_acc)``, each an ``(N, num_joints)`` float32 ndarray of joint
             positions (radians), velocities (radians/s), and accelerations
             (radians/s^2).
+
+        Raises:
+            ValueError: ``Tf`` is not a finite number greater than zero.
         """
+        _validate_duration(Tf)
         if not CUDA_AVAILABLE:
             return trajectory_cpu_fallback(thetastart, thetaend, Tf, N, method)
 
@@ -1239,8 +1245,10 @@ def optimized_batch_trajectory_generation(
         accelerations (radians/s^2).
 
     Raises:
+        ValueError: ``Tf`` is not a finite number greater than zero.
         RuntimeError: If CUDA is not available.
     """
+    _validate_duration(Tf)
     if not _cuda_routing_enabled():
         raise RuntimeError("CUDA not available for batch trajectory generation")
 
