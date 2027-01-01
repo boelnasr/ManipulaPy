@@ -618,6 +618,8 @@ class Vision:
     ) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
         """
         Captures an RGB and depth image from PyBullet cameras.
+
+        Depth is in metres along the optical axis; background reads ``far``.
         """
         if camera_index not in self.cameras:
             self.logger.error(f"Camera index {camera_index} not found.")
@@ -648,9 +650,12 @@ class Vision:
         rgb = np.array(rgba, dtype=np.uint8).reshape((height, width, 4))[:, :, :3]
         depth = np.array(depth_buf, dtype=np.float32).reshape((height, width))
 
-        # Fix depth range scaling
+        # The depth buffer is non-linear in distance. Its cleared value can sit
+        # one float32 step below 1.0, which must still read as exactly `far`.
         near, far = cfg["near"], cfg["far"]
-        depth = near + (far - near) * depth
+        metric = far * near / (far - (far - near) * depth.astype(np.float64))
+        background = depth >= 1.0 - np.finfo(np.float32).eps
+        depth = np.where(background, far, metric).astype(np.float32)
 
         return rgb, depth
 
@@ -667,6 +672,9 @@ class Vision:
     ) -> Tuple[np.ndarray, np.ndarray]:
         """
         Detect obstacles with YOLO (if available) and estimate 3D positions via depth.
+
+        Depth pixels equal to the camera's ``far``, the value ``capture_image``
+        gives to background, are ignored whatever ``depth_threshold`` is.
 
         Returns
         -------
@@ -728,6 +736,12 @@ class Vision:
         cx_i = self.cameras[camera_index]["intrinsic_matrix"][0, 2]
         cy_i = self.cameras[camera_index]["intrinsic_matrix"][1, 2]
 
+        # capture_image reads exactly `far` for background, which is not a surface.
+        # Only that value is dropped: a real sensor can see past `far`.
+        far = self.cameras[camera_index].get("far")
+        has_far = far is not None and np.isfinite(far) and far > 0
+        background = np.float32(far) if has_far else np.nan
+
         positions = []
         orientations = []
 
@@ -743,7 +757,8 @@ class Vision:
 
             # Subsample ROI to speed up median depth if 'step' > 1
             depth_roi = depth_image[y1:y2:step, x1:x2:step]
-            valid_depths = depth_roi[depth_roi > 0]
+            valid = np.isfinite(depth_roi) & (depth_roi > 0) & (depth_roi != background)
+            valid_depths = depth_roi[valid]
             if valid_depths.size == 0:
                 continue
 
