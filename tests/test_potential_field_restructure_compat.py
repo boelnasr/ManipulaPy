@@ -53,22 +53,34 @@ _BASE_CALLABLE_HASHES = {
     "PotentialField.compute_gradient": (
         "787caacc84d40dbba6e60be915ea3e40dc4e91120fea6b868f52eb3a464c02a0"
     ),
+    # Changed after the split: builds a CollisionModel for a URDF file.
     "CollisionChecker.__init__": (
-        "0cb51ec4fc06f9700a7dd371e8a3ca316ef9d5a7e009af0a57c98db4f2a80c0e"
+        "87e0adff280dafca5773b8e555e8bbc0d4626a16a49e2a90bb43d8c726b51025"
     ),
     "CollisionChecker._warn_visual_fallback_once": (
         "575ad9d597f6366730d05cfac9d555a6c1b151b1e9031dc2810386c512648235"
     ),
     # Changed after the split: warns when no shapes could be loaded, because
-    # check_collision() then always returns False.
+    # check_collision() then always returns False. Also rejects mesh vertices
+    # that are not finite (N, 3).
     "CollisionChecker._create_convex_hulls": (
-        "7d745b5ac7f40d6c471a8fe3162e60252e85f00576832f9c3c414aa02ccaa3c0"
+        "30092640b096bd8aa39ab95d111b27cdddfa5dcd32f43d6f62d31a496c48ad32"
     ),
     "CollisionChecker._transform_convex_hull": (
         "90827c5daa134b1d7a28d9b0f34b82d01f548c1e4144d9f7cc779aa8ccee82f0"
     ),
+    # Changed after the split: asks the CollisionModel when there is one, and for
+    # the arm of a robot with a gripper asks with the gripper closed and open.
     "CollisionChecker.check_collision": (
-        "288a64f0430c3f96e1ca08eebf8e17cc44964c34aa7637735f9d67faf1cb1b67"
+        "fd05a033d2069c7bb068f7f96c729e6bb465d492e7d97d49b1a1c9b62f3d40fa"
+    ),
+    # Added after the split, for the planner of an arm with a gripper.
+    "CollisionChecker._hold_grippers": (
+        "8df2abb061f27a92703c2e26a74de469cfc507c13bc599f95b7fdf04ab0ebb84"
+    ),
+    # Added after the split: check_collision for all samples of a trajectory.
+    "CollisionChecker._colliding": (
+        "fe6ffa0d2a935cd73b68ebe702e10f4a95925d35205990c89fc147c1f24ccb83"
     ),
     "CollisionChecker._points_intersect": (
         "b3c416a92047a6c55db4ce97b2109183d15ae18a24bb7f056431ee5132814e8d"
@@ -130,7 +142,9 @@ def test_s7_preserves_namespace_and_descriptor_surfaces():
         "compute_repulsive_potential",
     }
     assert {name for name in vars(CollisionChecker) if not name.startswith("__")} == {
+        "_colliding",
         "_create_convex_hulls",
+        "_hold_grippers",
         "_hulls_intersect",
         "_points_intersect",
         "_transform_convex_hull",

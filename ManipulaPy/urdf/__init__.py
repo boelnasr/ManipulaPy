@@ -11,7 +11,7 @@ Features:
     - Zero external URDF dependencies (only numpy required for core)
     - NumPy 2.0+ compatible
     - Direct SerialManipulator/ManipulatorDynamics conversion
-    - Optional visualization (lazy-loaded trimesh/pybullet)
+    - Optional visualization (lazy-loaded; needs trimesh and pyglet<2)
     - Xacro macro expansion support
 
 Example:
@@ -99,4 +99,4 @@ __all__ = [
     "save_calibration",
 ]
 
-__version__ = "1.5.2"
+__version__ = "1.5.3"

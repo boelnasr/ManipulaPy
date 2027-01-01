@@ -3,9 +3,10 @@
 """Inverse/forward dynamics trajectory mixin - ManipulaPy"""
 
 from .._joint_limits import _stop_velocity
+from ..dynamics import ManipulatorDynamics, rnea
 from . import _kernels as _runtime
 from ._host import host_model, on_host
-from ._kernels import Dict, Tuple, np
+from ._kernels import Any, Dict, Tuple, np
 
 
 def _as_numpy_dtype(backend, dtype):
@@ -26,6 +27,60 @@ def _can_cast_same_kind(backend, source_dtype, target_dtype) -> bool:
         _as_numpy_dtype(backend, source_dtype),
         _as_numpy_dtype(backend, target_dtype),
         casting="same_kind",
+    )
+
+
+# What rnea._inverse_dynamics_batch stands in for.
+_BATCHED_METHODS = tuple(
+    (name, getattr(ManipulatorDynamics, name))
+    for name in ("inverse_dynamics", "_rnea", "jacobian")
+)
+
+
+def _in_one_pass(
+    backend: Any,
+    dynamics: Any,
+    motion: Tuple[Any, Any, Any],
+    gravity_vector: Any,
+    Ftip: Any,
+) -> bool:
+    """Whether the samples of ``motion`` (q, dq, ddq) can be computed together.
+
+    Only for the library's own model and methods on NumPy, with inputs that no
+    sample can reject. Everything else is computed one sample at a time.
+    """
+    if (
+        type(backend).__name__ != "NumpyBackend"
+        or type(dynamics) is not ManipulatorDynamics
+        or any(
+            getattr(dynamics, name) != method.__get__(dynamics)
+            for name, method in _BATCHED_METHODS
+        )
+        or dynamics.Mlist_per_link is None
+    ):
+        return False
+    S = dynamics.S_list
+    if not (isinstance(S, np.ndarray) and S.dtype == np.float64 and S.ndim == 2):
+        return False
+    vectors = [np.asarray(gravity_vector), np.asarray(Ftip)]
+    shape = motion[0].shape
+    n = S.shape[1]
+    return (
+        all(
+            type(value) is np.ndarray
+            and value.shape == shape
+            and value.dtype.kind in "fiu"
+            for value in motion
+        )
+        and len(shape) == 2
+        and shape[1] == n > 0
+        and min(len(dynamics.Mlist_per_link), len(dynamics.Glist)) >= n
+        and all(
+            value.shape == (size,)
+            and value.dtype.kind in "fiu"
+            and np.isfinite(value).all()
+            for value, size in zip(vectors, (3, 6))
+        )
     )
 
 
@@ -87,10 +142,11 @@ class _DynamicsMixin:
     ) -> np.ndarray:
         """CPU-based inverse dynamics over a trajectory.
 
-        Computes per-point joint torques by calling
-        ``self.dynamics.inverse_dynamics`` at each trajectory point (using zero
-        torques for any point that raises), then clips the result to
-        ``self.torque_limits``.
+        Two or more points of a ``ManipulatorDynamics`` on NumPy are computed
+        together, in blocks. Otherwise, and for a point that is not finite or a
+        block that raises, ``self.dynamics.inverse_dynamics`` is called at each
+        point (using zero torques for any point that raises). The result is
+        clipped to ``self.torque_limits``.
 
         Args:
             thetalist_trajectory: (num_points, num_joints) ndarray of joint
@@ -113,9 +169,7 @@ class _DynamicsMixin:
         num_points = thetalist_trajectory.shape[0]
         num_joints = thetalist_trajectory.shape[1]
 
-        # Compute each waypoint's torques, then stack (no in-place row writes).
-        torque_rows = []
-        for i in range(num_points):
+        def torques_at(i):
             try:
                 torques = dynamics.inverse_dynamics(
                     thetalist_trajectory[i],
@@ -124,19 +178,56 @@ class _DynamicsMixin:
                     gravity_vector,
                     Ftip,
                 )
-                torque_rows.append(backend.asarray(torques, dtype=backend.float32))
+                return backend.asarray(torques, dtype=backend.float32)
             except Exception as e:
                 _runtime.logger.warning(f"Error in inverse dynamics at point {i}: {e}")
                 # Use zero torques for problematic points
-                torque_rows.append(backend.zeros((num_joints,), dtype=backend.float32))
+                return backend.zeros((num_joints,), dtype=backend.float32)
 
-        if torque_rows:
-            torques_trajectory = backend.stack(torque_rows)
-        else:
-            # Base preallocated (0, num_joints) zeros for an empty trajectory.
-            torques_trajectory = backend.zeros(
-                (num_points, num_joints), dtype=backend.float32
+        motion = (
+            thetalist_trajectory,
+            dthetalist_trajectory,
+            ddthetalist_trajectory,
+        )
+        try:
+            # A single sample is faster on its own.
+            together = num_points > 1 and _in_one_pass(
+                backend, dynamics, motion, gravity_vector, Ftip
             )
+        except Exception:  # inputs it cannot read: the loop below warns per sample
+            together = False
+        if together:
+            torques_trajectory = np.empty((num_points, num_joints), dtype=np.float32)
+            for first in range(0, num_points, rnea._BLOCK):
+                block = slice(first, first + rnea._BLOCK)
+                part = [value[block] for value in motion]
+                finite = np.logical_and.reduce(
+                    [np.isfinite(value).all(axis=1) for value in part]
+                )
+                rows = first + np.flatnonzero(finite)
+                alone = first + np.flatnonzero(~finite)
+                try:
+                    torques_trajectory[rows] = rnea._inverse_dynamics_batch(
+                        dynamics,
+                        *(value[finite] for value in part),
+                        gravity_vector,
+                        Ftip,
+                    )
+                except Exception:
+                    # One at a time, to find the samples that raise.
+                    alone = range(first, first + len(finite))
+                for i in alone:
+                    torques_trajectory[i] = torques_at(i)
+        else:
+            # Compute each waypoint's torques, then stack (no in-place row writes).
+            torque_rows = [torques_at(i) for i in range(num_points)]
+            if torque_rows:
+                torques_trajectory = backend.stack(torque_rows)
+            else:
+                # Base preallocated (0, num_joints) zeros for an empty trajectory.
+                torques_trajectory = backend.zeros(
+                    (num_points, num_joints), dtype=backend.float32
+                )
 
         # Apply torque limits (broadcast, no in-place writes)
         torques_trajectory = backend.clip(

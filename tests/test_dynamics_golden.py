@@ -45,6 +45,10 @@ DATA_DIR = Path(__file__).parent / "data"
 # Robots frozen by this oracle.
 ROBOTS: List[str] = ["panda", "ur5"]
 
+# The Panda goldens were recorded on the 8-joint chain, which ended at the left
+# finger. It is selected explicitly, so that the old numbers keep protecting the code.
+TIP_LINKS: Dict[str, str] = {"panda": "panda_leftfinger"}
+
 # Gravity vector used for every configuration.
 G_VEC = np.array([0.0, 0.0, -9.81], dtype=np.float64)
 
@@ -89,7 +93,9 @@ def _golden_path(robot: str) -> Path:
 
 def _build_dynamics(robot: str):
     """Construct dynamics via the public consumer path (URDF -> objects)."""
-    processor = URDFToSerialManipulator(get_robot_urdf(robot), load_meshes=False)
+    processor = URDFToSerialManipulator(
+        get_robot_urdf(robot), load_meshes=False, tip_link=TIP_LINKS.get(robot)
+    )
     return processor.serial_manipulator, processor.dynamics
 
 

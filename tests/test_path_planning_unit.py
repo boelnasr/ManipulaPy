@@ -6,6 +6,8 @@ CPU-only unit tests for key methods in path_planning. No CUDA or URDF required.
 import numpy as np
 import pytest
 
+from ManipulaPy import cuda_kernels
+from ManipulaPy.backend import use_backend
 from ManipulaPy.path_planning import OptimizedTrajectoryPlanning, _traj_cpu_njit
 
 
@@ -298,13 +300,14 @@ def test_collision_avoidance_cpu_hook_runs() -> None:
     planner.potential_field = StubPotentialField()
 
     traj = np.array([[0.2, -0.2]], dtype=np.float32)
-    adjusted = planner._apply_collision_avoidance_cpu(
-        traj.copy(), np.array([0.0, 0.0], dtype=np.float32)
+    rates = np.zeros_like(traj)
+    adjusted, _, _ = planner._apply_collision_avoidance_cpu(
+        traj.copy(), rates, rates, 1.0
     )
 
-    # Collision hook was invoked and output shape preserved
-    assert planner.collision_checker.calls >= 1
-    assert adjusted.shape == traj.shape
+    # The one sample is the start: a colliding start is not moved.
+    assert planner.collision_checker.calls == 1
+    np.testing.assert_array_equal(adjusted, traj)
 
 
 def test_joint_trajectory_collision_hook_runs() -> None:
@@ -347,5 +350,70 @@ def test_joint_trajectory_collision_hook_runs() -> None:
         N=3,
         method=3,
     )
-    assert planner.collision_checker.calls >= 1
-    assert res["positions"].shape == (3, 2)
+    # Only the start collides, so the requested path is returned.
+    assert planner.collision_checker.calls == 3
+    np.testing.assert_allclose(res["positions"], [[0, 0], [0.25, -0.25], [0.5, -0.5]])
+
+
+def _single_sample_results(planner, method):
+    """Run the three generators with ``N=1`` from a non-zero start."""
+    start = np.array([0.1, 0.2], dtype=np.float32)
+    end = np.array([1.0, 0.9], dtype=np.float32)
+    Xstart, Xend = np.eye(4), np.eye(4)
+    Xstart[:3, 3] = [1.0, 2.0, 3.0]
+    Xend[:3, 3] = [2.0, 3.0, 4.0]
+    Xend[:3, :3] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+    return (
+        (planner.joint_trajectory(start, end, 1.0, 1, method), start, (1, 2)),
+        (
+            planner.batch_joint_trajectory(start[None], end[None], 1.0, 1, method),
+            start,
+            (1, 1, 2),
+        ),
+        (
+            planner.cartesian_trajectory(Xstart, Xend, 1.0, 1, method),
+            Xstart[:3, 3],
+            (1, 3),
+        ),
+    )
+
+
+def _assert_single_sample_at_rest(results) -> None:
+    for result, start, shape in results:
+        host = {k: getattr(v, "get", lambda v=v: v)() for k, v in result.items()}
+        assert all(v.dtype == np.float32 for v in host.values())
+        assert host["positions"].shape == shape
+        np.testing.assert_allclose(host["positions"].reshape(-1), start)
+        for key in ("velocities", "accelerations"):
+            np.testing.assert_array_equal(host[key], np.zeros(shape))
+    cartesian = results[-1][0]
+    assert set(cartesian) == {
+        "positions",
+        "velocities",
+        "accelerations",
+        "orientations",
+    }
+    orientations = cartesian["orientations"]
+    orientations = getattr(orientations, "get", lambda: orientations)()
+    np.testing.assert_allclose(orientations, np.eye(3)[None])
+
+
+@pytest.mark.parametrize("method", [3, 5])
+def test_single_sample_is_the_start_at_rest(
+    planner: OptimizedTrajectoryPlanning, method
+) -> None:
+    """``N=1`` collapses to the start for all three generators."""
+    planner.joint_limits = np.array([(-2.0, 2.0), (-2.0, 2.0)])
+    _assert_single_sample_at_rest(_single_sample_results(planner, method))
+
+
+@pytest.mark.skipif(not cuda_kernels.CUDA_AVAILABLE, reason="needs a CUDA GPU")
+@pytest.mark.parametrize("method", [3, 5])
+def test_single_sample_is_the_start_at_rest_when_routed_to_cuda(method) -> None:
+    pytest.importorskip("cupy")
+    with use_backend("cupy"):
+        planner = OptimizedTrajectoryPlanning(
+            None, "nonexistent.urdf", None, [(-2.0, 2.0)] * 2, use_cuda=True
+        )
+        planner._should_use_gpu = lambda *args: True
+        _assert_single_sample_at_rest(_single_sample_results(planner, method))

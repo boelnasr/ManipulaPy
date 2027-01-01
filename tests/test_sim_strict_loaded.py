@@ -306,6 +306,119 @@ def test_sliders_start_inside_the_limits(world, monkeypatch):
     assert starts == [0.5, -0.5]
 
 
+def _slider_sim(limits):
+    """A simulation without a mapping: only joint_limits bound the sliders."""
+    return types.SimpleNamespace(
+        joint_limits=limits, non_fixed_joints=list(range(len(limits)))
+    )
+
+
+@pytest.mark.parametrize(
+    "limit, expected",
+    [
+        ((10, 20), [10, 20]),
+        ((-20, -10), [-20, -10]),
+        ((-9.0, 9.0), [-9.0, 9.0]),
+        ((10, np.inf), [10, 10 + 2 * np.pi]),
+        ((-np.inf, -10), [-10 - 2 * np.pi, -10]),
+        ((-1, np.inf), [-1, 2 * np.pi]),
+        ((None, 1), [-2 * np.pi, 1]),
+        ((-np.inf, np.inf), [-2 * np.pi, 2 * np.pi]),
+    ],
+)
+def test_slider_ranges_keep_finite_limits(limit, expected):
+    assert _safety.slider_ranges(_slider_sim([limit])) == [expected]
+
+
+def test_slider_ranges_without_any_limits():
+    sim = _slider_sim([(0, 1)])
+    sim.joint_limits = None
+    assert _safety.slider_ranges(sim) == [[-2 * np.pi, 2 * np.pi]]
+
+
+def test_widget_ranges_stay_finite_and_ordered_in_float32():
+    ranges = _safety.widget_ranges([(-1e308, 1e308), (0, 0), (10, 10 + 1e-10)])
+    for low, high in ranges:
+        low, high = np.float32(low), np.float32(high)
+        assert np.isfinite([low, high]).all() and low < high
+    assert _safety.widget_ranges([]) == []
+
+
+def _float32_sliders(p, monkeypatch):
+    """The PyBullet GUI keeps slider values as float32. DIRECT mode has none."""
+    sliders = []
+
+    def add(name, low, high, start, **kwargs):
+        sliders.append(tuple(float(np.float32(v)) for v in (low, high, start)))
+        return len(sliders) - 1
+
+    monkeypatch.setattr(p, "addUserDebugParameter", add)
+    return sliders
+
+
+@pytest.mark.parametrize(
+    "lower, upper",
+    # None of 100.1, 200.3 and 0.7 is a float32.
+    [(10, 20), (100.1, 200.3), (-200.3, -100.1), (0.1, 0.7)],
+)
+def test_strict_commands_accept_the_whole_slider(
+    world, tmp_path, monkeypatch, lower, upper
+):
+    p, client = world
+    text = ARM.read_text(encoding="utf-8")
+    text = text.replace('type="revolute"', 'type="prismatic"', 1)
+    text = re.sub(r'lower="[^"]*"', f'lower="{lower}"', text, count=1)
+    text = re.sub(r'upper="[^"]*"', f'upper="{upper}"', text, count=1)
+    path = tmp_path / "prismatic.urdf"
+    path.write_text(text, encoding="utf-8")
+    sim = Simulation(str(path), [(None, None)] * 2, physics_client=client, strict=True)
+    sliders = _float32_sliders(p, monkeypatch)
+    sim.add_joint_parameters()
+    low, high, start = sliders[0]
+    # The GUI crashes unless min < max.
+    assert low < high
+    assert low <= start <= high
+    assert low == pytest.approx(lower, abs=2e-5)
+    assert high == pytest.approx(upper, abs=2e-5)
+    for value in (low, high, start):
+        sim.set_joint_positions([value, sliders[1][2]])
+
+
+def test_locked_joint_gets_a_usable_slider(world, monkeypatch):
+    p, client = world
+    limits = [(0.5, 0.5), (None, None)]
+    sim = Simulation(str(ARM), limits, physics_client=client, strict=True)
+    sliders = _float32_sliders(p, monkeypatch)
+    sim.add_joint_parameters()
+    low, high, start = sliders[0]
+    assert low == start == 0.5 < high
+    sim.set_joint_positions([high, sliders[1][2]])
+
+
+@pytest.mark.parametrize("value", [100.0, 100.1, -100.1, 3.1])
+def test_locked_joint_command_is_exact_for_the_whole_slider(world, monkeypatch, value):
+    """No float32 lies within the position tolerance of 100.1."""
+    p, client = world
+    sim = Simulation(str(ARM), [(None, None)] * 2, physics_client=client)
+    sim.joint_limits = [(value, value), (-1.0, 1.0)]
+    sim._mapping = None
+    sliders = _float32_sliders(p, monkeypatch)
+    sim.add_joint_parameters()
+    for column in range(3):
+        monkeypatch.setattr(
+            p, "readUserDebugParameter", lambda i, **kw: sliders[i][column]
+        )
+        command = sim.get_joint_parameters()
+        assert command[0] == value
+        assert -1.0 <= command[1] <= 1.0
+
+
+@pytest.mark.parametrize("value", [1e308, -1e308])
+def test_widget_ranges_are_finite_for_a_huge_locked_joint(value):
+    low, high = np.float32(_safety.widget_ranges([(value, value)])[0])
+    assert np.isfinite([low, high]).all() and low < high
+
+
 def test_interpreter_exit_is_quiet():
     if not isinstance(pytest.importorskip("pybullet"), types.ModuleType):
         pytest.skip("needs the real pybullet")

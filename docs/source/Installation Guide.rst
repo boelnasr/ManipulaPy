@@ -4,7 +4,7 @@
 Installation Guide
 ==================
 
-ManipulaPy 1.5.2 ships with a **lightweight default install** and a set
+ManipulaPy 1.5.3 ships with a **lightweight default install** and a set
 of **optional extras** that pull in heavy or platform-specific
 dependencies on demand. Most workflows only need one or two extras.
 
@@ -59,6 +59,9 @@ Optional extras
    * - ``[urdf]``
      - ``trimesh`` mesh loading for the native URDF backend
      - ``pip install "ManipulaPy[urdf]"``
+   * - ``[meshes]``
+     - Mesh files of the bundled robots (about 55 MB, licences differ per robot); without them, or a repository clone, no bundled robot can be shown, checked for collisions or simulated. Install them into the same environment as ManipulaPy itself: a ``--user`` install next to a system-wide ManipulaPy is not found
+     - ``pip install "ManipulaPy[meshes]"``
    * - ``[vision]``
      - OpenCV, Ultralytics (YOLO), and PyTorch
      - ``pip install "ManipulaPy[vision]"``
@@ -96,7 +99,7 @@ Optional extras
      - JAX compute backend, TPU build (Linux, Python 3.12+ only)
      - ``pip install "ManipulaPy[jax-tpu]"``
    * - ``[all]``
-     - All runtime extras, including CPU JAX
+     - All runtime extras, including CPU JAX; not the meshes
      - ``pip install "ManipulaPy[all]"``
    * - ``[minimal]``
      - Backwards-compatible pre-1.3.2 set (core + PyBullet)
@@ -105,7 +108,7 @@ Optional extras
      - Test, lint, and type-check tooling
      - ``pip install "ManipulaPy[dev]"``
    * - ``[docs]``
-     - Sphinx + theme for building the documentation (needs Python 3.13+)
+     - Sphinx + theme for building the documentation (needs Python 3.13+; building also needs pandoc)
      - ``pip install "ManipulaPy[docs]"``
    * - ``[ci]``
      - CI-only test deps (headless OpenCV, pytest plugins)

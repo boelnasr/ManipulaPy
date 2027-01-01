@@ -100,20 +100,18 @@ class TestExplicitMimicTip:
 
 
 class TestMimicFreePanda:
-    def test_default_is_leftfinger_with_8_columns_and_no_warning(
-        self, panda_path
-    ) -> None:
+    def test_default_is_hand_with_7_columns_and_no_warning(self, panda_path) -> None:
         from ManipulaPy.urdf import URDF
 
-        # rightfinger is behind a mimic joint, so leftfinger is the only
-        # preferred candidate: neither ambiguity nor mimic warning applies.
+        # Both fingers are one gripper, so the chain ends at panda_hand:
+        # neither ambiguity nor mimic warning applies.
         with warnings.catch_warnings():
             warnings.simplefilter("error", UserWarning)
             robot = URDF.load(panda_path)
             params = robot.extract_screw_axes()
-        assert robot.end_effector_link.name == "panda_leftfinger"
-        assert list(params["joint_names"]) == ARM_JOINTS + ["panda_finger_joint1"]
-        assert params["S_list"].shape == (6, 8)
+        assert robot.end_effector_link.name == "panda_hand"
+        assert list(params["joint_names"]) == ARM_JOINTS
+        assert params["S_list"].shape == (6, 7)
 
     def test_leftfinger_fk_matches_native_when_finger_moves(self, panda_path) -> None:
         robot = _load_quiet(panda_path)

@@ -3,19 +3,25 @@
 # ──────────────────────────────────────────────────────────────
 
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]  # 77: SPDX licence, license-files
 build-backend = "setuptools.build_meta"
 
 # ------------------------------------------------------------------
 [project]
 name = "ManipulaPy"
-version = "1.5.2"
+version = "1.5.3"
 authors = [
     { name = "Mohamed Aboelnasr", email = "aboelnasr1997@gmail.com" },
 ]
 description = "Differentiable, GPU-accelerated robotic manipulator analysis and control — kinematics, dynamics, planning and control on NumPy, CuPy, PyTorch, or JAX"
 readme = "README.md"
-license = {text = "AGPL-3.0-or-later"}
+license = "AGPL-3.0-or-later"
+# With the licences of the vendor files that the robot data comes from.
+license-files = [
+    "LICENSE.md",
+    "ManipulaPy/ManipulaPy_data/**/LICENSE*",
+    "ManipulaPy/ManipulaPy_data/**/NOTICE*",
+]
 requires-python = ">=3.11"
 
 classifiers = [
@@ -26,7 +32,6 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Scientific/Engineering :: Physics",
     "Topic :: Scientific/Engineering :: Mathematics",
@@ -68,7 +73,7 @@ dependencies = [
     "numpy>=2.0,<3.0",
     "scipy>=1.13",
     "matplotlib>=3.9",
-    "numba>=0.60,<0.68",  # deliberate: 0.68 not yet validated (CHANGELOG 1.5.0)
+    "numba>=0.60,<0.69",  # deliberate: 0.69 not yet validated (CHANGELOG)
     "pillow>=8.0.0",
     # URDF/xacro files are often downloaded, so XML is parsed through defusedxml
     # (entity-expansion and external-entity hardening) rather than xml.etree.
@@ -83,7 +88,7 @@ minimal = [
     "numpy>=2.0,<3.0",
     "scipy>=1.13",
     "matplotlib>=3.9",
-    "numba>=0.60,<0.68",  # deliberate: 0.68 not yet validated (CHANGELOG 1.5.0)
+    "numba>=0.60,<0.69",  # deliberate: 0.69 not yet validated (CHANGELOG)
     "pybullet>=3.2.5,<4.0",
 ]
 
@@ -92,6 +97,9 @@ minimal = [
 # the NumPy 2.x runtime range used by ManipulaPy.
 simulation = ["pybullet>=3.2.5,<4.0"]
 urdf = ["trimesh>=3.9.14"]
+# The mesh files of the bundled robots, a data package of its own (about 55 MB),
+# so not in `all`. Built by scripts/build_mesh_wheel.py.
+meshes = ["manipulapy-meshes>=1.0,<2"]
 vision = [
     "opencv-python>=4.8.1.78",
     "ultralytics>=8.4.0",

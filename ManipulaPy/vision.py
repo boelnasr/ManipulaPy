@@ -36,6 +36,7 @@ along with ManipulaPy. If not, see <https://www.gnu.org/licenses/>.
 import logging
 import os
 import warnings
+from functools import partial
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import cv2
@@ -70,6 +71,42 @@ except ImportError:
         "Install with: pip install opencv-python",
         ImportWarning,
     )
+
+# Size of the frames capture_image renders, in pixels.
+_IMAGE_WIDTH, _IMAGE_HEIGHT = 640, 480
+
+# World point [m] that a camera configured without "rotation" looks at.
+_DEFAULT_TARGET = (0.0, 0.0, 0.5)
+
+
+def _look_at_rotation(position: Union[List[float], np.ndarray]) -> List[float]:
+    """
+    [roll, pitch, yaw] in degrees of a level camera at ``position`` [m] (world)
+    that looks at ``_DEFAULT_TARGET``.
+
+    On the vertical axis of that point the heading is undefined; the right of the
+    image then points to world +X. At the point itself it looks down.
+    """
+    x, y, z = np.subtract(_DEFAULT_TARGET, position).astype(float)
+    horizontal = np.hypot(x, y)
+    if horizontal < 1e-6:
+        return [180.0, 0.0, 0.0] if z <= 0 else [0.0, 0.0, 0.0]
+    roll = -np.degrees(np.arctan2(horizontal, z))
+    return [float(roll), 0.0, float(np.degrees(np.arctan2(-x, y)))]
+
+
+def _intrinsics_from_fov(fov: float) -> np.ndarray:
+    """
+    Intrinsic matrix (pixels) of the rendered view with vertical ``fov`` in degrees.
+
+    PyBullet's projection has square pixels and a centred principal point.
+    """
+    focal = _IMAGE_HEIGHT / (2.0 * np.tan(np.radians(fov) / 2.0))
+    return np.array(
+        [[focal, 0, _IMAGE_WIDTH / 2], [0, focal, _IMAGE_HEIGHT / 2], [0, 0, 1]],
+        dtype=np.float32,
+    )
+
 
 # Global model cache to avoid reinstantiation
 _YOLO_MODEL_CACHE: Dict[str, Any] = {}
@@ -201,13 +238,22 @@ __all__ = [
 ]
 
 
-def read_debug_parameters(dbg_params: Dict[str, int]) -> Dict[str, float]:
+def _client_kwargs(physics_client: Optional[int]) -> Dict[str, int]:
+    """PyBullet keyword arguments selecting ``physics_client``; none for None."""
+    return {} if physics_client is None else {"physicsClientId": physics_client}
+
+
+def read_debug_parameters(
+    dbg_params: Dict[str, int], physics_client: Optional[int] = None
+) -> Dict[str, float]:
     """
     Utility to read current slider values from PyBullet debug interface.
     """
     values = {}
     for name, param_id in dbg_params.items():
-        values[name] = pb.readUserDebugParameter(param_id)
+        values[name] = pb.readUserDebugParameter(
+            param_id, **_client_kwargs(physics_client)
+        )
     return values
 
 
@@ -222,20 +268,29 @@ class Vision:
       - Stereo pipeline: rectification, disparity, 3D point cloud generation (if stereo configs provided).
       - Basic obstacle detection via depth thresholding + intrinsics-based unprojection.
 
+    A camera's "translation" and "rotation" are its pose in the world. The camera
+    frame is OpenCV's: +X right in the image, +Y down, +Z forward, so rotation
+    [180, 0, 0] looks straight down and [0, 0, 0] straight up.
+
     Parameters
     ----------
     camera_configs : list of dict, optional
         Each dict describes one camera (monocular or part of a stereo pair):
             - "name" (str)
-            - "translation" ([x, y, z]) in world or local coords
-            - "rotation" ([roll_deg, pitch_deg, yaw_deg]) in degrees
+            - "translation" ([x, y, z]) position in the world [m]
+            - "rotation" ([roll_deg, pitch_deg, yaw_deg]) in degrees, applied as
+              Rz(yaw) Ry(pitch) Rx(roll); if omitted, the camera looks at
+              [0, 0, 0.5]
             - "fov" (float)
             - "near" (float)
             - "far" (float)
-            - "intrinsic_matrix" (3x3 np.array)
+            - "intrinsic_matrix" (3x3 np.array); derived from "fov" if omitted
             - "distortion_coeffs" (1D np.array of length=5)
             - "use_opencv" (bool)
             - "device_index" (int) => for OpenCV
+        Without any configuration, one camera 2 m above the origin looks down.
+        A configuration with neither "translation" nor "rotation" is at the
+        origin and looks up.
     stereo_configs : tuple(dict, dict), optional
         (left_cam_cfg, right_cam_cfg) for stereo. Must have 'intrinsic_matrix',
         'distortion_coeffs', 'translation', 'rotation', etc.
@@ -292,14 +347,11 @@ class Vision:
             camera_configs = [
                 {
                     "name": "default_camera",
-                    "translation": [0, 0, 0],
-                    "rotation": [0, 0, 0],
+                    "translation": [0, 0, 2.0],
+                    "rotation": [180, 0, 0],
                     "fov": 60,
                     "near": 0.1,
                     "far": 5.0,
-                    "intrinsic_matrix": np.array(
-                        [[500, 0, 320], [0, 500, 240], [0, 0, 1]], dtype=np.float32
-                    ),
                     "distortion_coeffs": np.zeros(5, dtype=np.float32),
                     "use_opencv": False,
                     "device_index": 0,
@@ -378,14 +430,30 @@ class Vision:
         """
         name = cfg.get("name", f"camera_{idx}")
         translation = cfg.get("translation", [0, 0, 0])
-        rotation_deg = cfg.get("rotation", [0, 0, 0])
+        rotation_deg = cfg.get("rotation")
+        if rotation_deg is None:
+            rotation_deg = _look_at_rotation(translation)
         fov = cfg.get("fov", 60)
         near_val = cfg.get("near", 0.1)
         far_val = cfg.get("far", 5.0)
-        intrinsic = cfg.get("intrinsic_matrix", np.eye(3, dtype=np.float32))
+        intrinsic = cfg.get("intrinsic_matrix")
         distortion = cfg.get("distortion_coeffs", np.zeros(5, dtype=np.float32))
         use_opencv = cfg.get("use_opencv", False)
         device_index = cfg.get("device_index", idx)
+
+        expected = _intrinsics_from_fov(fov)
+        if intrinsic is None:
+            intrinsic = expected
+        elif not use_opencv:
+            # A real device is described by its calibration, not by "fov".
+            focal = np.diag(np.asarray(intrinsic))[:2]
+            if not np.allclose(focal, np.diag(expected)[:2], rtol=0.05):
+                self.logger.warning(
+                    f"{name}: intrinsic_matrix has fx={focal[0]:.1f}, "
+                    f"fy={focal[1]:.1f}, but fov={fov} renders with "
+                    f"fx=fy={expected[0, 0]:.1f}; obstacle x and y from rendered "
+                    "images will be scaled wrongly."
+                )
 
         # Build extrinsic from translation + Euler angles
         extrinsic = self._make_extrinsic_matrix(translation, rotation_deg)
@@ -438,8 +506,8 @@ class Vision:
         rotation_deg: Union[List[float], np.ndarray],
     ) -> np.ndarray:
         """
-        Create a 4x4 extrinsic matrix from translation and Euler angles in degrees.
-        Uses cv2.Rodrigues for improved numerical stability.
+        Create the 4x4 pose of a camera in the world from its translation [m] and
+        [roll, pitch, yaw] in degrees.
         """
         # Convert Euler angles (roll, pitch, yaw) -> rotation matrix
         # We'll do it by first converting Euler -> axis-angle or direct matrix.
@@ -493,36 +561,36 @@ class Vision:
         Creates PyBullet debug sliders for a single 'virtual' camera.
         """
         self.dbg_params = {}
-        # View matrix sliders
-        self.dbg_params["target_x"] = pb.addUserDebugParameter("target_x", -1, 1, 0)
-        self.dbg_params["target_y"] = pb.addUserDebugParameter("target_y", -1, 1, 0)
-        self.dbg_params["target_z"] = pb.addUserDebugParameter("target_z", -1, 1, 0)
-        self.dbg_params["distance"] = pb.addUserDebugParameter("distance", 0, 10, 2)
-        self.dbg_params["yaw"] = pb.addUserDebugParameter("yaw", -180, 180, 0)
-        self.dbg_params["pitch"] = pb.addUserDebugParameter("pitch", -180, 180, -40)
-        self.dbg_params["roll"] = pb.addUserDebugParameter("roll", -180, 180, 0)
-        self.dbg_params["upAxisIndex"] = pb.addUserDebugParameter(
-            "upAxisIndex", 0, 1, 1
+        add_slider = partial(
+            pb.addUserDebugParameter, **_client_kwargs(self.physics_client)
         )
+        # View matrix sliders
+        self.dbg_params["target_x"] = add_slider("target_x", -1, 1, 0)
+        self.dbg_params["target_y"] = add_slider("target_y", -1, 1, 0)
+        self.dbg_params["target_z"] = add_slider("target_z", -1, 1, 0)
+        self.dbg_params["distance"] = add_slider("distance", 0, 10, 2)
+        self.dbg_params["yaw"] = add_slider("yaw", -180, 180, 0)
+        self.dbg_params["pitch"] = add_slider("pitch", -180, 180, -40)
+        self.dbg_params["roll"] = add_slider("roll", -180, 180, 0)
+        self.dbg_params["upAxisIndex"] = add_slider("upAxisIndex", 0, 1, 1)
 
         # Projection matrix sliders
-        self.dbg_params["width"] = pb.addUserDebugParameter("width", 100, 1000, 320)
-        self.dbg_params["height"] = pb.addUserDebugParameter("height", 100, 1000, 240)
-        self.dbg_params["fov"] = pb.addUserDebugParameter("fov", 1, 180, 60)
-        self.dbg_params["near_val"] = pb.addUserDebugParameter(
-            "near_val", 1e-3, 1.0, 0.1
-        )
-        self.dbg_params["far_val"] = pb.addUserDebugParameter("far_val", 1.0, 50.0, 5.0)
+        self.dbg_params["width"] = add_slider("width", 100, 1000, 320)
+        self.dbg_params["height"] = add_slider("height", 100, 1000, 240)
+        self.dbg_params["fov"] = add_slider("fov", 1, 180, 60)
+        self.dbg_params["near_val"] = add_slider("near_val", 1e-3, 1.0, 0.1)
+        self.dbg_params["far_val"] = add_slider("far_val", 1.0, 50.0, 5.0)
 
         # Print button
-        self.dbg_params["print"] = pb.addUserDebugParameter("print_params", 1, 0, 1)
+        self.dbg_params["print"] = add_slider("print_params", 1, 0, 1)
         self.old_print_val = 1
 
     def _get_pybullet_view_proj(self) -> Tuple[Any, Any, int, int]:
         """
         Reads debug sliders, returns (view_mtx, proj_mtx, width, height).
         """
-        vals = read_debug_parameters(self.dbg_params)
+        client = _client_kwargs(self.physics_client)
+        vals = read_debug_parameters(self.dbg_params, self.physics_client)
 
         # Build view matrix
         target_pos = [vals["target_x"], vals["target_y"], vals["target_z"]]
@@ -534,6 +602,7 @@ class Vision:
             pitch=vals["pitch"],
             roll=vals["roll"],
             upAxisIndex=up_axis_idx,
+            **client,
         )
 
         # Build projection matrix
@@ -545,6 +614,7 @@ class Vision:
             aspect=aspect,
             nearVal=vals["near_val"],
             farVal=vals["far_val"],
+            **client,
         )
 
         # Debug print if button clicked
@@ -618,39 +688,57 @@ class Vision:
     ) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
         """
         Captures an RGB and depth image from PyBullet cameras.
+
+        The view is rendered from the camera's ``translation`` and ``rotation`` in
+        ``self.cameras``; its ``extrinsic_matrix`` is updated to match. Without a
+        ``rotation`` it looks at [0, 0, 0.5].
+        Depth is in metres along the optical axis; background reads ``far``.
         """
         if camera_index not in self.cameras:
             self.logger.error(f"Camera index {camera_index} not found.")
             return None, None
 
         cfg = self.cameras[camera_index]
-        width, height = 640, 480
+        width, height = _IMAGE_WIDTH, _IMAGE_HEIGHT
 
-        target = [0, 0, 0.5]
-        up_vector = [0, 0, 1]
-
-        view_matrix = pb.computeViewMatrix(
-            cameraEyePosition=cfg["translation"],
-            cameraTargetPosition=target,
-            cameraUpVector=up_vector,
+        # From the stored pose, so that a camera can be moved after construction.
+        rotation = cfg.get("rotation")
+        if rotation is None:
+            rotation = _look_at_rotation(cfg["translation"])
+        cfg["extrinsic_matrix"] = self._make_extrinsic_matrix(
+            cfg["translation"], rotation
         )
+
+        client = _client_kwargs(self.physics_client)
+        # OpenGL cameras have +Y up and look along -Z; PyBullet wants the
+        # world-to-camera matrix column by column.
+        world_to_camera = np.linalg.inv(cfg["extrinsic_matrix"].astype(np.float64))
+        view_matrix = np.diag([1.0, -1.0, -1.0, 1.0]) @ world_to_camera
         proj_matrix = pb.computeProjectionMatrixFOV(
             fov=cfg["fov"],
             aspect=width / float(height),
             nearVal=cfg["near"],
             farVal=cfg["far"],
+            **client,
         )
 
         _, _, rgba, depth_buf, _ = pb.getCameraImage(
-            width, height, viewMatrix=view_matrix, projectionMatrix=proj_matrix
+            width,
+            height,
+            viewMatrix=view_matrix.ravel("F").tolist(),
+            projectionMatrix=proj_matrix,
+            **client,
         )
 
         rgb = np.array(rgba, dtype=np.uint8).reshape((height, width, 4))[:, :, :3]
         depth = np.array(depth_buf, dtype=np.float32).reshape((height, width))
 
-        # Fix depth range scaling
+        # The depth buffer is non-linear in distance. Its cleared value can sit
+        # one float32 step below 1.0, which must still read as exactly `far`.
         near, far = cfg["near"], cfg["far"]
-        depth = near + (far - near) * depth
+        metric = far * near / (far - (far - near) * depth.astype(np.float64))
+        background = depth >= 1.0 - np.finfo(np.float32).eps
+        depth = np.where(background, far, metric).astype(np.float32)
 
         return rgb, depth
 
@@ -668,10 +756,17 @@ class Vision:
         """
         Detect obstacles with YOLO (if available) and estimate 3D positions via depth.
 
+        Depth pixels equal to the camera's ``far``, the value ``capture_image``
+        gives to background, are ignored whatever ``depth_threshold`` is.
+
         Returns
         -------
         positions : (N, 3) float32 array
-        orientations : (N,) float32 array  (yaw angles in degrees in XY plane)
+            In the camera frame [m] (+X right, +Y down, +Z forward). With
+            ``T = self.cameras[camera_index]["extrinsic_matrix"]`` the world
+            positions are ``positions @ T[:3, :3].T + T[:3, 3]``.
+        orientations : (N,) float32 array
+            Angle of each position in the camera's XY plane, in degrees.
         """
         # --------- Basic sanity checks ----------
         if depth_image is None or rgb_image is None:
@@ -728,6 +823,12 @@ class Vision:
         cx_i = self.cameras[camera_index]["intrinsic_matrix"][0, 2]
         cy_i = self.cameras[camera_index]["intrinsic_matrix"][1, 2]
 
+        # capture_image reads exactly `far` for background, which is not a surface.
+        # Only that value is dropped: a real sensor can see past `far`.
+        far = self.cameras[camera_index].get("far")
+        has_far = far is not None and np.isfinite(far) and far > 0
+        background = np.float32(far) if has_far else np.nan
+
         positions = []
         orientations = []
 
@@ -743,7 +844,8 @@ class Vision:
 
             # Subsample ROI to speed up median depth if 'step' > 1
             depth_roi = depth_image[y1:y2:step, x1:x2:step]
-            valid_depths = depth_roi[depth_roi > 0]
+            valid = np.isfinite(depth_roi) & (depth_roi > 0) & (depth_roi != background)
+            valid_depths = depth_roi[valid]
             if valid_depths.size == 0:
                 continue
 
@@ -778,7 +880,12 @@ class Vision:
     def compute_stereo_rectification_maps(
         self, image_size: Tuple[int, int] = (640, 480)
     ) -> None:
-        """Compute and cache stereo rectification maps for configured cameras."""
+        """
+        Compute and cache stereo rectification maps for configured cameras.
+
+        "translation" and "rotation" of both stereo configs are camera poses in
+        the world, as for ``camera_configs``.
+        """
         if not self.stereo_enabled:
             self.logger.warning("Stereo not enabled.")
             return
@@ -796,8 +903,10 @@ class Vision:
         t_l = np.array(self.left_cam_cfg["translation"], dtype=np.float32)
         R_r = euler_to_rotation_matrix(self.right_cam_cfg["rotation"])
         t_r = np.array(self.right_cam_cfg["translation"], dtype=np.float32)
-        R_lr = R_r @ R_l.T
-        t_lr = t_r - R_lr @ t_l
+        # stereoRectify maps left-camera to right-camera coordinates; both
+        # poses are camera-to-world.
+        R_lr = R_r.T @ R_l
+        t_lr = R_r.T @ (t_l - t_r)
 
         # -- NEW LINES: unify types to float64 for all stereo inputs --
         K1 = K1.astype(np.float64)
@@ -884,6 +993,10 @@ class Vision:
     def disparity_to_pointcloud(self, disparity: np.ndarray) -> np.ndarray:
         """
         Reproject a disparity map to 3D points using the Q matrix from stereoRectify.
+
+        The points are in the rectified left camera frame [m], +Z forward. It is
+        the left camera frame when both cameras have the same rotation and the
+        right one is offset along the left camera's +X.
         """
         if self.Q is None:
             raise RuntimeError(
@@ -906,6 +1019,8 @@ class Vision:
     ) -> np.ndarray:
         """
         High-level pipeline: rectify, compute disparity, reproject to 3D.
+
+        See ``disparity_to_pointcloud`` for the frame of the points.
         """
         if not self.stereo_enabled:
             raise RuntimeError(

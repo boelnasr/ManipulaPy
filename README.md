@@ -62,13 +62,14 @@ pip install ManipulaPy
 # Add the features you need:
 pip install "ManipulaPy[simulation]"   # PyBullet physics + visualization
 pip install "ManipulaPy[urdf]"         # trimesh-backed mesh loading
+pip install "ManipulaPy[meshes]"       # mesh files of the bundled robots
 pip install "ManipulaPy[vision]"       # OpenCV + Ultralytics YOLO + torch
 pip install "ManipulaPy[ml]"           # scikit-learn (DBSCAN clustering)
 pip install "ManipulaPy[cuda]"         # CuPy 13.x for CUDA 12.x toolchains
 pip install "ManipulaPy[pytorch]"      # PyTorch backend — differentiable core math
 pip install "ManipulaPy[jax-cpu]"      # JAX backend (CPU); [jax-cuda] for CUDA 12
 pip install "ManipulaPy[jax-tpu]"      # JAX backend for TPU v5e on Linux, Python 3.12+
-pip install "ManipulaPy[all]"          # everything above except the JAX GPU/TPU wheels
+pip install "ManipulaPy[all]"          # all of the above but [meshes] and the JAX GPU/TPU wheels
 ```
 
 For CUDA 11.x toolchains use `[gpu-cuda11]`; for AMD/ROCm use `[gpu-rocm]`. Full matrix in the [Installation Guide](docs/source/Installation%20Guide.rst).
@@ -176,13 +177,13 @@ q_smart, ok, _iters = serial.smart_inverse_kinematics(
     T_target, strategy="workspace_heuristic", theta_current=np.zeros(6),
 )
 
-# 3. Robust multi-start + SQP fallback for tough poses
+# 3. Robust multi-start for tough poses
 q_robust, ok, _attempts, solver_name = serial.robust_inverse_kinematics(
     T_target, max_attempts=10,
 )
 ```
 
-`smart_inverse_kinematics` picks an initial guess strategy (workspace heuristic, cached previous solution, etc.) and dispatches to the underlying DLS / SQP / TRAC-IK solver — see `ManipulaPy/ik_helpers.py`.
+`smart_inverse_kinematics` picks an initial guess strategy (workspace heuristic, cached previous solution, etc.) for the damped least-squares solver; `trac_ik` adds an SQP fallback.
 
 ### Dynamics — mass matrix, gravity, inverse/forward
 
@@ -261,7 +262,7 @@ plan = plan_motion(
 print(f"{plan.times[-1]:.2f} s, {len(plan.times)} samples")
 ```
 
-Meshes are replaced by their convex hulls, links without collision geometry are not checked, and jerk is not limited. Read the [limitations](https://manipulapy.readthedocs.io/en/latest/api/collision.html) before you use a plan on a real robot.
+Meshes are replaced by convex hulls, links without collision geometry are not checked, and jerk is not limited. Read the [limitations](https://manipulapy.readthedocs.io/en/latest/api/collision.html) before you use a plan on a real robot.
 
 ### Simulation — PyBullet, with or without GUI
 
@@ -288,12 +289,13 @@ sim.close_simulation()
 from ManipulaPy.vision import Vision
 from ManipulaPy.perception import Perception
 
-vision = Vision(camera_configs=[{"device_index": 0, "intrinsic_matrix": K}])
-rgb = vision.capture_image(camera_index=0)
-# `depth` here is a same-shape ndarray from a depth sensor or stereo reconstruction.
+# A virtual camera in the PyBullet scene, 2 m above the origin, looking down
+vision = Vision(camera_configs=[{"translation": [0, 0, 2], "rotation": [180, 0, 0]}])
+rgb, depth = vision.capture_image(camera_index=0)   # depth in metres
 
-# YOLOv8 detection + depth back-projection in one call (requires [vision])
-positions, labels = vision.detect_obstacles(
+# YOLOv8 detection + depth back-projection in one call (requires [vision]).
+# Positions are in the camera frame: +X right, +Y down, +Z forward.
+positions, orientations = vision.detect_obstacles(
     depth_image=depth, rgb_image=rgb, depth_threshold=5.0,
 )
 
@@ -314,7 +316,7 @@ Stereo rectification, disparity, and 3D point-cloud generation live on the same 
 ManipulaPy/
 ├── backend/             # Array-backend protocol + registry — NumPy · CuPy · PyTorch · JAX
 ├── utils/               # SO(3)/SE(3) screw math, exponentials, logarithms, time scaling
-├── kinematics/          # SerialManipulator — FK, IK (DLS/SQP/TRAC-IK/smart), Jacobians
+├── kinematics/          # SerialManipulator — FK, IK (DLS/TRAC-IK/smart), Jacobians
 ├── dynamics/            # ManipulatorDynamics — M, C, g, inverse / forward dynamics
 ├── control/             # ManipulatorController — PID, CTC, adaptive, robust, Kalman
 ├── planning/            # OptimizedTrajectoryPlanning — CPU/GPU quintic·cubic·linear
@@ -420,6 +422,7 @@ The animations above are rendered from the live API — joint and trajectory plo
 
 - **`[simulation]`** — PyBullet physics, GUI sliders, collision checking, trajectory replay
 - **`[urdf]`** — trimesh-backed mesh loading for visualization
+- **`[meshes]`** — the mesh files of the bundled robots (about 55 MB), in the separate package `manipulapy-meshes`; their licences differ per robot and are not ManipulaPy's
 - **`[vision]`** — OpenCV + Ultralytics YOLO + stereo + 3D point clouds
 - **`[ml]`** — DBSCAN-based obstacle clustering on top of vision
 - **`[cuda]`** — CuPy/Numba CUDA kernels for trajectory generation, batch trajectories and Monte-Carlo workspace sampling; measured speeds under [GPU acceleration](#gpu-acceleration)
@@ -433,9 +436,9 @@ UR3 / UR5 / UR10 / UR3e / UR5e / UR10e / UR16e · Fanuc LR Mate 200iB, M-16iB, C
   <img src="https://raw.githubusercontent.com/boelnasr/ManipulaPy/main/docs/source/_static/gifs/robot_zoo.gif" alt="UR5, Panda, iiwa14, and xArm6 in PyBullet — bundled URDFs rendered via ManipulaPy.urdf.PackageResolver" width="540">
 </p>
 
-Every model loads through `ManipulaPy.urdf.URDF.load(...)` without a ROS workspace. Mesh files are in the repository, not in the PyPI package, so clone it to show a robot, check it for collisions or simulate it.
+Every model loads through `ManipulaPy.urdf.URDF.load(...)` without a ROS workspace. The ManipulaPy package on PyPI holds the URDF files only. To show a robot, check it for collisions or simulate it, install the meshes with `pip install "ManipulaPy[meshes]"` or clone the repository.
 
-Three models have no mass data, so only their kinematics are usable: ABB IRB 2400, Fanuc LR Mate 200iB and M-16iB. The data of the Robotiq 2F-140 is incomplete, and that of the iiwa7 is a CAD estimate.
+Three models have no mass data, so only their kinematics are usable: ABB IRB 2400, Fanuc LR Mate 200iB and M-16iB. The data of the Robotiq 2F-140 leaves out its coupling, so add the coupling's weight for the load on a robot wrist. That of the iiwa7 is a CAD estimate.
 
 ```python
 from ManipulaPy.ManipulaPy_data import list_robots, print_robot_catalog
@@ -508,6 +511,28 @@ python Examples/intermediate_examples/simulation_intermediate_demo.py   # [simul
 
 ---
 
+## What's new in v1.5.3
+
+The full release notes are in [CHANGELOG.md](CHANGELOG.md).
+
+**Check these before you update:**
+
+- **Panda with 7 joints** — a Franka Panda loads without its finger joint. Pass 7
+  joint values instead of 8, or load it with `tip_link="panda_leftfinger"`.
+- **Cameras** — `translation` and `rotation` are the camera's pose in the world, and
+  depth is in metres. Check `depth_threshold` and `eps` values that you tuned before.
+- **Self-collisions** — `joint_trajectory` returns a detour if the requested path
+  would collide with the robot itself, and logs a warning.
+
+**New:**
+
+- **Meshes from PyPI** — `pip install "ManipulaPy[meshes]"` installs the mesh files
+  of the bundled robots.
+- **Model self-check** — `robot.validate_physics(check_model=True)` compares the
+  computed kinematics and dynamics with references made from the URDF alone.
+- **Faster long trajectories on the CPU** — inverse dynamics about 95 to 100 times
+  and the self-collision check about 2 to 18 times, at 1,000 samples.
+
 ## What's new in v1.5.2
 
 The full release notes are in [CHANGELOG.md](CHANGELOG.md).
@@ -536,7 +561,7 @@ The full release notes are in [CHANGELOG.md](CHANGELOG.md).
   acceleration limits. Jerk is not limited.
 - **Collision check** — `ManipulaPy.collision.CollisionModel` checks a robot
   against itself and against box, sphere, cylinder and convex-mesh obstacles.
-  Give its `is_valid` to the planner. Meshes are replaced by their convex hulls;
+  Give its `is_valid` to the planner. Meshes are replaced by convex hulls;
   a real robot needs a safety margin.
 - **Corrected robot data** — the FANUC CRX models had wrong geometry and inertial
   data, and several KUKA and Kinova models had wrong joint limits. Recompute

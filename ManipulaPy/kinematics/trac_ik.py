@@ -4,31 +4,23 @@
 """
 TRAC-IK Style Solver - ManipulaPy
 
-A high-performance IK solver inspired by TRAC-IK that runs multiple algorithms
-in parallel and returns the first successful result.
+An IK solver inspired by TRAC-IK: damped least squares from several start
+configurations, then an SQP fallback if none of them converged.
 
 Key Features:
-- Dual solver: DLS (Damped Least-Squares) + SQP (Sequential Quadratic Programming)
+- Two solvers: DLS (Damped Least-Squares), then SQP (Sequential Quadratic Programming)
 - Levenberg-Marquardt style adaptive damping with trust region
 - SVD-robust Jacobian solve (primary path, not fallback)
 - Stagnation detection with perturbation recovery
 - Backtracking line search for step acceptance
-- Parallel execution using threading
+- Optional threading of the DLS starts (off by default)
 - Timeout-based termination (not iteration count)
 - Diverse initial guesses with random restarts
 
 Algorithm:
-    ┌─────────────────────────────────────────────┐
-    │                 TRAC-IK                      │
-    │  ┌─────────────┐     ┌─────────────┐        │
-    │  │    DLS      │     │    SQP      │        │
-    │  │ (Levenberg- │     │ (Constrained│        │
-    │  │  Marquardt) │     │  Optimizer) │        │
-    │  └──────┬──────┘     └──────┬──────┘        │
-    │         │                   │               │
-    │         └───── First ───────┘               │
-    │               Success                       │
-    └─────────────────────────────────────────────┘
+    DLS from each start configuration, up to 80 % of the timeout
+        └── none converged ──> SQP (SLSQP) from the best DLS result,
+                               with the time that is left
 
 Copyright (c) 2025 Mohamed Aboelnasr
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
@@ -44,6 +36,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..backend import get_backend
+from .ik import _geometric_error
 
 ErrorFunction = Callable[
     [NDArray[np.float64], NDArray[np.float64]],
@@ -55,9 +48,8 @@ class TracIKSolver:
     """
     TRAC-IK style solver combining DLS and SQP algorithms.
 
-    Runs multiple IK algorithms in parallel and returns the first successful
-    solution. Achieves high success rates through diverse initial guesses,
-    SVD-robust Jacobian solving, and perturbation-based stagnation recovery.
+    Runs DLS from several initial guesses, then SQP if none of them converged,
+    and returns the first successful solution.
 
     ``jacobian_func`` must return the end-effector point's Jacobian (linear
     rows ``v + omega x p``), not ``robot.jacobian``: the default error's linear
@@ -118,25 +110,28 @@ class TracIKSolver:
         """
         Solve IK using TRAC-IK algorithm.
 
-        Uses a DLS-first strategy with SQP fallback. Supports both sequential
-        (default) and parallel execution modes.
+        Sequential mode (default, recommended): DLS on one initial guess after
+        the other, each for at most ``0.8 * timeout / (n - 1)`` of ``n``
+        guesses, and for 80 % of ``timeout`` together. SQP then starts from the
+        best DLS result with the time that is left. Unless a guess gives up
+        early, the last guess is therefore not tried. Up to 75 ms, 20 % is too
+        short for SQP, so DLS gets the whole ``timeout``.
 
-        Sequential mode (default, recommended): Tries DLS on each initial guess
-        with time budgeting, then falls back to SQP if needed. Avoids Python GIL
-        contention that limits threaded performance for CPU-bound NumPy work.
-
-        Parallel mode: Runs DLS + SQP simultaneously on each guess using 2
-        worker threads. Useful when one solver may find a solution the other
-        cannot, but subject to GIL overhead.
+        Parallel mode: DLS on all guesses in 3 worker threads, each guess with
+        its own limit of ``0.8 * timeout``, then SQP if time is left. The
+        threads share the Python GIL. Guesses that wait for a worker start
+        their limit late, so a solve can take longer than ``timeout``, and SQP
+        is then skipped.
 
         Args:
             T_desired: Target 4x4 transformation matrix
             theta0: Initial guess (optional, uses heuristic if None)
-            timeout: Maximum total solve time in seconds (default: 200ms)
+            timeout: Time limit for the solve in seconds (default: 200ms); see
+                above for parallel mode
             eomg: Orientation tolerance in radians
             ev: Position tolerance in meters
             num_restarts: Number of initial guesses (default: 5)
-            use_parallel: Run DLS+SQP in parallel per guess (default: False)
+            use_parallel: Run the DLS guesses in threads (default: False)
 
         Returns:
             Tuple of (theta, success, solve_time)
@@ -144,6 +139,10 @@ class TracIKSolver:
             - success: True if solution within tolerances
             - solve_time: Actual solve time in seconds
         """
+        # The first import takes about as long as the default timeout, so it must
+        # not run on the solve's clock.
+        import scipy.optimize  # noqa: F401
+
         start_time = time.perf_counter()
 
         # Generate diverse initial guesses
@@ -241,13 +240,16 @@ class TracIKSolver:
             # DLS also self-terminates after max_perturbations stall cycles.
             n_guesses = len(initial_guesses)
             max_per_guess = timeout * 0.8 / max(n_guesses - 1, 1)
+            # SQP needs more than 10 ms, and DLS overruns by up to one iteration.
+            sqp_reserve = timeout * 0.2 if timeout * 0.2 > 0.015 else 0.0
 
             # Phase 1: Try DLS on each guess
             for guess in initial_guesses:
-                if stop_event.is_set() or _remaining() < 0.005:
+                dls_left = _remaining() - sqp_reserve
+                if stop_event.is_set() or _remaining() < 0.005 or dls_left <= 0:
                     break
 
-                dls_budget = min(max_per_guess, _remaining() * 0.9)
+                dls_budget = min(max_per_guess, dls_left)
                 theta, success, error = self._dls_solver(
                     T_desired,
                     guess,
@@ -306,6 +308,14 @@ class TracIKSolver:
         # 5+. Random guesses to fill remaining slots
         for _ in range(max(0, num_restarts - 4)):
             guesses.append(self._random_guess())
+
+        # Symmetric joint limits put 2-4 on the same point, and a repeated start
+        # repeats the same search. An infinite range has no random configuration.
+        finite = np.all(np.isfinite(np.asarray(self.joint_limits, dtype=float)))
+        for i in range(1, len(guesses) if finite else 0):
+            guess = backend.to_numpy(guesses[i])
+            if any(np.allclose(guess, backend.to_numpy(g)) for g in guesses[:i]):
+                guesses[i] = self._random_guess()
 
         return guesses
 
@@ -541,8 +551,8 @@ class TracIKSolver:
         """
         Sequential Quadratic Programming solver.
 
-        Optimization-based solver, good for constrained problems and
-        escaping local minima.
+        SciPy's SLSQP on the squared rotation and position errors, with the
+        joint limits as bounds.
         """
         start_time = time.perf_counter()
         backend = get_backend()
@@ -572,7 +582,8 @@ class TracIKSolver:
             V_err, _, _ = self.error_func(T_curr, T_desired)
             V_err = backend.asarray(V_err)
             J = backend.asarray(self.jacobian_func(theta))
-            return backend.to_numpy(2 * backend.matmul(J.T, V_err))
+            # V_err is desired minus current, so the error falls along +J^T V_err.
+            return backend.to_numpy(-2 * backend.matmul(J.T, V_err))
 
         try:
             from scipy.optimize import minimize
@@ -643,73 +654,9 @@ class TracIKSolver:
             - translation_error: Actual Cartesian position error in meters
         """
         backend = get_backend()
-        T_current = backend.asarray(T_current)
-        T_desired = backend.asarray(T_desired)
-
-        # Position error
-        p_current = T_current[:3, 3]
-        p_desired = T_desired[:3, 3]
-        pos_error = p_desired - p_current
-        trans_err = backend.norm(pos_error)
-
-        # Rotation error using axis-angle
-        R_current = T_current[:3, :3]
-        R_desired = T_desired[:3, :3]
-        R_err = backend.matmul(R_current.T, R_desired)
-
-        trace_val = backend.clip((backend.trace(R_err) - 1) / 2, -1, 1)
-        angle = backend.arccos(trace_val)
-        rot_err = backend.abs(angle)
-
-        # Compute rotation axis
-        if angle < 1e-6:
-            omega_err = (
-                backend.stack(
-                    (
-                        R_err[2, 1] - R_err[1, 2],
-                        R_err[0, 2] - R_err[2, 0],
-                        R_err[1, 0] - R_err[0, 1],
-                    )
-                )
-                / 2
-            )
-        elif abs(angle - np.pi) < 1e-6:  # np.pi: host constant
-            diag = backend.diag(R_err)
-            k = int(backend.argmax(diag))
-            # All three former branches follow one rule: component ``k`` is 1
-            # and every other component ``j`` is R_err[k, j] / (1 + R_err[k, k]),
-            # falling back to 0 when that denominator is degenerate. Assembled
-            # as a sequence because JAX's immutable arrays reject the
-            # element-wise assignment this replaces.
-            denom = 1 + R_err[k, k]
-            usable = bool(backend.abs(denom) > 1e-6)
-            axis = backend.asarray(
-                backend.stack(
-                    tuple(
-                        1.0
-                        if j == k
-                        else (R_err[k, j] / denom if usable else 0.0)
-                        for j in range(3)
-                    )
-                ),
-                dtype=R_err.dtype,
-            )
-            axis = axis / (backend.norm(axis) + 1e-10)
-            omega_err = angle * axis
-        else:
-            axis = backend.stack(
-                (
-                    R_err[2, 1] - R_err[1, 2],
-                    R_err[0, 2] - R_err[2, 0],
-                    R_err[1, 0] - R_err[0, 1],
-                )
-            ) / (2 * backend.sin(angle) + 1e-10)
-            omega_err = angle * axis
-
-        omega_err_space = backend.matmul(R_current, omega_err)
-        V_err = backend.concatenate((omega_err_space, pos_error))
-
-        return V_err, rot_err, trans_err
+        return _geometric_error(
+            backend, backend.asarray(T_current), backend.asarray(T_desired)
+        )
 
 
 def trac_ik_solve(
@@ -729,11 +676,12 @@ def trac_ik_solve(
         robot: SerialManipulator instance
         T_desired: Target 4x4 transformation matrix
         theta0: Initial guess (optional)
-        timeout: Maximum total solve time in seconds (default: 200ms)
+        timeout: Time limit for the solve in seconds (default: 200ms); see
+            TracIKSolver.solve for parallel mode
         eomg: Orientation tolerance
         ev: Position tolerance
         num_restarts: Number of initial guesses (default: 5)
-        use_parallel: Run DLS+SQP in parallel per guess (default: False)
+        use_parallel: Run the DLS guesses in threads (default: False)
 
     Returns:
         Tuple of (theta, success, solve_time)

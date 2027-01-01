@@ -122,13 +122,16 @@ each element is `(linkA, linkB, position)` from PyBullet contact points
 queried without a per-joint filter so base-link (index −1) contacts are
 included.
 
-`potential_field.CollisionChecker` builds an Allowed Collision Matrix (ACM)
-from URDF joint topology (parent↔child and grandparent↔grandchild pairs) via
-`build_link_adjacency`, suppressing adjacent-link false positives. Mesh geometry
-is sourced from `link.collisions` in preference to `link.visuals`.
+`potential_field.CollisionChecker` answers self-collision for a URDF through
+`ManipulaPy.collision.CollisionModel` (hulls of `<collision>` meshes, several
+per mesh where one would fill a hollow, exact primitives, GJK). It allows only link pairs that overlap in every one of 200
+sampled configurations. The convex-hull/bounding-box path (`build_link_adjacency`,
+`_create_convex_hulls`, `_points_intersect`) remains only for stand-in robot
+objects without a file.
 
-Note: the simplified SAT in `_points_intersect` is intentionally conservative
-for v1.3.2; FCL-backed exact collision is planned for a future release.
+`joint_trajectory` checks its samples with it. If one collides,
+`planning/collision_host.py` searches for a detour with
+`motion_planner.plan_motion` and returns it at the same `Tf` and `N`.
 
 ## Code Conventions
 

@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Set, Tuple
 
 import numpy as np
 
+from .resolver import MESH_HINT
+
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
@@ -26,6 +28,20 @@ if TYPE_CHECKING:
 # Allow 0.1% for rounding. A discrepancy in published data is still worth
 # reporting to the caller, even when the file matches the vendor's model.
 _INERTIA_TOLERANCE = 1.001
+
+# Plausibility limits. The ranges are those of the bundled robots.
+# Link geometry (at most 1.2 m) or a joint offset (at most 0.95 m) of this size
+# is taken to be in millimetres.
+_UNIT_LENGTH = 10.0  # m
+# All bundled centres of mass lie inside the bounding box of the collision
+# geometry. Allow half its diagonal outside, and 20 mm for very small parts.
+_COM_REACH = 0.5
+_COM_FLOOR = 0.02  # m
+# Largest principal moment over m r^2, r being half the diagonal of that box.
+# 1 is the physical maximum if all mass lies in the box. Bundled values are 0.027
+# to 0.66, except two published iiwa 14 tensors at 0.0024 and 5.0.
+_MIN_INERTIA_RATIO = 0.01
+_MAX_INERTIA_RATIO = 2.0
 
 
 def invalid_inertial(inertial: "Inertial") -> Optional[str]:
@@ -658,22 +674,27 @@ def _check_joint(
     kind = joint.joint_type
     mimic = joint.mimic
     if mimic:
-        # FK reads the source directly from the independent joint vector.
-        source = joints.get(mimic.joint)
+        # The source may be a mimic joint itself, if an independent joint drives it.
+        source, seen = joints.get(mimic.joint), {joint.name}
+        values = [mimic.multiplier, mimic.offset]
+        while source is not None and source.is_mimic and source.name not in seen:
+            seen.add(source.name)
+            values += [source.mimic.multiplier, source.mimic.offset]
+            source = joints.get(source.mimic.joint)
         if (
             source is None
             or not source.is_actuated
             or source.is_mimic
-            or not np.isfinite([mimic.multiplier, mimic.offset]).all()
+            or not np.isfinite(values).all()
         ):
             report.add_issue(
                 ValidationSeverity.ERROR,
-                f"Invalid or unsupported mimic source {mimic.joint!r} or parameters",
+                f"Invalid mimic source {mimic.joint!r} or parameters",
                 "joint",
                 joint.name,
                 code="invalid_mimic",
                 affects=_ALL,
-                remediation="Reference an independent moving joint with finite multiplier and offset.",
+                remediation="Follow an independent moving joint, directly or through other mimic joints, with finite multiplier and offset.",
             )
     if (
         joint.origin.xyz.shape != (3,)
@@ -688,6 +709,16 @@ def _check_joint(
             code="invalid_origin",
             affects=_ALL,
             remediation="Supply three finite values each for xyz and rpy.",
+        )
+    elif np.linalg.norm(joint.origin.xyz) >= _UNIT_LENGTH:
+        report.add_issue(
+            ValidationSeverity.WARNING,
+            f"Joint offset of {np.linalg.norm(joint.origin.xyz):g} m",
+            "joint",
+            joint.name,
+            code="suspicious_units",
+            affects=_ALL,
+            remediation="URDF lengths are in metres. Check for millimetre values.",
         )
     if kind in (JointType.FIXED, JointType.FLOATING):
         return
@@ -780,12 +811,107 @@ def _collision_problem(shape: "Collision") -> Optional[str]:
     return None
 
 
-def _check_meshes(
-    link: "Link", report: PhysicsValidationResult, load_collision_meshes: bool
-) -> None:
-    """Check resolved paths and optionally build the same hull as CollisionModel."""
+def _check_scales(link: "Link", report: PhysicsValidationResult) -> None:
+    """Warn about mesh scales that flatten, mirror or distort a mesh."""
     from .types import Mesh
 
+    for kind, shapes in (("visual", link.visuals), ("collision", link.collisions)):
+        for shape in shapes:
+            if not isinstance(shape.geometry, Mesh):
+                continue
+            scale = shape.geometry.scale
+            values = scale.ravel().tolist()
+            if len(values) == 3 and 0 < values[0] == values[1] == values[2] < np.inf:
+                continue  # the usual case, without NumPy's overhead
+            if scale.shape != (3,) or not np.isfinite(scale).all() or not scale.all():
+                # For collision shapes this is an invalid_collision error.
+                if kind == "collision":
+                    continue
+                problem = "zero or not finite"
+            elif np.prod(scale) < 0:
+                problem = "negative, which mirrors the mesh"
+            elif not np.allclose(np.abs(scale), np.abs(scale[0]), atol=0):
+                problem = "not uniform"
+            else:
+                continue
+            report.add_issue(
+                ValidationSeverity.WARNING,
+                f"Scale '{' '.join(f'{v:g}' for v in values)}' of a {kind} mesh is "
+                f"{problem}",
+                "link",
+                link.name,
+                code="suspicious_mesh_scale",
+                affects=_SIMULATION,
+                remediation="Check that the scale is intended.",
+            )
+
+
+def _check_geometry(
+    link: "Link", shapes: list, report: PhysicsValidationResult
+) -> None:
+    """Compare a link's size and mass data with its collision geometry."""
+    from ..collision import _solid
+
+    points = np.vstack([_solid(shape) for shape in shapes])
+    low, high = points.min(0), points.max(0)
+
+    def warn(code: str, message: str, affects: tuple, remediation: str) -> None:
+        report.add_issue(
+            ValidationSeverity.WARNING,
+            message,
+            "link",
+            link.name,
+            code=code,
+            affects=affects,
+            remediation=remediation,
+        )
+
+    if (high - low).max() >= _UNIT_LENGTH:
+        warn(
+            "suspicious_units",
+            f"Collision geometry is {(high - low).max():g} m long",
+            _ALL,
+            "URDF lengths are in metres. Scale millimetre meshes by 0.001.",
+        )
+        return  # Mass data cannot be judged against geometry of the wrong size.
+    data = link.inertial
+    if data is None or invalid_inertial(data) or data.mass <= 0:
+        return
+    diagonal = np.linalg.norm(high - low)
+    centre = data.origin.xyz
+    distance = np.linalg.norm(centre - np.clip(centre, low, high))
+    if distance > max(_COM_REACH * diagonal, _COM_FLOOR):
+        warn(
+            "com_outside_geometry",
+            f"Centre of mass is {distance:.3g} m outside the collision geometry, "
+            f"whose bounding box has a {diagonal:.3g} m diagonal",
+            _DYNAMICS,
+            "Check the inertial origin, its units and its frame.",
+        )
+    largest = np.linalg.eigvalsh(data.inertia)[-1]
+    ratio = largest / (data.mass * (diagonal / 2) ** 2)
+    if largest > 0 and not _MIN_INERTIA_RATIO <= ratio <= _MAX_INERTIA_RATIO:
+        size = "large" if ratio > 1 else "small"
+        warn(
+            f"inertia_too_{size}",
+            f"Largest moment {largest:.3g} kg m^2 is too {size} for {data.mass:g} kg "
+            f"within {diagonal / 2:.3g} m: radius of gyration "
+            f"{np.sqrt(largest / data.mass):.3g} m",
+            _DYNAMICS,
+            "Check the units, and that the inertia is about the centre of mass.",
+        )
+
+
+def _check_meshes(
+    link: "Link", report: PhysicsValidationResult, load_collision_meshes: bool
+) -> list:
+    """Check resolved paths and optionally build the same hull as CollisionModel.
+
+    Returns the collision shapes of the meshes that were loaded.
+    """
+    from .types import Mesh
+
+    loaded = []
     for kind, shapes in (("visual", link.visuals), ("collision", link.collisions)):
         for shape in shapes:
             if not isinstance(shape.geometry, Mesh):
@@ -799,10 +925,13 @@ def _check_meshes(
             except (OSError, ValueError):
                 exists = False
             if exists and kind == "collision" and load_collision_meshes:
-                from ..collision import _mesh_points
+                from ..collision import _link_shape, _mesh_points
 
                 try:
-                    _mesh_points(shape.geometry, f"link {link.name!r}")
+                    if _collision_problem(shape):
+                        _mesh_points(shape.geometry, f"link {link.name!r}")
+                    else:
+                        loaded.append(_link_shape(link.name, shape))
                 except (ValueError, OSError) as exc:
                     report.add_issue(
                         ValidationSeverity.ERROR,
@@ -826,8 +955,38 @@ def _check_meshes(
                 link.name,
                 code=f"missing_{kind}_mesh",
                 affects=_SIMULATION,
-                remediation="Check the filename, mesh directory and package mapping.",
+                remediation=(
+                    "Check the filename, mesh directory and package mapping. "
+                    f"{MESH_HINT}"
+                ),
             )
+    return loaded
+
+
+def _check_home_pose(
+    robot: "URDF", shapes: list, report: PhysicsValidationResult
+) -> None:
+    """Warn about links that collide at home, as CollisionModel would see it."""
+    from scipy.spatial import QhullError
+
+    from ..collision import _blocked_home_pairs
+
+    try:
+        pairs = _blocked_home_pairs(robot, shapes)
+    except (ValueError, QhullError):
+        return  # nothing can be said about this robot, which is no finding
+    for first, second, depth in pairs:
+        report.add_issue(
+            ValidationSeverity.WARNING,
+            f"Links {first!r} and {second!r} collide in the home pose: a ball of "
+            f"radius {depth:.3g} m fits into both collision hulls",
+            "link",
+            second,
+            code="home_pose_collision",
+            affects=_SIMULATION,
+            remediation="Check the joint origins and collision shapes, or allow "
+            "the pair in CollisionModel.",
+        )
 
 
 def validate_physics(
@@ -838,8 +997,11 @@ def validate_physics(
     *,
     load_collision_meshes: bool = False,
     joint_names: Optional[Iterable[str]] = None,
+    check_model: bool = False,
 ) -> PhysicsValidationResult:
-    """Check a parsed robot without modifying it or constructing dynamics.
+    """Check a parsed robot without modifying it.
+
+    No dynamics is constructed unless check_model is set.
 
     Compare the sum of specified link masses, including the base and tools, to
     an optional expected mass in kg. The tolerance is a relative fraction.
@@ -847,7 +1009,19 @@ def validate_physics(
     to check convex hulls instead of only file existence. For dynamics construction,
     joint_names restricts diagnostics to selected moving bodies and their fixed
     descendants. Mass comparison always uses the entire model.
+
+    Implausible sizes, mass data and mesh scales are warnings. Geometry from
+    meshes is judged, and the home pose is checked for collisions, only with
+    load_collision_meshes.
+
+    With check_model, the default serial model (forward kinematics, Jacobian,
+    mass matrix, gravity, velocity forces and forward dynamics) is also compared with references
+    computed from the URDF alone. Differences are errors. This shows that the
+    computation agrees with the URDF, not that the URDF agrees with the robot.
+    It needs the whole robot, so joint_names must be None.
     """
+    if check_model and joint_names is not None:
+        raise ValueError("check_model requires joint_names=None")
     if load_collision_meshes and not check_meshes:
         raise ValueError("load_collision_meshes requires check_meshes=True")
     if expected_mass is not None and (
@@ -856,6 +1030,8 @@ def validate_physics(
         raise ValueError("expected_mass must be finite and positive")
     if not np.isfinite(mass_tolerance) or mass_tolerance < 0:
         raise ValueError("mass_tolerance must be finite and nonnegative")
+
+    from .types import Mesh
 
     links, joints = robot._links, robot._joints
     report = PhysicsValidationResult(
@@ -936,9 +1112,12 @@ def validate_physics(
                 affects=("kinematics", "dynamics"),
                 remediation="Choose a tip before the mimic joints or use full URDF forward kinematics.",
             )
+    readable = {}  # link name -> its collision shapes, if all could be read
     for link in links.values():
         if joint_names is None or link.name in included:
             _check_link(link, report)
+            _check_scales(link, report)
+            loaded = []
             for shape in link.collisions:
                 problem = _collision_problem(shape)
                 if problem:
@@ -951,8 +1130,26 @@ def validate_physics(
                         affects=_SIMULATION,
                         remediation="Check the collision origin, shape, dimensions and mesh scale.",
                     )
+                elif not isinstance(shape.geometry, Mesh):
+                    from ..collision import _link_shape
+
+                    loaded.append(_link_shape(link.name, shape))
             if check_meshes:
-                _check_meshes(link, report, load_collision_meshes)
+                loaded += _check_meshes(link, report, load_collision_meshes)
+            if len(loaded) == len(link.collisions):
+                readable[link.name] = loaded
+                if loaded:
+                    _check_geometry(link, loaded, report)
+    # The whole robot must be readable and poseable.
+    if (
+        load_collision_meshes
+        and joint_names is None
+        and len(roots) == 1
+        and len(readable) == len(links)
+        and any(readable.values())
+        and not any("kinematics" in i.affects for i in report.errors)
+    ):
+        _check_home_pose(robot, [s for name in links for s in readable[name]], report)
     for child, names in bodies.items():
         if not any(links[n].collisions for n in names):
             report.add_issue(
@@ -993,4 +1190,8 @@ def validate_physics(
                 affects=_DYNAMICS,
                 remediation="Compare base, tool and cable inclusion with the datasheet.",
             )
+    if check_model:
+        from ._model_check import compare_model
+
+        compare_model(robot, report)
     return report

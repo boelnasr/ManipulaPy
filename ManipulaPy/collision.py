@@ -10,9 +10,10 @@ given to :func:`~ManipulaPy.motion_planner.plan_motion`.
 All lengths are in m and all angles in rad. Poses and obstacles are in the
 frame of the URDF root link.
 
-Every ``<collision>`` mesh is replaced by its convex hull; boxes, spheres and
-cylinders keep their exact shape. Visual geometry is never used, and a link
-without collision geometry is not checked. Two shapes collide when their
+Every ``<collision>`` mesh is replaced by its convex hull, or by up to four hulls
+of its parts where one hull would fill a hollow; boxes, spheres and cylinders
+keep their exact shape. Visual geometry is never used, and a link without
+collision geometry is not checked. Two shapes collide when their
 distance is at most ``margin``. They count as free only if a plane separating
 them by more than that was found, so a computation that does not converge ends
 as a collision.
@@ -27,7 +28,7 @@ Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-
 import copy
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import (
     Callable,
@@ -48,13 +49,26 @@ from scipy.spatial import ConvexHull, QhullError
 from .urdf import URDF
 from .urdf import types as urdf_types
 from .urdf.geometry.mesh_loader import load_mesh
+from .urdf.resolver import MESH_HINT
 
 __all__ = ["Box", "CollisionModel", "ConvexMesh", "Cylinder", "Sphere"]
 
 _TOLERANCE = 1e-9  # m: closer to the margin than this counts as collision
 _MAX_ITERATIONS = 100  # of GJK; reaching it counts as collision
+_BLOCK = 256  # configurations placed at once, which bounds the memory
 _RIGID_TOLERANCE = 1e-6  # largest error of a rotation matrix
 _CORNERS = np.array(list(itertools.product((-0.5, 0.5), repeat=3)))
+# Directions and angles that turn a sphere or a cylinder into corner points.
+_DIRECTIONS = np.array([d for d in itertools.product((-1, 0, 1), repeat=3) if any(d)])
+_DIRECTIONS = _DIRECTIONS / np.linalg.norm(_DIRECTIONS, axis=1, keepdims=True)
+_RING = np.linspace(0, 2 * np.pi, 32, endpoint=False)
+# For URDF validation: a home pose overlap is reported if a ball of this
+# fraction of the thinner shape's inner radius fits into both shapes.
+_DEEP_OVERLAP = 0.8
+_HOME_SAMPLES = 100  # a pair that overlaps in all of them is built that way
+_PARTS = 4  # hulls per mesh, at most
+_MIN_GAIN = 0.03  # of the one hull's volume: a smaller gain is not worth a part
+_CUTS = (0.2, 0.4, 0.6, 0.8)  # cut positions, as fractions of the extent
 
 
 @dataclass(frozen=True)
@@ -125,6 +139,8 @@ class _Shape:
     points: Optional[np.ndarray]  # (k, 3) whose hull is the shape, else cylinder
     radius: float = 0.0  # m added around the hull, for spheres
     cylinder: Tuple[float, float] = (0.0, 0.0)  # radius, half length, m
+    # Hulls that together replace ``points`` in the check, see _split.
+    parts: Tuple[np.ndarray, ...] = ()
 
     def bounding_sphere(self) -> Tuple[np.ndarray, float]:
         """Local centre and radius in metres after applying the shape pose."""
@@ -249,6 +265,10 @@ def _separated(first: Callable, second: Callable, start: tuple, gap: float) -> b
     return False
 
 
+class _CannotModel(ValueError):
+    """No model is possible, although no shape of the robot is known to be broken."""
+
+
 class CollisionModel:
     """Collision check of a robot against obstacles and against itself.
 
@@ -317,7 +337,7 @@ class CollisionModel:
 
         shapes = self._link_shapes(urdf)
         if not shapes:
-            raise ValueError("the robot has no collision geometry")
+            raise _CannotModel("the robot has no collision geometry")
         links = [link.name for link in urdf.links]
         obstacle_shapes = []
         for obstacle in obstacles:
@@ -345,7 +365,7 @@ class CollisionModel:
         self._b = np.zeros(len(moving))
         for row, joint in enumerate(moving):
             if joint.joint_type.name in ("PLANAR", "FLOATING"):
-                raise ValueError(f"joint {joint.name!r}: type is not supported")
+                raise _CannotModel(f"joint {joint.name!r}: type is not supported")
             driver, factor, offset, seen = joint, 1.0, 0.0, set()
             while driver.is_mimic:
                 mimic = driver.mimic
@@ -354,7 +374,9 @@ class CollisionModel:
                 seen.add(driver.name)
                 driver = joints.get(mimic.joint)
                 if driver is None or not driver.is_actuated or driver.name in seen:
-                    raise ValueError(f"mimic joint {joint.name!r} has no usable driver")
+                    raise _CannotModel(
+                        f"mimic joint {joint.name!r} has no usable driver"
+                    )
             if driver.name in names:
                 self._A[row, names.index(driver.name)] = factor
                 self._b[row] = offset
@@ -378,7 +400,7 @@ class CollisionModel:
         shapes = []
         for link in urdf.links:
             if link.collisions and link.name not in reached:
-                raise ValueError(f"link {link.name!r} is not connected to the robot")
+                raise _CannotModel(f"link {link.name!r} is not connected to the robot")
             shapes += [_link_shape(link.name, element) for element in link.collisions]
         return shapes
 
@@ -409,7 +431,11 @@ class CollisionModel:
             if joint.is_actuated
         }
 
-        self._shapes = shapes + obstacles
+        self._shapes = [
+            replace(shape, points=part, parts=())
+            for shape in shapes
+            for part in shape.parts or (shape.points,)
+        ] + obstacles
         by_owner: dict = {}
         for index, shape in enumerate(self._shapes):
             by_owner.setdefault(shape.owner, []).append(index)
@@ -460,29 +486,50 @@ class CollisionModel:
         """
         return [self._pair_names[index] for index in self._collisions(q)]
 
-    def _collisions(self, q: np.ndarray) -> Iterator[int]:
-        """Indices of the colliding pairs, each once, found one at a time."""
-        q = np.asarray(q, dtype=np.float64)
-        if q.shape != (self._n,) or not np.isfinite(q).all():
-            raise ValueError(f"q must be {self._n} finite values, got {q}")
-        values = dict(zip(self._moving, self._A @ q + self._b))
+    def _link_frames(self, q: np.ndarray) -> dict:
+        """Pose of every link in the root link frame at ``q``, (n,) or (N, n).
+
+        A pose is (4, 4), or (N, 4, 4) for a link that the N configurations move.
+        """
+        values = dict(zip(self._moving, (q @ self._A.T + self._b).T))
         links = {root: np.eye(4) for root in self._roots}
         for joint in self._chain:  # our own FK: URDF.link_fk stores q
-            pose = joint.get_child_pose(values.get(joint.name))
+            if q.ndim == 2 and joint.is_actuated:
+                pose = joint.get_child_poses_batch(values[joint.name])
+            else:
+                pose = joint.get_child_pose(values.get(joint.name))
             links[joint.child] = links[joint.parent] @ pose
+        return links
 
-        frames = np.stack([np.eye(4)] + [links[name] for name in self._frames[1:]])
-        world = frames[self._frame_of] @ self._local
-        centers = np.einsum("nij,nj->ni", world[:, :3, :3], self._centers)
-        centers += world[:, :3, 3]
+    def _place(self, q: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The shapes at ``q``, and which pairs their bounding spheres leave.
+
+        For q (..., n): poses (..., shapes, 4, 4), sphere centres
+        (..., shapes, 3) and a (..., pairs) mask of the pairs for GJK.
+        """
+        links = self._link_frames(q)
+        frames = [np.eye(4)] + [links[name] for name in self._frames[1:]]
+        if q.ndim == 2:  # not for one q: it would slow down every single check
+            frames = [np.broadcast_to(T, (len(q), 4, 4)) for T in frames]
+        frames = np.stack(frames, axis=-3)
+        world = frames[..., self._frame_of, :, :] @ self._local
+        centers = np.einsum("...nij,nj->...ni", world[..., :3, :3], self._centers)
+        centers += world[..., :3, 3]
         first, second = self._pairs[:, 0], self._pairs[:, 1]
-        apart = np.linalg.norm(centers[first] - centers[second], axis=1)
+        apart = np.linalg.norm(
+            centers[..., first, :] - centers[..., second, :], axis=-1
+        )
         reach = self._radii[first] + self._radii[second] + self._margin + _TOLERANCE
+        # "not apart > reach" keeps a NaN distance for GJK to block.
+        return world, centers, ~(apart > reach)
 
+    def _narrow(
+        self, world: np.ndarray, centers: np.ndarray, near: np.ndarray
+    ) -> Iterator[int]:
+        """The exact check of one configuration's remaining pairs, see _place."""
         supports: dict = {}
         found = set()
-        # "not apart > reach" keeps a NaN distance for GJK to block.
-        for i, j, pair in self._pairs[~(apart > reach)].tolist():
+        for i, j, pair in self._pairs[near].tolist():
             if pair in found:
                 continue
             for index in (i, j):
@@ -493,6 +540,147 @@ class CollisionModel:
             if not _separated(supports[i], supports[j], start, gap):
                 found.add(pair)
                 yield pair
+
+    def _checked(self, q: np.ndarray) -> np.ndarray:
+        """``q`` as float64, if it is one configuration of finite values."""
+        q = np.asarray(q, dtype=np.float64)
+        if q.shape != (self._n,) or not np.isfinite(q).all():
+            raise ValueError(f"q must be {self._n} finite values, got {q}")
+        return q
+
+    def _collisions(self, q: np.ndarray) -> Iterator[int]:
+        """Indices of the colliding pairs, each once, found one at a time."""
+        yield from self._narrow(*self._place(self._checked(q)))
+
+    def _blocked(self, configurations: np.ndarray) -> np.ndarray:
+        """``not is_valid(q)`` for each row of the (N, n) ``configurations``.
+
+        Raises:
+            ValueError: As ``is_valid``, for the first row that it would reject.
+        """
+        q = np.asarray(configurations)
+        if q.ndim != 2 or q.shape[1] != self._n:
+            raise ValueError(f"q must be (N, {self._n}) values, got shape {q.shape}")
+        finite = np.isfinite(q).all(axis=1)
+        if not finite.all():
+            self._checked(q[np.argmin(finite)])
+        blocked = np.zeros(len(q), dtype=bool)
+        for start in range(0, len(q), _BLOCK):
+            block = q[start : start + _BLOCK].astype(np.float64, copy=False)
+            world, centers, near = self._place(block)
+            for row in np.flatnonzero(near.any(axis=1)):
+                pairs = self._narrow(world[row], centers[row], near[row])
+                blocked[start + row] = next(pairs, None) is not None
+        return blocked
+
+
+class _LoadedModel(CollisionModel):
+    """A ``CollisionModel`` of link shapes that are loaded already."""
+
+    def __init__(
+        self, urdf: URDF, joint_names: List[str], shapes: List[_Shape]
+    ) -> None:
+        self._loaded = shapes
+        super().__init__(urdf, joint_names)
+
+    def _link_shapes(self, urdf: URDF) -> List[_Shape]:
+        return self._loaded
+
+
+def _solid(shape: _Shape) -> np.ndarray:
+    """(k, 3) corner points of a shape in its owner's frame, m."""
+    if shape.points is None:
+        radius, half = shape.cylinder
+        ring = np.stack([radius * np.cos(_RING), radius * np.sin(_RING)], axis=1)
+        points = np.vstack([np.c_[ring, np.full(len(ring), z)] for z in (-half, half)])
+    elif shape.radius:
+        points = shape.points + shape.radius * _DIRECTIONS
+    else:
+        points = shape.points
+    return points @ shape.pose[:3, :3].T + shape.pose[:3, 3]
+
+
+def _inner_radius(*hulls: ConvexHull) -> float:
+    """Radius of the largest ball that lies inside every one of the hulls, m."""
+    from scipy.optimize import linprog  # slow to import, and only used here
+
+    planes = np.vstack([hull.equations for hull in hulls])
+    result = linprog(
+        [0, 0, 0, -1],  # maximise the radius
+        A_ub=np.c_[planes[:, :3], np.ones(len(planes))],
+        b_ub=-planes[:, 3],
+        bounds=[(None, None)] * 4,
+    )
+    return float(result.x[3]) if result.success else 0.0
+
+
+def _blocked_home_pairs(
+    urdf: URDF, shapes: List[_Shape]
+) -> List[Tuple[str, str, float]]:
+    """Link pairs that overlap deeply at home but not in every configuration.
+
+    Home sets each joint to 0, or to the limit nearest to it. Hulls cover the
+    hollows of a part, so shallow overlaps are common on sound robots and are
+    left out.
+
+    Returns:
+        (link, link, radius in m of the largest ball inside both) per pair.
+
+    Raises:
+        ValueError: The robot has a joint that CollisionModel does not support,
+            or no configuration satisfies all joint limits.
+        QhullError: A shape is too flat or too small for a hull.
+    """
+    joints = [j for j in urdf.kinematic_chain if j.is_actuated and not j.is_mimic]
+    model = _LoadedModel(urdf, [j.name for j in joints], shapes)
+    low, high = np.full(len(joints), -np.pi), np.full(len(joints), np.pi)
+    limits = {
+        j.name: (j.limit.lower, j.limit.upper)
+        for j in urdf.kinematic_chain
+        if j.joint_type.name != "CONTINUOUS" and j.limit is not None
+    }
+    for k, joint in enumerate(joints):
+        lower, upper = limits.get(joint.name, (0, 0))
+        if 0 < upper - lower < math.inf:
+            low[k], high[k] = lower, upper
+    # A mimic joint's limits also bound the joint that it follows.
+    for name, factors, offset in zip(model._moving, model._A, model._b):
+        lower, upper = limits.get(name, (0, 0))
+        if 0 < upper - lower < math.inf and factors.any():
+            k = int(np.flatnonzero(factors)[0])
+            ends = sorted(
+                ((lower - offset) / factors[k], (upper - offset) / factors[k])
+            )
+            low[k], high[k] = max(low[k], ends[0]), min(high[k], ends[1])
+    if np.any(low > high):
+        raise ValueError("no configuration satisfies all joint limits")
+    home = np.clip(0.0, low, high)
+    frames = model._link_frames(home)
+
+    def hull(shape: _Shape) -> ConvexHull:
+        T = frames[shape.owner]
+        return ConvexHull(_solid(shape) @ T[:3, :3].T + T[:3, 3])
+
+    deep = {}  # index into _pair_names -> radius, m
+    for index in model._collisions(home):
+        first, second = model._pair_names[index]
+        for a, b in itertools.product(
+            [hull(s) for s in shapes if s.owner == first],
+            [hull(s) for s in shapes if s.owner == second],
+        ):
+            radius = _inner_radius(a, b)
+            if radius >= _DEEP_OVERLAP * min(_inner_radius(a), _inner_radius(b)):
+                deep[index] = max(radius, deep.get(index, 0.0))
+
+    # Sample only those pairs, until each has been seen apart.
+    always = set(deep)
+    model._pairs = model._pairs[np.isin(model._pairs[:, 2], list(always))]
+    rng = np.random.default_rng(0)
+    for q in rng.uniform(low, high, (_HOME_SAMPLES, len(joints))):
+        if not always:
+            break
+        always &= set(model._collisions(q))
+    return [(*model._pair_names[i], deep[i]) for i in sorted(deep) if i not in always]
 
 
 def _positive(value: ArrayLike, shape: tuple, what: str) -> np.ndarray:
@@ -528,22 +716,116 @@ def _hull(points: ArrayLike, what: str) -> np.ndarray:
         raise ValueError(f"{what}: is flat, it has no 3-D hull") from error
 
 
-def _mesh_points(mesh: urdf_types.Mesh, what: str) -> np.ndarray:
+def _clip(triangles: np.ndarray, height: np.ndarray) -> np.ndarray:
+    """The pieces of (n, 3, 3) triangles where ``height`` (n, 3) is not negative."""
+    keep = (height >= 0).all(axis=1)
+    cut = ~keep & (height > 0).any(axis=1)
+    inside = height[cut] >= 0
+    one = inside.sum(axis=1) == 1
+    # Start each cut triangle at the corner that is alone on its side.
+    first = (inside == one[:, None]).argmax(axis=1)
+    order = (first[:, None] + np.arange(3)) % 3
+    corners = np.take_along_axis(triangles[cut], order[:, :, None], axis=1)
+    a, b, c = corners.transpose(1, 0, 2)
+    ha, hb, hc = np.take_along_axis(height[cut], order, axis=1).T
+    p = a + (b - a) * (ha / (ha - hb))[:, None]
+    q = a + (c - a) * (ha / (ha - hc))[:, None]
+    return np.concatenate(
+        [
+            triangles[keep],
+            np.stack([a, p, q], axis=1)[one],
+            np.stack([p, b, c], axis=1)[~one],
+            np.stack([p, c, q], axis=1)[~one],
+        ]
+    )
+
+
+def _volume(triangles: np.ndarray, cell: float) -> float:
+    """Hull volume of the corners, one per grid cell: enough to compare cuts."""
+    points = triangles.reshape(-1, 3)
+    keys = ((points - points.min(axis=0)) / cell).astype(np.int64) @ (1, 1000, 1000000)
+    try:
+        return ConvexHull(points[np.unique(keys, return_index=True)[1]]).volume
+    except QhullError:
+        return math.inf  # flat: such a cut is never taken
+
+
+def _best_cut(triangles: np.ndarray, axes: frozenset, cell: float) -> tuple:
+    """(summed volume, axis, sides, volumes) of the best cut by an axis plane."""
+    low, high = triangles.min(axis=(0, 1)), triangles.max(axis=(0, 1))
+    best: tuple = (math.inf,)
+    # Never all three axes in one line of descent: a corner where three cuts
+    # meet can lie inside the solid, outside every hull of the surface pieces.
+    for axis in axes if len(axes) == 2 else range(3):
+        for fraction in _CUTS:
+            at = low[axis] + fraction * (high[axis] - low[axis])
+            height = triangles[:, :, axis] - at
+            sides = [_clip(triangles, height), _clip(triangles, -height)]
+            volumes = [_volume(side, cell) for side in sides]
+            # Keep one candidate only: each holds a copy of the mesh.
+            if len(best) == 1 or sum(volumes) < best[0]:
+                best = (sum(volumes), axis, sides, volumes)
+    return best
+
+
+def _split(
+    vertices: np.ndarray, faces: np.ndarray, whole: np.ndarray
+) -> Tuple[np.ndarray, ...]:
+    """Corners of hulls that together cover the mesh more tightly than ``whole``.
+
+    Each point of each triangle, and the inside of a closed mesh, lies in one of
+    them. Empty if one hull is as good, or the faces cannot be trusted to be the
+    surface: the loader may misread indices, which then miss some vertices.
+    """
+    if faces.ndim != 2 or faces.shape[1] != 3:
+        return ()
+    if not np.array_equal(np.unique(faces), np.arange(len(vertices))):
+        return ()
+    triangles = vertices[faces]
+    volume = ConvexHull(whole).volume
+    # The parts hold the solid, so a mesh that nearly fills its hull gains nothing.
+    solid = abs(np.linalg.det(triangles - vertices[0]).sum()) / 6
+    if solid >= (1 - _MIN_GAIN) * volume:
+        return ()
+    cell = np.ptp(whole, axis=0).max() / 32
+    parts = [[triangles, _volume(triangles, cell), frozenset(), None]]
+    while len(parts) < _PARTS:
+        for part in parts:
+            part[3] = part[3] or _best_cut(part[0], part[2], cell)
+        gains = [part[1] - part[3][0] for part in parts]
+        best = int(np.argmax(gains))
+        if not gains[best] >= _MIN_GAIN * volume:
+            break
+        _, _, axes, (_, axis, sides, volumes) = parts.pop(best)
+        parts += [[side, v, axes | {axis}, None] for side, v in zip(sides, volumes)]
+    if len(parts) == 1:
+        return ()
+    try:
+        points = [part[0].reshape(-1, 3) for part in parts]
+        return tuple(p[ConvexHull(p).vertices] for p in points)
+    except QhullError:
+        return ()
+
+
+def _mesh_points(
+    mesh: urdf_types.Mesh, what: str
+) -> Tuple[np.ndarray, Tuple[np.ndarray, ...]]:
+    """Corners of the mesh's hull, and of the tighter parts if there are any."""
     path = Path(mesh.filename)
     what = f"{what}, mesh {mesh.filename!r}"
     if mesh.filename.startswith("package://"):
-        raise ValueError(
+        raise _CannotModel(
             f"{what}: unresolved package path; give URDF.load, or CollisionModel "
-            "with a URDF path, the mesh_dir that holds the package"
+            f"with a URDF path, the mesh_dir that holds the package. {MESH_HINT}"
         )
     # The parser leaves a name it cannot find as it is; never read it from the CWD.
     if mesh.filename and not path.is_absolute():
-        raise ValueError(
+        raise _CannotModel(
             f"{what}: relative path: not found from the URDF folder, leaves it "
-            "with '..', or the URDF was loaded with a relative mesh_dir"
+            f"with '..', or the URDF was loaded with a relative mesh_dir. {MESH_HINT}"
         )
     if not mesh.filename or not path.is_file():
-        raise ValueError(f"{what}: file not found")
+        raise _CannotModel(f"{what}: file not found. {MESH_HINT}")
     if path.suffix.lower() == ".stl":
         # load_mesh returns part of a cut-off ASCII file without complaint.
         data = path.read_bytes()
@@ -565,8 +847,10 @@ def _mesh_points(mesh: urdf_types.Mesh, what: str) -> np.ndarray:
                 hint = "; this format needs trimesh"
                 if path.suffix.lower() in (".dae", ".collada"):
                     hint += " and pycollada"
-        raise ValueError(f"{what}: unreadable, truncated or empty{hint}")
-    return _hull(loaded.vertices, what)
+        error = _CannotModel if hint else ValueError  # a loader is missing, or data
+        raise error(f"{what}: unreadable, truncated or empty{hint}")
+    whole = _hull(loaded.vertices, what)
+    return whole, _split(loaded.vertices, loaded.faces, whole)
 
 
 def _link_shape(link: str, element: urdf_types.Collision) -> _Shape:
@@ -574,7 +858,8 @@ def _link_shape(link: str, element: urdf_types.Collision) -> _Shape:
     pose = _rigid(element.origin.matrix, what)
     geometry = element.geometry
     if isinstance(geometry, urdf_types.Mesh):
-        return _Shape(link, pose, _mesh_points(geometry, what))
+        points, parts = _mesh_points(geometry, what)
+        return _Shape(link, pose, points, parts=parts)
     if isinstance(geometry, urdf_types.Box):
         return _Shape(
             link, pose, _CORNERS * _positive(geometry.size, (3,), f"{what}: size")

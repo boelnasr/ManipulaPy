@@ -73,6 +73,8 @@ If you want to contribute or modify the library:
 
      - ``[simulation]`` — PyBullet physics simulation
      - ``[urdf]`` — trimesh-based URDF mesh loading
+     - ``[meshes]`` — mesh files of the bundled robots, needed to simulate them
+       or check them for collisions without a repository clone
      - ``[vision]`` — OpenCV, Ultralytics/YOLO, PyTorch
      - ``[ml]`` — PyTorch + scikit-learn for learning-based components
      - ``[cuda]`` — CuPy 13.x (CUDA 12.x) for GPU acceleration
@@ -314,13 +316,8 @@ Add eyes to your robot:
    camera_config = {
        "name": "workspace_camera",
        "translation": [0.0, 0.0, 1.0],  # 1m above workspace
-       "rotation": [0, 45, 0],           # Look down at 45°
+       "rotation": [-135, 0, -90],       # Look down at 45°, towards +x
        "fov": 60,
-       "intrinsic_matrix": np.array([
-           [500, 0, 320],
-           [0, 500, 240],
-           [0, 0, 1]
-       ], dtype=np.float32),
        "distortion_coeffs": np.zeros(5, dtype=np.float32)
    }
 

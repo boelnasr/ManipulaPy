@@ -1,0 +1,3 @@
+Converted by ManipulaPy: the STL files in collision/ are derived from the .dae
+files of the same name in this folder, as binary STL with every triangle, not
+simplified. The licence of this folder applies to them too.

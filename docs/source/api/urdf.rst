@@ -79,6 +79,108 @@ Set ``check_meshes=False`` to skip file checks. The validator checks file
 existence without loading geometry. A missing collision mesh is a simulation
 error. A missing visual mesh is a warning.
 
+Model self-check
+^^^^^^^^^^^^^^^^
+
+The checks above read only the data in the file. ``check_model=True``, or
+``--check-model`` on the command line, also checks what ManipulaPy computes from
+it.
+
+.. code-block:: python
+
+   report = robot.validate_physics(check_model=True)
+
+It builds the default model and compares it at 10 joint positions: zero and 9
+fixed random ones within the limits. Where a limit is missing or invalid, it
+uses ±π rad or ±0.5 m. The references use only ``link_fk``, central differences
+and the inertials of the URDF; for velocity-dependent forces they use the
+computed mass matrix, which is itself compared. Gravity is ``[0, 0, -9.81]``. Everything runs in
+NumPy float64. The active backend and ``robot.cfg`` do not change.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Comparison
+     - Code of the error
+     - Relative tolerance
+   * - End-effector pose with ``link_fk``
+     - ``model_pose_mismatch``
+     - 1e-9
+   * - Space and body Jacobian with central differences
+     - ``model_jacobian_mismatch``
+     - 1e-6
+   * - Mass matrix with the sum of J\ :sup:`T` G J over the links, and its symmetry
+     - ``model_mass_matrix_mismatch``
+     - 1e-6, symmetry 1e-10
+   * - Mass matrix is positive definite
+     - ``model_mass_matrix_not_positive_definite``
+     -
+   * - Gravity torques with the change of potential energy
+     - ``model_gravity_mismatch``
+     - 1e-6
+   * - Coriolis and centrifugal forces with the change of the mass matrix
+     - ``model_velocity_force_mismatch``
+     - 1e-6
+   * - Forward dynamics returns the accelerations given to inverse dynamics
+     - ``model_dynamics_roundtrip``
+     - 1e-6
+
+Two findings are warnings:
+
+``model_mass_left_out``
+   Links behind other moving joints are not in the model, for example the
+   fingers of a turning gripper. The warning names them and their mass in kg.
+   Torques are too small by what they weigh.
+
+``model_ill_conditioned``
+   The condition number of the mass matrix exceeds 1e8, so forward dynamics is
+   numerically unreliable. The bundled robots stay below 1e5.
+
+``model_check_skipped`` is information. It says which comparison did not run
+and why: for example a robot without mass data gets only the kinematics. If the
+default tip is behind a mimic joint, the motion of that joint is not compared.
+
+What it does not prove:
+
+- It shows that the computation agrees with the URDF. It does not show that the
+  URDF agrees with the real robot.
+- Only the default model is checked, not a model for another ``tip_link``.
+- Tip wrenches are not checked.
+- Only the NumPy backend is checked.
+
+Plausibility warnings
+^^^^^^^^^^^^^^^^^^^^^
+
+These findings are always warnings, so ``report.valid`` and strict mode are not
+affected.
+
+``suspicious_units``
+   A joint offset, or the collision geometry of a link, is 10 m or longer. This
+   usually means millimetres.
+``suspicious_mesh_scale``
+   The scale of a visual or collision mesh is negative (mirrored) or not uniform,
+   or a visual mesh has a zero scale.
+``com_outside_geometry``
+   The centre of mass lies outside the bounding box of the link's collision
+   geometry by more than half of the box diagonal and 20 mm.
+``inertia_too_large``, ``inertia_too_small``
+   The largest principal moment divided by ``m * r**2``, with ``r`` half the box
+   diagonal, is above 2 or below 0.01. The first also finds some tensors given
+   about a point other than the centre of mass.
+``home_pose_collision``
+   Two links that :class:`~ManipulaPy.collision.CollisionModel` checks overlap
+   with all joints at 0, or at the limit nearest to 0. Pairs that also overlap in
+   all of 100 random configurations are taken to be built that way. Shallow
+   overlaps are not reported: a ball of 0.8 times the inner radius of the thinner
+   hull must fit into both.
+
+Primitive shapes are always judged. Meshes are judged, and the home pose is
+checked, only with ``load_collision_meshes=True``; the command line does not set
+it. A link with a shape that cannot be read is not judged. With the collision
+meshes loaded, the bundled iiwa 14 files give ``inertia_too_small`` for link 2
+(4.5 kg, largest moment 0.00042 kg m\ :sup:`2`) and ``inertia_too_large`` for
+link 7 (0.354 kg, 0.0109 kg m\ :sup:`2`).
+
 Each moving body needs positive mass. Links fixed to the body can supply it.
 An empty fixed frame is allowed. A positive mass requires an inertia tensor
 with positive principal moments. The largest moment may exceed the sum of
@@ -136,12 +238,22 @@ All three accept ``tip_link`` and ``strict``. The tip is chosen as follows:
   whose chain from the root contains at least one actuated joint, ManipulaPy
   picks the first by sorted name. A leaf attached to the base by fixed joints
   only, such as a UR5 ``base`` frame, never qualifies. Leaves without mimic
-  joints on their chain are preferred, so a Panda defaults to
-  ``panda_leftfinger``. When several preferred leaves qualify, a
-  ``UserWarning`` names them once per URDF object. If every leaf is behind a
-  mimic joint (Robotiq 2F grippers, xArm6 with gripper), the first by name is
-  still used, and every conversion of it emits a ``UserWarning`` that the
-  model holds those mimic joints at 0. With ``strict=True`` it raises
+  joints on their chain are preferred.
+- **Grippers.** The default chain stops where a gripper begins. A Panda ends
+  at ``panda_hand`` with 7 joints. The gripper's base is the parent link of a
+  sliding joint that drives mimic joints, if behind that link there are only this
+  joint, its mimic joints and fixed joints, one mimic joint sits beside it
+  (the second jaw), and the chain to the link still has an actuated joint. A
+  parallel linkage with further joints behind it is therefore not cut, and a
+  gripper without an arm keeps its joint. A gripper with turning fingers stays
+  on the chain: an xArm6 with gripper has 7 joints, the last one its gripper. A last arm joint with
+  a mimic partner beside it and nothing else behind looks like a gripper too;
+  pass ``tip_link`` for such a robot.
+- When several preferred tips remain, a ``UserWarning`` names them once per
+  URDF object. The fingers of one gripper count as one tip. A default tip
+  behind a mimic joint (Robotiq 2F grippers, xArm6 with gripper) is still
+  used, and every conversion of it emits a ``UserWarning`` that the model
+  holds those mimic joints at 0. With ``strict=True`` it raises
   ``ValueError`` instead. Pass ``tip_link`` to choose a tip explicitly.
 
 Only the actuated, non-mimic joints on the chain from the root to the tip
@@ -150,7 +262,10 @@ become columns, in chain order. ``S_list``, ``B_list``, ``omega_list``,
 entry per chain joint. A joint's ``G_list`` entry and its CoM frame in
 ``Mlist_per_link`` describe its child link together with every link fixed
 below it (a flange, tool or payload), merged by the parallel-axis theorem;
-links behind another moving joint, such as gripper fingers, are not included.
+links behind another moving joint are not included. One exception: with the
+default tip, the last joint's body also carries the gripper, as it stands with
+all joints at 0 (a closed Panda hand). With an explicit ``tip_link`` such as
+``"panda_hand"`` the fingers are left out.
 ``params["joint_names"]`` lists those joints in column order::
 
    panda = URDF.load(get_robot_urdf("panda"))

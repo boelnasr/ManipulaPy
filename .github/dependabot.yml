@@ -30,7 +30,7 @@ updates:
       # The project is installed with --no-deps, so a lock must never move
       # numba past the bound pyproject.toml declares (see the "/" entry).
       - dependency-name: "numba"
-        versions: [">=0.68"]
+        versions: [">=0.69"]
       # torch pins its CUDA wheels exactly (torch 2.15.0 requires
       # cuda-toolkit==13.2.2), so they move only with torch via gen.sh.
       - dependency-name: "cuda-toolkit"
@@ -38,10 +38,10 @@ updates:
       # The regression locks keep an older NumPy on purpose to cover the
       # supported range, and NumPy 2.5 needs Python 3.12. NumPy moves via gen.sh.
       - dependency-name: "numpy"
-      # llvmlite must match numba: numba 0.67 requires llvmlite <0.50. Raise this
+      # llvmlite must match numba: numba 0.68 requires llvmlite <0.51. Raise this
       # together with the numba bound above.
       - dependency-name: "llvmlite"
-        versions: [">=0.50"]
+        versions: [">=0.51"]
       # contourpy 1.4 needs Python 3.12, and some locks still cover 3.11. The
       # locks for newer Pythons move via gen.sh.
       - dependency-name: "contourpy"
@@ -68,4 +68,4 @@ updates:
       # and 1.5.0). Raising this bound is a deliberate release decision, not a
       # routine bump.
       - dependency-name: "numba"
-        versions: [">=0.68"]
+        versions: [">=0.69"]

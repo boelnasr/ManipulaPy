@@ -3590,9 +3590,7 @@ def test_calculate_derivatives_dispatches_through_active_backend(monkeypatch):
 class _PathPlanningSpyBackend(NumpyBackend):
     """NumPy delegate recording primitives used by the migrated planning paths.
 
-    ``stack`` is the tell-tale of the functional trajectory rebuild in
-    ``_apply_collision_avoidance_cpu`` (the pre-migration code mutated rows in
-    place and never stacked); ``asarray`` and ``to_numpy`` mark the backend
+    ``asarray`` and ``to_numpy`` mark the backend
     and host-boundary conversions the pre-migration ``np.array``/``.tolist``
     and in-place code never made.
     """
@@ -3668,30 +3666,26 @@ class _RecordingCollideOnceChecker:
 
 
 def test_collision_avoidance_cpu_default_backend_parity():
-    """Default NumPy keeps the one-step gradient nudge, shape and float32 dtype."""
+    """A colliding start is not moved; shape and float32 dtype are kept."""
     planner = _cpu_trajectory_planner()
     planner.collision_checker = _CollideOnceChecker()
     planner.potential_field = _ConstantGradientField()
     traj_pos = np.array([[0.0, 0.0], [1.0, 1.0]], dtype=np.float32)
 
-    result = planner._apply_collision_avoidance_cpu(
-        traj_pos, np.array([0.0, 0.0], dtype=np.float32)
-    )
+    rates = np.zeros_like(traj_pos)
+    result, _, _ = planner._apply_collision_avoidance_cpu(traj_pos, rates, rates, 1.0)
 
-    # Row 0 collides once: q -= 0.01 * ones. Row 1 never collides -> unchanged.
-    expected = np.array([[-0.01, -0.01], [1.0, 1.0]], dtype=np.float32)
-    np.testing.assert_allclose(result, expected, atol=1e-6)
+    expected = np.array([[0.0, 0.0], [1.0, 1.0]], dtype=np.float32)
+    np.testing.assert_array_equal(result, expected)
     assert result.shape == traj_pos.shape
     assert result.dtype == np.float32
 
 
 def test_collision_avoidance_cpu_dispatches_through_active_backend(monkeypatch):
-    """The CPU collision path rebuilds via stack and crosses the host boundary.
+    """The CPU collision path crosses the host boundary and asks no field.
 
-    Beyond routing, this locks the host boundary (fix): the row and the goal are
-    both converted before the host potential field / collision checker see them,
-    and those host modules only ever receive ``np.ndarray`` (never a
-    backend-native array), so the gradient update happens entirely on the host.
+    The host collision checker only ever receives ``np.ndarray`` (never a
+    backend-native array).
     """
     planner = _cpu_trajectory_planner()
     checker = _RecordingCollideOnceChecker()
@@ -3702,18 +3696,40 @@ def test_collision_avoidance_cpu_dispatches_through_active_backend(monkeypatch):
     spy = _PathPlanningSpyBackend()
     monkeypatch.setattr(be, "_active", spy)
 
-    planner._apply_collision_avoidance_cpu(
-        traj_pos, np.array([0.0, 0.0], dtype=np.float32)
+    planner._apply_collision_avoidance_cpu(traj_pos, traj_pos, traj_pos, 1.0)
+
+    # The trajectory crosses the host boundary via to_numpy.
+    assert "to_numpy" in spy.calls
+    # No sample is moved, so the potential field is not asked.
+    assert not field.arg_types
+    # The collision checker only ever sees NumPy rows.
+    assert checker.arg_types and all(t is np.ndarray for t in checker.arg_types)
+
+
+def test_collision_avoidance_cpu_searches_on_the_host(monkeypatch):
+    """The search for a detour hands the checker NumPy arrays only."""
+
+    class BlockedMiddle(_RecordingCollideOnceChecker):
+        def check_collision(self, q):
+            super().check_collision(q)
+            return bool(np.linalg.norm(q - 0.5) < 0.1)
+
+    planner = _cpu_trajectory_planner()
+    planner.joint_limits = np.array([[-2.0, 2.0]] * 2, dtype=np.float32)
+    checker = planner.collision_checker = BlockedMiddle()
+    planner.potential_field = _RecordingGradientField()
+    traj_pos = np.linspace([0.0, 0.0], [1.0, 1.0], 51, dtype=np.float32)
+    rates = np.zeros_like(traj_pos)
+    monkeypatch.setattr(be, "_active", _PathPlanningSpyBackend())
+
+    positions, _, _ = planner._apply_collision_avoidance_cpu(
+        traj_pos, rates, rates, 1.0
     )
 
-    assert "stack" in spy.calls
-    # The goal plus each of the two rows cross the host boundary via to_numpy.
-    assert spy.calls.count("to_numpy") >= 3
-    # The host potential field only ever receives NumPy for q and q_goal.
-    assert field.arg_types
-    assert all(q is np.ndarray and g is np.ndarray for q, g, _ in field.arg_types)
-    # The collision checker likewise only ever sees NumPy rows.
-    assert checker.arg_types and all(t is np.ndarray for t in checker.arg_types)
+    assert positions.dtype == np.float32 and positions.shape == traj_pos.shape
+    assert np.linalg.norm(positions - 0.5, axis=1).min() >= 0.1
+    assert all(t is np.ndarray for t in checker.arg_types)
+    assert not planner.potential_field.arg_types
 
 
 def test_collision_avoidance_cpu_empty_trajectory_returns_empty():
@@ -3727,8 +3743,8 @@ def test_collision_avoidance_cpu_empty_trajectory_returns_empty():
     planner.potential_field = _ConstantGradientField()
     traj_pos = np.zeros((0, 2), dtype=np.float32)
 
-    result = planner._apply_collision_avoidance_cpu(
-        traj_pos, np.array([0.0, 0.0], dtype=np.float32)
+    result, _, _ = planner._apply_collision_avoidance_cpu(
+        traj_pos, traj_pos, traj_pos, 1.0
     )
 
     assert result.shape == (0, 2)
@@ -3755,8 +3771,9 @@ def test_plan_trajectory_gradient_host_boundary_parity():
 
     result = planner.plan_trajectory([0.0, 0.0], [1.0, 2.0], [(0.5, 0.5)])
 
-    # The checker never clears, so all 10 gradient steps of -0.01 * ones run.
-    np.testing.assert_allclose(result[0], [-0.1, -0.1], atol=1e-6)
+    # The checker never clears, so all 10 gradient steps of -0.01 * ones run,
+    # except on the start, which a collision report does not move further.
+    np.testing.assert_allclose(result[0], [-0.01, -0.01], atol=1e-6)
     np.testing.assert_allclose(result[-1], [0.9, 1.9], atol=1e-6)
     assert isinstance(result[0], list)
 
@@ -5052,3 +5069,27 @@ def test_cupy_backend_planner_cpu_path_reads_a_hand_built_cupy_robot(
         np.testing.assert_allclose(
             cp.asnumpy(forward[key]), expected_forward[key], atol=1e-6
         )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("torch", marks=requires_torch),
+        pytest.param("jax", marks=requires_jax),
+        "cupy",
+    ],
+)
+def test_urdf_data_is_numpy_under_every_backend(name):
+    """A URDF loads, as host data, whichever backend is active."""
+    from ManipulaPy.ManipulaPy_data import get_robot_urdf
+    from ManipulaPy.urdf import URDF
+
+    if name == "cupy":
+        _native_cupy()
+    path = get_robot_urdf("ur5")
+    expected = URDF.load(path)._extract_screw_axes()["B_list"]
+    with be.use_backend(name):
+        loaded = URDF.load(path)._extract_screw_axes()["B_list"]
+
+    assert type(loaded) is np.ndarray
+    np.testing.assert_allclose(loaded, expected, atol=1e-6)

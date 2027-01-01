@@ -1,0 +1,18 @@
+robotiq_isaacsim_assets
+
+Mass properties of the Robotiq 2F-140 by Robotiq, from its repository
+https://github.com/robotiq/isaacsim_assets, commit
+e06a104a4f0f34540ef3bab7e55526d64ac3604c, folder grippers/Robotiq_2F_140.
+Copyright (c) 2026, ROBOTIQ.
+
+The asset declares CC-BY-4.0 and ships the licence text as
+PACKAGE-LICENSES/LICENSE, which is LICENSE here:
+https://creativecommons.org/licenses/by/4.0/
+The material comes without warranties, see section 5 of the licence. The LICENSE
+at the root of the repository is BSD-3-Clause and covers its other content.
+
+The files in payloads/ are unchanged. ManipulaPy_data/robotiq/robotiq_2f_140.urdf
+has their values for the nine body links and the Flat_Overmolded fingertips,
+changed: moved from Robotiq's base frame into ManipulaPy's link frames, principal
+axes written as tensors, fingertips on the *_inner_finger_pad links, numbers
+rounded.

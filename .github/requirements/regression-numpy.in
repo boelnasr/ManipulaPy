@@ -1,0 +1,2 @@
+# The 3.11 to 3.13 regression locks stay on an older NumPy on purpose, to test the supported range; a complete regeneration (-U) would otherwise move them to the newest one.
+numpy==2.2.6

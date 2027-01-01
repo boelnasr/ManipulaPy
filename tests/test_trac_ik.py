@@ -7,6 +7,8 @@ Copyright (c) 2025 Mohamed Aboelnasr
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
 """
 
+import subprocess
+import sys
 import threading
 import unittest
 from collections import deque
@@ -16,6 +18,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 
 from ManipulaPy.kinematics import SerialManipulator
+from ManipulaPy.kinematics.ik_helpers import _tip_jacobian
 from ManipulaPy.trac_ik import TracIKSolver, trac_ik_solve
 
 
@@ -218,6 +221,28 @@ class TestInitialGuesses(unittest.TestCase, _RobotFixtureMixin):
         )
         # Always adds workspace heuristic + midpoint + zero + flipped
         self.assertGreaterEqual(len(guesses), 1)
+
+    def test_guesses_differ_with_symmetric_limits(self) -> None:
+        """Symmetric limits put midpoint, zero and flipped midpoint together."""
+        guesses = self.solver._generate_initial_guesses(
+            self.T_desired, None, num_restarts=5
+        )
+        self.assertEqual(len(guesses), 5)
+        for i, guess in enumerate(guesses):
+            for other in guesses[:i]:
+                self.assertFalse(np.allclose(guess, other), f"guess {i} repeats")
+
+    def test_repeated_guess_stays_with_infinite_limits(self) -> None:
+        """No random configuration can be drawn from an infinite range."""
+        solver = TracIKSolver(
+            fk_func=lambda q: np.eye(4),
+            jacobian_func=lambda q: np.zeros((6, 1)),
+            joint_limits=[(-np.inf, np.inf)],
+            n_joints=1,
+        )
+        theta, success, _ = solver.solve(np.eye(4), np.zeros(1), num_restarts=1)
+        self.assertTrue(success)
+        np.testing.assert_array_equal(theta, [0.0])
 
 
 # =====================================================================
@@ -478,6 +503,116 @@ class TestSQPSolver(unittest.TestCase, _RobotFixtureMixin):
         # SQP objective returns 1e10 when stopped, so it won't converge
         self.assertFalse(success)
 
+    def test_sqp_gradient_matches_finite_difference(self) -> None:
+        """The gradient handed to SLSQP must point up the objective."""
+        from scipy.optimize import approx_fprime, minimize
+
+        robot = self.robot
+        # The gradient needs the Jacobian of the end-effector point.
+        solver = TracIKSolver(
+            fk_func=self.solver.fk_func,
+            jacobian_func=lambda th: _tip_jacobian(
+                robot.jacobian(th, frame="space"),
+                robot.forward_kinematics(th, frame="space")[:3, 3],
+            ),
+            joint_limits=robot.joint_limits,
+            n_joints=6,
+        )
+        seen = {}
+
+        def spy(fun, x0, **kwargs):
+            seen["gradient"] = kwargs["jac"](x0)
+            seen["numeric"] = approx_fprime(x0, fun, 1e-7)
+            return minimize(fun, x0, **kwargs)
+
+        with patch("scipy.optimize.minimize", spy):
+            # A long timeout keeps the objective from returning its 1e10 stop value.
+            solver._sqp_solver(
+                self.T_desired, np.zeros(6), 1e-4, 1e-4, 600.0, threading.Event()
+            )
+
+        np.testing.assert_allclose(seen["gradient"], seen["numeric"], atol=1e-4)
+
+
+# =====================================================================
+# Time split between the DLS guesses and the SQP fallback
+# =====================================================================
+class TestTimeSplit(unittest.TestCase, _RobotFixtureMixin):
+    """Failing DLS guesses must leave SQP its share of the timeout."""
+
+    def test_sqp_runs_after_dls_used_its_whole_budget(self) -> None:
+        """With a fake clock, SQP gets the 20% the DLS phase does not use."""
+        solver = self._make_solver()
+        T_desired, _ = self._reachable_target()
+        clock = [0.0]
+        dls_budgets, sqp_budgets = [], []
+
+        def dls(T, guess, eomg, ev, timeout, stop_event, max_perturbations=3):
+            dls_budgets.append(timeout)
+            clock[0] += timeout + 1e-4  # a guess stops just after its budget
+            return guess, False, 1.0
+
+        def sqp(T, theta0, eomg, ev, timeout, stop_event):
+            sqp_budgets.append(timeout)
+            return theta0, False, 1.0
+
+        with (
+            patch("ManipulaPy.kinematics.trac_ik.time.perf_counter", lambda: clock[0]),
+            patch.object(solver, "_dls_solver", dls),
+            patch.object(solver, "_sqp_solver", sqp),
+        ):
+            solver.solve(T_desired, timeout=1.0)
+
+        self.assertEqual(len(sqp_budgets), 1)
+        self.assertGreater(sqp_budgets[0], 0.19)
+        self.assertLessEqual(sum(dls_budgets), 0.8)
+
+    def test_short_timeout_goes_to_dls(self) -> None:
+        """A share too short for SQP must not be taken from DLS."""
+        solver = self._make_solver()
+        T_desired, _ = self._reachable_target()
+        for timeout in (0.01, 0.04, 0.05, 0.06):
+            clock = [0.0]
+
+            def dls(T, guess, eomg, ev, budget, stop_event, max_perturbations=3):
+                clock[0] += budget + 1e-4
+                return guess, False, 1.0
+
+            with (
+                patch(
+                    "ManipulaPy.kinematics.trac_ik.time.perf_counter",
+                    lambda: clock[0],
+                ),
+                patch.object(solver, "_dls_solver", dls),
+                patch.object(solver, "_sqp_solver") as sqp,
+            ):
+                solver.solve(T_desired, timeout=timeout)
+
+            sqp.assert_not_called()
+            self.assertGreater(clock[0], min(0.9 * timeout, timeout - 0.0051))
+
+    def test_scipy_is_loaded_before_the_clock_starts(self) -> None:
+        """The first SQP call must not spend the timeout on importing SciPy."""
+        # A fresh interpreter, because this process has SciPy loaded already.
+        script = """
+import sys
+import numpy as np
+from ManipulaPy.kinematics import trac_ik
+
+clock = trac_ik.time.perf_counter
+loaded = []
+trac_ik.time.perf_counter = lambda: (
+    loaded.append("scipy.optimize" in sys.modules), clock())[1]
+solver = trac_ik.TracIKSolver(
+    lambda q: np.eye(4), lambda q: np.zeros((6, 1)), [(-1.0, 1.0)], 1)
+solver.solve(np.eye(4), timeout=0.01)
+sys.exit(0 if loaded[0] else 1)
+"""
+        run = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
+
 
 # =====================================================================
 # _default_error_func — all three branches
@@ -557,6 +692,36 @@ class TestDefaultErrorFunc(unittest.TestCase, _RobotFixtureMixin):
         T_des[:3, :3] = np.array([[-1, 0, 0], [0, 1, 0], [0, 0, -1.0]])
         V_err, rot_err, trans_err = self.solver._default_error_func(T_curr, T_des)
         self.assertAlmostEqual(rot_err, np.pi, places=3)
+
+    def test_rotation_error_near_the_target_on_tpu(self) -> None:
+        """TPU kinematics leave the trace about 1e-8 off.
+
+        arccos turns that into 1.5e-4 rad, above the default ``eomg``, so a
+        solved pose was reported as a failure.
+        """
+        angle = 5e-5
+        T_curr = np.eye(4)
+        T_curr[:2, :2] = [[1, angle], [-angle, 1]]  # cos(angle) = 1 - 1.25e-9
+        T_curr[2, 2] -= 2e-8
+        on_tpu = "ManipulaPy.kinematics.ik._is_jax_on_tpu"
+        with patch(on_tpu, return_value=True):
+            _, rot_err, _ = self.solver._default_error_func(T_curr, np.eye(4))
+        self.assertAlmostEqual(float(rot_err), angle, places=8)
+
+    def test_half_turn_error_points_the_short_way(self) -> None:
+        """Just short of a half turn in -z, the error must not point to +z.
+
+        A joint limited to [-pi, 0] was pushed against its limit.
+        """
+        angle = -np.pi + 5e-7
+        T_des = np.eye(4)
+        T_des[:2, :2] = [
+            [np.cos(angle), -np.sin(angle)],
+            [np.sin(angle), np.cos(angle)],
+        ]
+        V_err, rot_err, _ = self.solver._default_error_func(np.eye(4), T_des)
+        np.testing.assert_allclose(V_err[:3], [0, 0, angle], atol=1e-6)
+        self.assertAlmostEqual(float(rot_err), -angle, places=6)
 
 
 # =====================================================================

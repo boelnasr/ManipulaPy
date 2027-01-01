@@ -325,7 +325,8 @@ online, **TPU Colab Contract** runs on the push to `main` and again on the tag
 ([C.6](#c6-trigger-a-run)), so `tpu-axes-passed` lands on the released commit
 (the release tag points at main's merge commit). Wait for it in step 3 (about
 45 minutes). If Colab failed to assign a TPU, re-run `tpu-colab.yml` on `main`
-(`gh workflow run tpu-colab.yml --ref main`) before creating the release. Attach
+(`gh workflow run tpu-colab.yml --ref main`) before creating the release. That
+run tests the head of `main`, so the head must still be the release commit. Attach
 the `tpu-colab-<sha>-<attempt>` log to the GitHub Release: Actions keeps logs
 and artifacts for at most 90 days. A failed, skipped or missing Colab run
 blocks `publish.yml`.
@@ -512,8 +513,9 @@ anything under `.github/`.
 
 When the runner can't be used, run the driver yourself as the user that holds
 the credential (`gha-colab`, set up in C.1–C.3), on the full SHA of the
-reviewed release commit. This gives no GitHub check. The commands match the
-workflow's run step. Start from your admin shell: `gha-colab` has no `sudo`, so
+reviewed release commit. This gives no GitHub check, so the TPU gate of
+`publish.yml` still fails until `tpu-colab.yml` passes on the release commit.
+The commands match the workflow's run step. Start from your admin shell: `gha-colab` has no `sudo`, so
 if you are still in its shell after C.3, skip the first line.
 
 ```bash
@@ -522,7 +524,8 @@ SHA=<full 40-character SHA of the reviewed release commit>
 git clone --quiet https://github.com/boelnasr/ManipulaPy.git "tpu-$SHA"
 cd "tpu-$SHA" && git checkout --quiet "$SHA"
 LOG="$HOME/$(date -u +%F)-${SHA:0:7}-v5e.log"
-COLAB_CLI_REQUEST_TIMEOUT=1200 timeout --signal=INT --kill-after=2m 60m \
+COLAB_CLI_REQUEST_TIMEOUT=1200 COLAB_CLI_PUBLIC_API=1 \
+  timeout --signal=INT --kill-after=2m 60m \
   colab --auth adc run --tpu v5e1 --timeout 900 \
   scripts/run_tpu_contract_colab.py "$SHA" 2>&1 | tee "$LOG"
 grep -a '^RESULT:' "$LOG" | tail -n 1   # must be RESULT: PASS (...)
@@ -547,7 +550,7 @@ only documentation changed in between:
 
 ```bash
 SHA=<the same full SHA>   # set in the gha-colab shell, not in this one
-git diff --name-only "$SHA" v1.5.0   # only docs/ files and CHANGELOG.md
+git diff --name-only "$SHA" v<VERSION>   # only docs/ files and CHANGELOG.md
 ```
 
 Anything else in that list means the code changed after the TPU run, and the

@@ -7,6 +7,164 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.3] — 2027-01-01
+
+**Some defaults change.** A Franka Panda loads with 7 joints instead of 8, a camera's
+`rotation` is used, camera depth is in metres, and a joint trajectory that would collide
+with the robot itself goes around the collision. Read "Changed" and "Fixed" before you
+update.
+
+### Added
+- **Robotiq 2F-140 mass data** from Robotiq (CC BY 4.0) for all its links, 0.892 kg
+  instead of the incomplete 0.364 kg; the coupling is not included.
+- **Model self-check.** `robot.validate_physics(check_model=True)` and
+  `manipulapy-validate-urdf --check-model` compare the computed pose, Jacobian, mass
+  matrix, gravity torques, velocity-dependent forces and forward dynamics of the default
+  model with references made from the URDF alone. It also warns about mass behind other
+  moving joints, which the model leaves out, and about a badly conditioned mass matrix.
+  It shows that the computation agrees with the URDF, not that the URDF agrees with the
+  real robot.
+- **Meshes for a PyPI install.** `pip install "ManipulaPy[meshes]"` installs the new
+  data package `manipulapy-meshes` with the mesh files of the bundled robots, about
+  55 MB. Until now only a clone of the repository had them. The meshes are not under
+  ManipulaPy's licence: Apache-2.0, BSD-3-Clause, BSD-2-Clause or zlib, per robot.
+  Messages about a missing mesh name this command. Both packages have to be in the same
+  `site-packages` folder.
+- **Torque limits from the URDF.** `URDFToSerialManipulator.get_torque_limits()` returns
+  `(-effort, effort)` for each joint of the chain, for example for
+  `MPCController(torque_limits=...)`. An unknown effort (missing, zero, negative or not
+  finite) raises `ValueError`. Controllers do not use the limits unless you pass them.
+- **URDF validation warns about implausible models:** `suspicious_units`,
+  `suspicious_mesh_scale`, `com_outside_geometry`, `inertia_too_large`,
+  `inertia_too_small` and `home_pose_collision`. They are warnings, so `valid` and strict
+  mode do not change, but `--fail-on-warning` can now fail. Mesh sizes and the home pose
+  are checked only with `load_collision_meshes=True`. With it, links 2 and 7 of both
+  iiwa 14 files get a warning for their published inertia.
+
+### Changed
+- The package contains the licence texts of the vendor files that the robot data comes
+  from. Building it from source needs setuptools 77.0.3 or newer.
+- **numba 0.68 is supported.** The bound is now `numba>=0.60,<0.69`.
+- **Long trajectories are faster on the CPU** (measured with 1,000 samples on UR5,
+  iiwa14, Panda and xArm6): `inverse_dynamics_trajectory` about 95 to 100 times on the
+  NumPy and CuPy backends, and the self-collision check in `joint_trajectory` about 2 to
+  18 times. The results are the same.
+- **A Franka Panda loads with 7 joints, not 8.** The default tip is now `panda_hand`
+  instead of `panda_leftfinger`: the chain stops where a gripper begins. Scripts that pass
+  8 joint values, limits or gains to a default Panda model must pass 7. Grippers on
+  your own robots are treated the same way if a sliding joint drives them and a mimic joint
+  moves the second jaw; other bundled robots do not change. The way back for a Panda:
+  `tip_link="panda_leftfinger"`. The default dynamics model carries the
+  whole gripper as it stands with all joints at 0. Before, a Panda left out its right
+  finger (29 g). `tip_link="panda_hand"` leaves out both fingers, as before.
+- **A camera's `rotation` is now used: `translation` and `rotation` are its pose in the
+  world.** The camera looks along its own +Z, with +X right and +Y down in the image, so
+  `[180, 0, 0]` looks straight down. Before, every camera looked at `[0, 0, 0.5]` and
+  `rotation` was ignored when rendering. This affects every camera configuration with a
+  `rotation`, `[0, 0, 0]` included. To get the old view back, remove `rotation` from the
+  `camera_configs` entry (from a copy, if `stereo_configs`, which require it, share the
+  dict). Without `rotation`, `extrinsic_matrix` now holds the rotation of that view
+  instead of the identity, for OpenCV devices too; with neither `translation` nor
+  `rotation` it is still the identity. A camera moved after construction, through
+  `vision.cameras[i]["translation"]`, keeps its rotation and no longer turns to that point.
+- **The default camera is 2 m above the origin and looks down.** Before, it was at the
+  origin, where its view was undefined.
+- **An invalid trajectory duration raises `ValueError`**, on CPU and CUDA. `Tf` must be
+  finite and greater than zero in `joint_trajectory`, `batch_joint_trajectory`,
+  `cartesian_trajectory`, `CubicTimeScaling`, `QuinticTimeScaling` and the
+  `optimized_*trajectory_generation*` functions. Before, zero, negative or NaN durations
+  could silently return the goal. `trajectory_cpu_fallback` no longer returns the start
+  configuration for `Tf <= 0`. A traced duration, inside `jax.jit` or `torch.func`, is
+  not checked.
+- **KUKA iiwa torque limits are the values KUKA publishes.** `iiwa7.urdf` and
+  `iiwa14.urdf` had 300 Nm on every joint, `lbr_iiwa_14_r820.urdf` had 0. The iiwa 7 has
+  176, 176, 110, 110, 110, 40 and 40 Nm, the iiwa 14 has 320, 320, 176, 176, 110, 40 and
+  40 Nm. `Simulation` clips motor torques to them.
+- **Cameras without an `intrinsic_matrix` get one that matches `fov`** and the 640x480
+  frame. The default camera used fx = fy = 500 instead of 415.7, and a custom
+  configuration got the identity matrix, so the x and y of obstacles were wrong. A
+  matrix you supply is kept; one that disagrees with `fov` logs a warning.
+- **`CollisionChecker` checks the collision geometry of the URDF** with `CollisionModel`,
+  not bounding boxes: convex hulls of `<collision>` meshes and exact primitives. Link
+  pairs that overlap in all 200 sampled configurations are not checked. Without collision
+  geometry it raises `ValueError`, and the planner logs that collision checking is OFF.
+- **`joint_trajectory` goes around self-collisions.** It used to move single samples, so
+  positions no longer matched velocities and accelerations. Now, if a sample collides, it
+  returns a detour found by `plan_motion`, with the same start, goal, `Tf` and `N`, at
+  rest at both ends, and logs a warning. The detour does not follow the cubic or quintic
+  profile and can move faster, so check your velocity and acceleration limits. If the
+  start or goal collides, the search finds no path within 10 s, or `N` is too small for the
+  detour, the requested trajectory is returned and the warning says why.
+
+### Fixed
+- **Stereo rectification had the wrong baseline sign.**
+  `compute_stereo_rectification_maps` treated the camera poses as world-to-camera
+  transforms. With the right camera at the left camera's +X, points came out with
+  negative depth and mirrored x and y. The 10 m depth limit of
+  `disparity_to_pointcloud` now takes effect.
+- **Fewer false self-collisions.** `CollisionModel` used one convex hull per mesh, which
+  filled the hollows of arm links. A mesh with hollows now gets up to four hulls, which
+  still hold its surface, and the inside of a closed mesh. This also changes
+  `CollisionChecker` and plans that use `is_valid`: some poses that were blocked are now
+  free. Hulls can still fill part of a hollow. Loading takes longer.
+- **`Vision.capture_image` returns depth in metres.** With near 0.1 m and far 5 m, an
+  object at 1 m read 4.6 m. Obstacle positions and clusters change, so check every
+  `depth_threshold` and clustering `eps` that you tuned on the old values.
+- **`Vision.detect_obstacles` ignores background**, which `capture_image` reports as
+  exactly the camera's `far`. Depth beyond `far` in your own images is kept.
+- **`Vision` uses the `physics_client` it was given.** It always used client 0.
+- **Trajectories with `N=1`** return the start at rest. `cartesian_trajectory` raised
+  `ZeroDivisionError`; `joint_trajectory` and `batch_joint_trajectory` returned NaN on
+  the CPU and a non-zero acceleration on CUDA.
+- **`get_serial_manipulator()` and `get_manipulator_dynamics()`** of
+  `URDFToSerialManipulator` use its `tip_link` and `strict`. A Panda loaded with
+  `tip_link="panda_link8"` gave 8 joint columns instead of 7.
+- **URDF validation rejects unexpanded Xacro** in the `http://wiki.ros.org/xacro` namespace.
+- **Motion planner:** a `max_joint_step`, velocity limit or acceleration limit too small to
+  compute with, or a `sample_period` below 1e-12 s, raises `ValueError` instead of
+  `OverflowError`. Joints that hardly move along a path keep their acceleration limit.
+- **`trac_ik` solves more targets in the same time.** Its SQP fallback never ran: the
+  starts before it used up the timeout, and its gradient had the wrong sign. Start
+  configurations that coincided are replaced by random ones, so results differ. On 1000
+  reachable targets for five robots, success rose from 87 % to 93 %.
+- **`trac_ik` on a TPU** could report a failure for a pose it had solved: rounding in the
+  rotation error exceeded the default tolerance of 1e-4 rad. CPU and GPU are not affected.
+- **`trac_ik` near a half turn** could turn a joint the wrong way, against its limit. It now
+  uses the same pose error as `iterative_inverse_kinematics`; away from a half turn the
+  results are identical.
+- **URDF files load while the CuPy backend is active.** They raised `TypeError`. URDF data
+  stays NumPy under every backend.
+- **A planner for fewer joints than the URDF has** no longer raises `ValueError`. If it
+  is the URDF's default chain and leaves out only gripper joints, such as a default Panda,
+  it checks the arm with the gripper closed and open: a pose
+  collides if it does in either. Positions in between are not checked, and neither are
+  links that only the gripper moves against each other. The planner's
+  `collision_checker.check_collision` then takes the arm joints only. Any other partial
+  chain plans without a collision check and logs that it is off.
+- **A mimic joint may follow another mimic joint.** `link_fk` and `link_fk_batch` placed
+  the links behind such a joint wrongly, and `validate_physics` reported the joint as an
+  error.
+- **`CollisionModel` loads every bundled robot of a clone** with NumPy and SciPy alone. The
+  Kinova Jaco arms and the Robotiq 2F-85 needed trimesh and pycollada; their collision
+  meshes are now STL files with the same triangles.
+- **`CollisionChecker` raises `ValueError`** for mesh vertices that are not a finite (N, 3)
+  array, and `OptimizedTrajectoryPlanning` passes the error on instead of planning without
+  collision checks.
+- **Simulation sliders keep finite joint limits beyond 2 pi.** A prismatic joint with limits
+  [10, 20] m had a slider fixed at 6.28.
+
+### Documentation
+- `paper.md` and the docs no longer claim a 40x or 3600x GPU speedup. They give the times
+  measured in `docs/benchmarks/`.
+- `control_basic_demo.py` reports the settling time after which a joint stays in the 2 %
+  band, not the first time it enters it.
+- The PyBullet viewer of `ManipulaPy.urdf` was never implemented; messages and docs say so.
+- Corrected camera, dynamics, CUDA guide and URDF examples.
+
+### CI
+- A GitHub-hosted job runs the PyBullet, trimesh, OpenCV and scikit-learn tests.
+- `draft-pdf.yml` runs when a release is published and no longer replaces its note.
+
 ## [1.5.2] — 2026-12-29
 
 **Dynamics results change for 16 bundled robot files**, because their masses and
@@ -1962,9 +2120,16 @@ When making changes, add entries under `[Unreleased]` in the appropriate categor
 
 ---
 
-[Unreleased]: https://github.com/boelnasr/ManipulaPy/compare/v1.3.2...HEAD
-[1.3.2]: https://github.com/boelnasr/ManipulaPy/compare/v1.3.1...v1.3.2
-[1.3.1]: https://github.com/boelnasr/ManipulaPy/compare/v1.3.0...v1.3.1
-[1.3.0]: https://github.com/boelnasr/ManipulaPy/compare/v1.2.0...v1.3.0
-[1.2.0]: https://github.com/boelnasr/ManipulaPy/compare/v1.1.3...v1.2.0
+[Unreleased]: https://github.com/boelnasr/ManipulaPy/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/boelnasr/ManipulaPy/compare/v1.5.2...v1.5.3
+[1.5.2]: https://github.com/boelnasr/ManipulaPy/compare/v1.5.1...v1.5.2
+[1.5.1]: https://github.com/boelnasr/ManipulaPy/compare/v1.5.0...v1.5.1
+[1.5.0]: https://github.com/boelnasr/ManipulaPy/compare/v1.4.2...v1.5.0
+[1.4.2]: https://github.com/boelnasr/ManipulaPy/compare/v1.4.1...v1.4.2
+[1.4.1]: https://github.com/boelnasr/ManipulaPy/compare/v1.4.0...v1.4.1
+[1.4.0]: https://github.com/boelnasr/ManipulaPy/compare/v1.3.2...v1.4.0
+[1.3.2]: https://github.com/boelnasr/ManipulaPy/compare/V1.3.1...v1.3.2
+[1.3.1]: https://github.com/boelnasr/ManipulaPy/compare/V1.3.0...V1.3.1
+[1.3.0]: https://github.com/boelnasr/ManipulaPy/compare/cfb158f...V1.3.0
+[1.2.0]: https://github.com/boelnasr/ManipulaPy/compare/v1.1.3...cfb158f
 [1.1.3]: https://github.com/boelnasr/ManipulaPy/releases/tag/v1.1.3

@@ -262,14 +262,15 @@ class TestTrajectoryPlanning(unittest.TestCase):
         self.urdf_path = "mock_urdf.urdf"
 
         # Mock collision checker and potential field
+        # Nothing collides: random verdicts would make the planner search for a
+        # way around a "robot" that changes between two calls.
         class MockCollisionChecker:
             def __init__(self, urdf_path=None) -> None:
-                """Initialize the mock collision checker with a fixed collision probability."""
-                self.collision_probability = 0.1  # 10% chance of collision
+                """Initialize the mock collision checker."""
 
             def check_collision(self, thetalist) -> bool:
-                """Return a random mock collision verdict."""
-                return np.random.random() < self.collision_probability
+                """Report every configuration as free."""
+                return False
 
         class MockPotentialField:
             def compute_gradient(self, q, q_goal, obstacles) -> np.ndarray:

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
-PyBullet-based URDF Visualization
+PyBullet-based URDF Visualization (not implemented)
+
+Both functions are stubs that raise. Use ``trimesh_viz``.
 
 Copyright (c) 2025 Mohamed Aboelnasr
 """
@@ -28,18 +30,18 @@ def show_pybullet(
     cfg: Optional[Union[np.ndarray, Dict[str, float]]] = None,
 ) -> None:
     """
-    Show robot using PyBullet GUI.
+    Not implemented: PyBullet needs the URDF file, which ``urdf`` does not keep.
 
-    Note: Requires URDF file path to be available.
+    Raises:
+        ImportError: pybullet is not installed.
+        NotImplementedError: Always, otherwise.
     """
     if not PYBULLET_AVAILABLE:
         raise ImportError("pybullet is required for visualization")
 
-    # This requires the original URDF file path
-    # For now, we'll use a simplified approach
     raise NotImplementedError(
-        "PyBullet visualization requires URDF file path. "
-        "Use trimesh backend or urdf.show() from URDFToSerialManipulator."
+        "PyBullet visualization is not implemented. "
+        'Install trimesh and "pyglet<2" to see the robot.'
     )
 
 
@@ -49,14 +51,16 @@ def animate_pybullet(
     loop_time: float = 3.0,
 ) -> None:
     """
-    Animate robot using PyBullet.
+    Not implemented: PyBullet needs the URDF file, which ``urdf`` does not keep.
 
-    Note: Requires URDF file path to be available.
+    Raises:
+        ImportError: pybullet is not installed.
+        NotImplementedError: Always, otherwise.
     """
     if not PYBULLET_AVAILABLE:
         raise ImportError("pybullet is required for animation")
 
     raise NotImplementedError(
-        "PyBullet animation requires URDF file path. "
-        "Use trimesh backend or urdf.animate() from URDFToSerialManipulator."
+        "PyBullet animation is not implemented. "
+        'Install trimesh and "pyglet<2" to see the robot.'
     )

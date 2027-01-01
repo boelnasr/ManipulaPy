@@ -5,7 +5,7 @@ Collision Checker Module User Guide
 
 This guide covers the :class:`ManipulaPy.potential_field.CollisionChecker` class,
 which performs geometry-based **self-collision detection** for serial manipulators
-using URDF meshes.
+using URDF collision geometry.
 
 .. note::
    **New in v1.4:** collision checking runs under every backend, but through
@@ -13,15 +13,11 @@ using URDF meshes.
    **no gradient guarantee** through this module. See the
    :doc:`Compute Backends guide <Backends>`.
 
-.. warning::
-   In this release ``CollisionChecker`` loads no shapes from a URDF, with either
-   parser backend, whether the robot uses meshes, boxes or cylinders.
-   ``check_collision()`` therefore returns ``False`` for **every**
-   configuration, and the constructor logs a warning. Do not use it as a safety
-   check. The sections below describe the intended method. Use
-   :class:`~ManipulaPy.collision.CollisionModel` instead (see
-   :doc:`its API reference <../api/collision>`); its ``is_valid`` can be given
-   to :func:`~ManipulaPy.motion_planner.plan_motion`.
+.. note::
+   ``CollisionChecker`` answers through
+   :class:`~ManipulaPy.collision.CollisionModel` (see
+   :doc:`its API reference <../api/collision>`). Use that class directly for
+   obstacles, a clearance margin, ``mesh_dir`` or other allowed pairs.
 
 .. contents:: **Quick navigation**
    :local:
@@ -30,54 +26,39 @@ using URDF meshes.
 
 .. note::
    Examples target **Python 3.11+**, **SciPy 1.13+**, and ManipulaPy's native
-   URDF parser for loading URDF meshes and building convex hulls for collision
-   tests.
+   URDF parser. Mesh files of the bundled robots come with
+   ``pip install "ManipulaPy[meshes]"`` or a repository clone; DAE meshes also
+   need ``trimesh`` and ``pycollada``.
 
 Introduction
 ------------
 
 Collision checking is essential for safe motion planning. The
-``CollisionChecker`` builds **convex-hull** approximations of each link’s collision mesh
-(falling back to the visual mesh, with a one-time warning, for links that have no collision
-geometry) and tests for pairwise overlap at a given robot configuration.
+``CollisionChecker`` replaces each ``<collision>`` mesh by one or a few convex
+hulls, keeps
+boxes, spheres and cylinders exact, and tests the shapes for overlap at a given
+robot configuration. Visual geometry is not used, and a link without collision
+geometry is not checked.
 
 Key features
 ~~~~~~~~~~~~
 
-- **Convex hull construction** from URDF mesh vertices
-- **Fast pairwise collision tests** using axis-aligned bounding boxes of the transformed hulls (conservative: may report a collision for hulls that only have overlapping boxes)
-- **Pose transforms** of hulls via forward kinematics
-- **Self-collision detection** between any two links that are not adjacent in the URDF tree
+- **Convex hulls** of the URDF collision meshes, with their ``scale`` and origin;
+  a mesh with hollows gets several, see :doc:`the API reference <../api/collision>`
+- **Exact convex distance test** (GJK) between shapes
+- **Self-collision detection** between links, by the rule below
+- **No silent pass**: the constructor raises ``ValueError`` if there is no
+  collision geometry or a mesh cannot be loaded
 
-Mathematical Background
------------------------
+Which pairs are checked
+~~~~~~~~~~~~~~~~~~~~~~~
 
-Given a robot configuration :math:`\mathbf q` (joint angles), the forward-kinematics
-function :math:`T_i(\mathbf q)\in SE(3)` returns the homogeneous transform of link *i*.
-Each link’s mesh is approximated by its convex hull :math:`H_i`. Under transform
-:math:`T_i`, hull vertices map to
-
-.. math::
-   \{\,T_i(\mathbf q)\,p \mid p\in H_i\,\}.
-
-Two convex polyhedra intersect iff their convex hulls intersect. An exact test can use
-half-space evaluations or separating-axis tests on the transformed hulls. ``CollisionChecker``
-uses a cheaper, conservative test instead: it compares the axis-aligned bounding boxes of
-the transformed hull vertices, so a reported collision can be a false positive but an
-overlap is never missed.
-
-Workflow
-~~~~~~~~
-
-1. **Load URDF** → extract mesh vertices.  
-2. **Build hulls** :math:`\{H_i\}` offline.  
-3. For each configuration :math:`\mathbf q`:
-
-   - Compute :math:`T_i(\mathbf q)` for each link.
-   - Transform :math:`H_i \rightarrow T_i(H_i)`.
-   - Test every pair of links, skipping pairs that are adjacent in the URDF tree
-     (parent/child and, by default, grandparent/grandchild), for bounding-box overlap.
-   - If any pair overlaps → **collision**.
+Links joined by fixed joints are one body. Shapes of one body, and of two bodies
+joined by one moving joint, are not checked. A pair that overlaps in every one of
+200 configurations within the joint limits is also skipped, as such links overlap
+by design: ``link_4`` and ``link_6`` of the ABB IRB 2400, and the finger linkages
+of the bundled grippers. To choose the pairs yourself, use
+``CollisionModel(..., allowed_pairs=...)``.
 
 API Reference
 -------------
@@ -155,19 +136,31 @@ Integration with trajectory planning
 Advanced Topics
 ---------------
 
-Skipping adjacent links
-~~~~~~~~~~~~~~~~~~~~~~~
+Input
+~~~~~
 
-``check_collision`` skips link pairs that are **adjacent** in the URDF tree (an
-allowed-collision matrix built from the topology, including grandparent links) to avoid
-false positives at shared joints. ``check_collision`` takes a joint array or a
-``{joint_name: value}`` dict.
+``check_collision`` takes a joint array in the order of
+``cc.robot.actuated_joint_names`` or a ``{joint_name: value}`` dict. A joint that
+a dict omits keeps its value from the previous call (0 at the start).
 
-Convex hull caching
-~~~~~~~~~~~~~~~~~~~
+In trajectory planning
+~~~~~~~~~~~~~~~~~~~~~~
 
-Hulls are built once at initialization. For dynamic meshes, you can rebuild via
-``cc._create_convex_hulls()`` (may be expensive; prefer offline caching).
+If a sample of its straight joint path collides, ``joint_trajectory()`` returns
+a way around it and logs a warning; see
+:ref:`trajectory-collision-avoidance`.
+
+An arm without its gripper, such as the default Panda with 7 joints, is checked
+with the gripper fully closed and fully open: a pose collides if it does in
+either. **Positions in between are not checked.** Links that only the gripper
+moves against each other are not checked either; two grippers on one arm are
+checked against each other. The planner's
+``collision_checker.check_collision`` then takes the arm joints only.
+
+This needs the planner's ``serial_manipulator`` to have the joint axes of the
+URDF's default chain, and only gripper joints to be left out (see
+:attr:`~ManipulaPy.urdf.URDF.end_effector_link`). For any other partial chain
+collision checking is OFF and the planner logs a warning.
 
 Custom mesh precision
 ~~~~~~~~~~~~~~~~~~~~~
@@ -181,13 +174,15 @@ Troubleshooting
 Mesh loading errors
 ~~~~~~~~~~~~~~~~~~~
 
-Ensure your URDF’s ``<mesh>`` elements point to files with valid vertex arrays.
+Ensure your URDF’s ``<collision>`` ``<mesh>`` elements point to existing files.
+Without them the constructor raises, and ``TrajectoryPlanning`` logs that
+collision checking is OFF.
 
 False negatives/positives
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Convex hulls approximate concave geometry. For high precision, refine meshes or
-augment with additional proxy geometry.
+Convex hulls approximate concave geometry. Several hulls per mesh narrow the
+hollows but can still fill part of them.
 
 Performance bottlenecks
 ~~~~~~~~~~~~~~~~~~~~~~~

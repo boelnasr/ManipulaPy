@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from ManipulaPy import ManipulaPy_data
 from ManipulaPy.ManipulaPy_data import get_robot_urdf
 from ManipulaPy.urdf import PhysicsValidationResult, URDF, validate_physics
 from ManipulaPy.urdf.__main__ import main
@@ -67,6 +68,10 @@ def test_mesh_check_can_be_skipped(tmp_path, capsys):
             "macro.urdf",
             '<robot xmlns:xacro="http://www.ros.org/wiki/xacro"><xacro:arm/></robot>',
         ),
+        (
+            "current_namespace.urdf",
+            '<robot xmlns:xacro="http://wiki.ros.org/xacro"><xacro:arm/></robot>',
+        ),
     ],
 )
 def test_invalid_input_returns_json_error(tmp_path, filename, xml, capsys):
@@ -76,6 +81,18 @@ def test_invalid_input_returns_json_error(tmp_path, filename, xml, capsys):
     assert main([str(path), "--json"]) == 2
     error = json.loads(capsys.readouterr().out)
     assert error["error"] and not error["valid"]
+
+
+def test_unused_xacro_namespace_is_valid(tmp_path, capsys):
+    """Expanded files often keep the declaration, e.g. the bundled iiwa14."""
+    path = tmp_path / "expanded.urdf"
+    path.write_text(
+        '<robot name="expanded" xmlns:xacro="http://wiki.ros.org/xacro">'
+        '<link name="base"/></robot>',
+        encoding="utf-8",
+    )
+    assert main([str(path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["valid"]
 
 
 @pytest.mark.parametrize("context", ["inertial", "joint"])
@@ -89,14 +106,17 @@ def test_malformed_origin_is_never_silently_replaced(context, xyz):
         URDF.from_xml_string(xml)
 
 
-def test_bundled_data_status_and_strict_dynamics(tmp_path, capsys):
+def test_bundled_data_status_and_strict_dynamics(tmp_path, capsys, monkeypatch):
+    # No bundled file is incomplete, so mark one to test what the mark does.
+    info = ManipulaPy_data.ROBOT_DATABASE["robotiq_2f_140"]
+    monkeypatch.setitem(info, "mass_data_status", "incomplete")
     path = get_robot_urdf("robotiq_2f_140")
     assert main([path, "--json"]) == 1
     report = json.loads(capsys.readouterr().out)
     assert report["checks"]["dynamics"] == "FAIL"
     assert "incomplete_mass_data" in {i["code"] for i in report["issues"]}
     # A mimic-free tip still requires complete mass data.
-    with pytest.raises(ValueError, match="incomplete"):
+    with pytest.raises(ValueError, match="not reliable"):
         URDF.load(path).to_manipulator_dynamics(
             tip_link="left_outer_finger", strict=True
         )

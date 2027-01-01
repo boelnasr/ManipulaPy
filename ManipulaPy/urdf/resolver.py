@@ -34,6 +34,12 @@ _MAX_DISCOVERY_ENTRIES = 16384
 _MAX_DISCOVERY_BOUNDARIES = 64
 _BUNDLED_DATA = Path(__file__).resolve().parents[1] / "ManipulaPy_data"
 
+# A PyPI install of ManipulaPy has the URDF files of the bundled robots only.
+MESH_HINT = (
+    'The meshes of the bundled robots come with: pip install "ManipulaPy[meshes]" '
+    "(into the same site-packages folder as ManipulaPy)"
+)
+
 
 def _path_escapes_base(candidate: Path, base: Path) -> bool:
     """Return True if ``candidate`` resolves outside ``base``.
@@ -413,7 +419,13 @@ class PackageResolver:
             unique_paths.append(str(cand))
 
         if not unique_paths:
-            logger.warning(f"Package URI {uri!r} could not be resolved (no candidates)")
+            bundled = self.base_path and self.base_path.resolve().is_relative_to(
+                _BUNDLED_DATA
+            )
+            logger.warning(
+                f"Package URI {uri!r} could not be resolved (no candidates)"
+                + (f". {MESH_HINT}" if bundled else "")
+            )
             return uri
         if len(unique_paths) == 1:
             return unique_paths[0]

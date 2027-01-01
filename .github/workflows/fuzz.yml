@@ -4,7 +4,8 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main ]
+    # v*.*.* are release branches.
+    branches: [ main, "v*.*.*" ]
 
 permissions:
   contents: read

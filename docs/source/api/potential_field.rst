@@ -142,9 +142,8 @@ CollisionChecker Class
    **Initialization Process:**
    
    1. Loads URDF using ManipulaPy's native URDF parser
-   2. Extracts visual geometry from robot links
-   3. Generates convex hulls for collision approximation
-   4. Stores hull dictionary indexed by link names
+   2. Builds a :class:`~ManipulaPy.collision.CollisionModel` from the collision
+      geometry, and raises ``ValueError`` if it cannot be loaded
 
 ---
 
@@ -156,17 +155,10 @@ Hull Generation
 
 .. automethod:: CollisionChecker._create_convex_hulls
 
-   Generates convex hull approximations from URDF visual mesh data.
+   Builds hulls from geometry objects that carry their own vertices. A URDF file
+   is checked by ``CollisionModel`` instead, and ``convex_hulls`` stays empty.
    
    - **dict** -- Dictionary mapping link names to ConvexHull objects
-
-   **Processing Pipeline:**
-   
-   1. Iterates through robot.links
-   2. Extracts visual geometry meshes
-   3. Validates mesh.vertices attribute existence
-   4. Constructs scipy.spatial.ConvexHull from vertices
-   5. Associates hulls with link names
 
 Geometric Transformation
 ------------------------
@@ -205,15 +197,8 @@ Collision Detection
 
    **Detection Algorithm:**
    
-   1. **Forward Kinematics**: Compute link transforms using robot.link_fk(cfg=thetalist)
-
-   2. **Hull Transformation**: Transform each link's convex hull to world coordinates
-
-   3. **Pairwise Intersection**: Check all link pairs for hull intersections
-
-   4. **Self-Exclusion**: Skip collision checks between identical links
-
-   5. **Boolean Result**: Return True on first intersection found
+   Returns ``not CollisionModel.is_valid(q)``; see the
+   :doc:`user guide <../user_guide/Collision_Checker>` for the checked pairs.
 
 ---
 

@@ -54,7 +54,8 @@ python -m flake8 ManipulaPy/ tests/
 python -m black ManipulaPy/ tests/
 python -m isort ManipulaPy/ tests/
 
-# Build docs (needs Python 3.13+)
+# Build docs (needs Python 3.13+, and pandoc for the notebooks; on
+# Debian/Ubuntu: sudo apt-get install pandoc)
 pip install -e ".[docs]"
 python -m sphinx -b html docs/source docs/build/html
 ```
@@ -90,7 +91,13 @@ python -m sphinx -b html docs/source docs/build/html
   [Self-hosted Colab TPU runner](#self-hosted-colab-tpu-runner).
 - **lint.yml** (*Lint with flake8 and black*): `flake8 ManipulaPy tests --max-line-length=88` + `black --check`. Advisory: it reports problems but never fails and never changes the branch.
 - **publish.yml** (*Publish to PyPI*): triggered when a GitHub **Release** is published; builds the sdist/wheel, waits for the GPU and TPU release gates, and uploads via PyPI **Trusted Publishing** (OIDC `id-token: write`, `pypi` environment) — no API token.
-- **draft-pdf.yml**: builds the JOSS `paper.pdf` on `v*` tags and attaches it to the release.
+- **publish-meshes.yml** (*Publish manipulapy-meshes*): started by hand from `main`;
+  builds the mesh wheel with `scripts/build_mesh_wheel.py` and uploads it via PyPI
+  Trusted Publishing (`pypi-meshes` environment). The package has its own version in
+  `scripts/mesh_package/pyproject.toml`: raise it whenever a mesh or licence file
+  changes. The `build-check` job of `test.yml` installs both wheels and checks every
+  bundled robot.
+- **draft-pdf.yml**: attaches the committed `paper/paper.pdf` to a release once it is published; it leaves the release note alone.
 - **codeql.yml** (*CodeQL Advanced*) and **scorecard.yml** (*Scorecard supply-chain security*): security analysis on push/PR plus weekly schedules.
 
 Workflow `pip install`s are hash-locked (`pip install --require-hashes -r

@@ -1,0 +1,6 @@
+The files in this folder are unchanged files of
+https://github.com/bulletphysics/bullet3 (commit 83fbd60), licensed under the
+zlib license (see LICENSE).
+
+The shapes presumably come from the xArm6 meshes of UFACTORY, whose BSD-3-Clause
+license is in LICENSE.ufactory.

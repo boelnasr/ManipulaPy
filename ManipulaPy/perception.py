@@ -125,7 +125,8 @@ class Perception:
         Returns
         -------
         obstacle_points : np.ndarray of shape (N, 3)
-            3D points representing detected obstacles.
+            3D points representing detected obstacles, in the camera frame [m];
+            see ``Vision.detect_obstacles``.
         labels : np.ndarray
             Cluster labels for each point (with -1 for noise).
         """
@@ -210,7 +211,8 @@ class Perception:
         Returns
         -------
         point_cloud : np.ndarray of shape (N, 3)
-            The 3D point cloud in world coordinates.
+            The 3D point cloud in the rectified left camera frame [m]; see
+            ``Vision.disparity_to_pointcloud``.
         """
         if not self.vision.stereo_enabled:
             self.logger.error("Stereo is not enabled in the Vision instance.")

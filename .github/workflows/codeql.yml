@@ -15,7 +15,8 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+    # v*.*.* are release branches.
+    branches: [ "main", "v*.*.*" ]
   schedule:
     - cron: '24 5 * * 4'
 

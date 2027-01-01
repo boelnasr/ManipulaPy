@@ -76,28 +76,37 @@ _BASE_CLASS_METHOD_NAMES = frozenset(
 # _forward_dynamics_cpu also removes outward velocity when an integer state
 # refuses the position update. _joint_trajectory_cpu clips the kernel's host
 # output in place before re-entering the backend (no full-size temporaries).
+# Updated the three planning entry points for the Tf guard (finite, > 0).
+# Updated the three entry points and _cartesian_trajectory_cpu for N <= 1:
+# one sample is the start at rest.
 _BASE_MOVED_METHOD_HASHES = {
     "_batch_joint_trajectory_cpu": "0c6638d8a9413828208d49224a1577322e147d35be0c4f2a3d7b254eae54c2a4",
-    "_cartesian_trajectory_cpu": "35afa72dd28a5f07acc866d09e0307504764587bf0e073c9ba98d71deddf3171",
+    "_cartesian_trajectory_cpu": "e10b417101b505a0c1dc8dcf779a96f3c784f4e37e8dd288e6e8257ffecd84eb",
     "_cartesian_trajectory_gpu": "cfe253ac0c567780e7de2ad2dc48f02c1af029c98ee15f1b19f2a16f2873ac6e",
-    "_joint_trajectory_cpu": "d3f1372043830f1c1325bf03a6b504a59c10bac69c7a27a35d4a93c2f33220b2",
-    "_joint_trajectory_gpu": "70b95df213ae58820de1ccf0ea3def7a1625f0a3e723af31c3aec2012256d364",
+    "_joint_trajectory_cpu": "e6e2349edcca0c3a9a31e9db0a50ace87fb9462d6fc9320a2dc4ad4d4a5c5ca3",
+    "_joint_trajectory_gpu": "1a4f061cb3f48129606db421adb1d95e6de2ace49e06a080b82f2da6162ebdb8",
     # Deliberately re-baselined: the GPU batch path was missing the host
     # boundary that joint_trajectory already had, so backend-native inputs fell
     # through np.ascontiguousarray into a silent CPU rerun and the success path
     # returned host arrays under a non-default backend. Everything else in this
     # map is still byte-identical to the pre-restructure body.
-    "batch_joint_trajectory": "67abc19809b75082cc8a4466319834518d4bb91b79ffcd5b19f6dcdb013617a9",
-    "cartesian_trajectory": "e239b92886b18c16dd058186d8e4b5baa65e299baab75ad2917ee0b26a7a845a",
-    "joint_trajectory": "4bf9e0a191ac5d7e4582fb286d932e96d1c1bf5b19059193863c75f4d770e8e4",
+    "batch_joint_trajectory": "a739a5b20e9a967ffafc8ab9368e343271e77f003651ee42574006cd7b0c2c55",
+    "cartesian_trajectory": "888a27f819eb4a3b995a3b1b7a85c13ee8fdbc0d5826bda38172811df54cd7b1",
+    "joint_trajectory": "5b7e990d18384fc7e5ae6e9856f8cdacf07f036af72d92149330c493c16c709a",
     "_forward_dynamics_cpu": "97f2b7484e3f980be0ffcd262b6f637ca5859fd682746f94b8c43bb876b24a89",
-    "_inverse_dynamics_cpu": "09df49a46d984b18ff291c9fe9d1fcd36dcb196421e187a25756060c991e946d",
+    # _inverse_dynamics_cpu now computes a plain ManipulatorDynamics in blocks.
+    "_inverse_dynamics_cpu": "cbebd295dcbc8ca6890d995887c25f3be2d3c85bbc3201ae1bf38d3243d79b67",
     "calculate_derivatives": "5850b1c775a5675e3e1d513d2348574ff2dd6cd82790084ef9ab63599b6ac516",
     "forward_dynamics_trajectory": "0d5f6c7e9c1f1dfe29712f322a87a0ef7339aedbd191ed36adfa041df3a2b135",
     "inverse_dynamics_trajectory": "4eb8bc6e1fa3b7a7226df1ccf2d6f9b65babcc9a061a26d2dfaaca9f5f2aced0",
-    "_apply_collision_avoidance_cpu": "20873ee00320943622ad8c403937f104bb4db1fd4cbbe2c6660f6efafd5f739c",
-    "_apply_collision_avoidance_gpu": "636cac21eeda604736bc97ee0c0cf2d2b6d53e680884ec469986f6042d50056e",
-    "plan_trajectory": "6ff8739f484e73e4ae305e28d3cb883fa9b4cebd56255dfe17a831577d48ab12",
+    # Changed after the split: replaces a colliding trajectory by a detour,
+    # called from joint_trajectory and no longer from its CPU and GPU paths.
+    # The samples of a plain CollisionChecker are now checked together.
+    "_apply_collision_avoidance_cpu": "65cfa66bebb0f769bf012af8b8a83eea322358bd1288588c236cc55213ba1252",
+    "_apply_collision_avoidance_gpu": "62a926e8549b3ecd262619e967d58fed7e26ab62b9188bbdcb9f604b8cc19020",
+    # Changed after the split: one nudge step without a collision checker and for
+    # the start.
+    "plan_trajectory": "cf22aac26f4ed81ba62cd3a0a99a48d46eb2f9c86db09ea38a0af9a31b10633d",
     "plot_cartesian_trajectory": "198fe815e263d618aed97a1b46840653de153177c274ca2af05b8ed22aac6783",
     "plot_ee_trajectory": "980511a94726dca6e3921f8845283e9ffc791622a60bd243837096e5634d7976",
     "plot_tcp_trajectory": "14336c8fed8947cc26edad80d3c7f73962f0d3d82dd8ca4e5ed691af8c76b43c",
@@ -223,9 +232,8 @@ def test_historical_get_backend_patch_reaches_moved_methods(monkeypatch, path):
         planner.calculate_derivatives(np.arange(4.0)[:, None], 1.0)
     else:
         planner.collision_checker = _NoCollision()
-        planner._apply_collision_avoidance_cpu(
-            np.array([[0.0]], dtype=np.float32), np.array([0.5], dtype=np.float32)
-        )
+        samples = np.array([[0.0]], dtype=np.float32)
+        planner._apply_collision_avoidance_cpu(samples, samples, samples, 1.0)
 
     assert calls == [path]
     assert runtime.get_backend is patched_get_backend

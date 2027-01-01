@@ -74,6 +74,29 @@ The simplest way to start with the Vision module:
    print(f"📸 Captured RGB image: {rgb_image.shape}")
    print(f"📏 Captured depth image: {depth_image.shape}")
 
+Camera Pose
+~~~~~~~~~~~
+
+``translation`` and ``rotation`` are the camera's pose in the world. The camera
+frame is OpenCV's: +X right in the image, +Y down, +Z forward. ``rotation`` is
+``[roll, pitch, yaw]`` in degrees, applied as Rz(yaw) Ry(pitch) Rx(roll).
+
+- ``[180, 0, 0]`` looks straight down, ``[0, 0, 0]`` straight up.
+- Without ``rotation``, the camera looks at ``[0, 0, 0.5]``. Directly above or
+  below that point, the right of the image points to world +X.
+- Without any configuration, the camera is 2 m above the origin and looks down.
+  A configuration with neither ``translation`` nor ``rotation`` is at the origin
+  and looks up.
+
+``extrinsic_matrix`` is the same pose as a 4x4 matrix. To move a camera later, change
+``vision.cameras[i]["translation"]`` or ``["rotation"]``; the next ``capture_image``
+uses them and updates the matrix. A moved camera does not turn back to
+``[0, 0, 0.5]`` by itself; set its ``rotation`` to ``None`` for that.
+
+Stereo rectification has its own poses, those in ``stereo_configs``. Moving a camera
+does not change them, so create a new ``Vision`` if the two cameras of a pair move
+relative to each other.
+
 Custom Camera Configuration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -85,15 +108,11 @@ For more control, configure your cameras explicitly:
    camera_config = {
        "name": "workspace_camera",
        "translation": [0.0, 0.0, 1.0],  # 1 meter above workspace
-       "rotation": [0, 45, 0],           # Look down at 45 degrees
+       "rotation": [-135, 0, -90],       # Look down at 45 degrees, towards +x
        "fov": 60,                        # Field of view in degrees
        "near": 0.1,                      # Near clipping plane
        "far": 10.0,                      # Far clipping plane
-       "intrinsic_matrix": np.array([
-           [500, 0, 320],    # fx, 0, cx
-           [0, 500, 240],    # 0, fy, cy
-           [0, 0, 1]         # 0, 0, 1
-       ], dtype=np.float32),
+       # "intrinsic_matrix" is derived from "fov" when you leave it out
        "distortion_coeffs": np.zeros(5, dtype=np.float32),  # k1,k2,p1,p2,k3
        "use_opencv": False,              # Use PyBullet cameras
        "device_index": 0                 # Camera device index
@@ -124,19 +143,23 @@ The Vision module integrates YOLOv8 for robust object detection:
        step=2                  # Depth sampling step for efficiency
    )
 
+   # Positions are in the camera frame; convert them to the world
+   T = vision.cameras[0]["extrinsic_matrix"]
+   obstacle_positions = obstacle_positions @ T[:3, :3].T + T[:3, 3]
+
    # Process detected obstacles
    print(f"🔍 Detected {len(obstacle_positions)} obstacles")
 
    for i, (pos, orientation) in enumerate(zip(obstacle_positions, orientations)):
        print(f"Obstacle {i+1}:")
        print(f"  📍 Position: [{pos[0]:.2f}, {pos[1]:.2f}, {pos[2]:.2f}] meters")
-       print(f"  🧭 Orientation: {orientation:.1f} degrees")
+       print(f"  🧭 Angle in the camera's XY plane: {orientation:.1f} degrees")
 
 The object detection pipeline:
 
 1. **YOLO Detection**: Identifies objects in RGB images with bounding boxes
 2. **Depth Analysis**: Uses depth information within bounding boxes
-3. **3D Positioning**: Converts 2D detections to 3D world coordinates
+3. **3D Positioning**: Converts 2D detections to 3D points in the camera frame
 4. **Orientation Estimation**: Computes object orientation in the XY plane
 
 PyBullet Virtual Cameras
@@ -175,8 +198,9 @@ For 3D reconstruction, configure a stereo camera pair:
    # Configure left camera
    left_camera_config = {
        "name": "left_camera",
-       "translation": [0.0, 0.0, 0.5],
-       "rotation": [0, 0, 0],
+       "translation": [0.0, 0.0, 1.5],
+       "rotation": [180, 0, 0],  # Looking down
+       "fov": 43.6,              # Renders with the focal length below
        "intrinsic_matrix": np.array([
            [600, 0, 320],
            [0, 600, 240],
@@ -188,10 +212,13 @@ For 3D reconstruction, configure a stereo camera pair:
    # Configure right camera (10cm baseline)
    right_camera_config = left_camera_config.copy()
    right_camera_config["name"] = "right_camera"
-   right_camera_config["translation"] = [0.1, 0.0, 0.5]  # 10cm to the right
+   right_camera_config["translation"] = [0.1, 0.0, 1.5]  # 10cm to the right
 
    # Create stereo vision system
-   stereo_vision = Vision(stereo_configs=(left_camera_config, right_camera_config))
+   stereo_vision = Vision(
+       camera_configs=[left_camera_config, right_camera_config],  # to render
+       stereo_configs=(left_camera_config, right_camera_config),
+   )
 
    # Compute rectification maps (do this once)
    stereo_vision.compute_stereo_rectification_maps(image_size=(640, 480))
@@ -204,6 +231,11 @@ For 3D reconstruction, configure a stereo camera pair:
    left_rect, right_rect = stereo_vision.rectify_stereo_images(left_image, right_image)
    disparity_map = stereo_vision.compute_disparity(left_rect, right_rect)
    point_cloud = stereo_vision.disparity_to_pointcloud(disparity_map)
+
+   # The cloud is in the rectified left camera frame. For this parallel pair
+   # that is the left camera frame, so its pose leads to the world.
+   T = stereo_vision.cameras[0]["extrinsic_matrix"]
+   points_world = point_cloud @ T[:3, :3].T + T[:3, 3]
 
    print(f"🌐 Generated point cloud with {len(point_cloud)} 3D points")
 
@@ -229,17 +261,15 @@ Configure and manage multiple cameras simultaneously:
        {  # Overview camera
            "name": "overview_camera",
            "translation": [0, 0, 2.0],
-           "rotation": [0, 90, 0],     # Look straight down
+           "rotation": [180, 0, 0],    # Look straight down
            "fov": 80,
-           "intrinsic_matrix": np.array([[400, 0, 320], [0, 400, 240], [0, 0, 1]], dtype=np.float32),
            "distortion_coeffs": np.zeros(5, dtype=np.float32)
        },
        {  # Side view camera
            "name": "side_camera",
            "translation": [1.0, 0, 0.5],
-           "rotation": [0, 0, 90],     # Look sideways
+           "rotation": [-90, 0, 90],   # Look sideways, towards -x
            "fov": 60,
-           "intrinsic_matrix": np.array([[500, 0, 320], [0, 500, 240], [0, 0, 1]], dtype=np.float32),
            "distortion_coeffs": np.zeros(5, dtype=np.float32)
        }
    ]
@@ -284,8 +314,8 @@ Use real hardware cameras with OpenCV:
    # Create vision system with real camera
    real_vision = Vision(camera_configs=[real_camera_config])
 
-   # Note: capture_image() will use OpenCV for image acquisition
-   # when use_opencv=True
+   # For a real camera the pose is only stored. capture_image() always renders
+   # the PyBullet scene; it does not read the device.
 
 Camera Calibration Parameters
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -317,6 +347,7 @@ Understanding the camera configuration parameters:
    # Extrinsic parameters (pose in world coordinates):
    # translation = [x, y, z] position in meters
    # rotation = [roll, pitch, yaw] in degrees
+   # Camera frame: +X right in the image, +Y down, +Z forward
 
 Performance Optimization
 ------------------------
@@ -517,11 +548,12 @@ Pick and Place Operations
 
        # Select closest object
        closest_idx = np.argmin([np.linalg.norm(obj) for obj in objects])
-       target_object = objects[closest_idx]
+       T = vision.cameras[0]["extrinsic_matrix"]  # camera -> world
+       target_object = T[:3, :3] @ objects[closest_idx] + T[:3, 3]
        target_orientation = orientations[closest_idx]
 
        print(f"🎯 Targeting object at: {target_object}")
-       print(f"🧭 Object orientation: {target_orientation:.1f}°")
+       print(f"🧭 Angle in the camera's XY plane: {target_orientation:.1f}°")
 
        # Plan approach trajectory
        # ... (integrate with kinematics and planning)

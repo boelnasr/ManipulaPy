@@ -236,13 +236,48 @@ class OptimizedTrajectoryPlanning(
         # ------------------------------------------------------------
         # collision-checking helpers
         # ------------------------------------------------------------
+        from ..potential_field.collision import (
+            _MissingCollisionGeometry,
+            _UnusableCollisionMesh,
+        )
+
         try:
             self.collision_checker = CollisionChecker(urdf_path)
             self.potential_field = PotentialField()
+        except _UnusableCollisionMesh:
+            raise  # one bad mesh must not switch off the check for every link
+        except _MissingCollisionGeometry as exc:
+            # Installs without mesh files: plan, but say that nothing is checked.
+            _runtime.logger.warning("Collision checking is OFF: %s", exc)
+            self.collision_checker = None
+            self.potential_field = PotentialField()  # plan_trajectory uses it
         except Exception as exc:
             _runtime.logger.warning("Could not initialise collision checker: %s", exc)
             self.collision_checker = None
             self.potential_field = None
+
+        # A chain that leaves out URDF joints: their positions are unknown here.
+        # Only an arm without its grippers is still checked, with them closed and
+        # open.
+        urdf_joints = getattr(
+            getattr(self.collision_checker, "robot", None), "num_actuated_joints", None
+        )
+        if (
+            isinstance(urdf_joints, int)
+            and urdf_joints != len(joint_limits)
+            and not self.collision_checker._hold_grippers(
+                getattr(serial_manipulator, "S_list", None)
+            )
+        ):
+            _runtime.logger.warning(
+                "Collision checking is OFF: the planner has %d joints, the URDF has "
+                "%d. ManipulaPy.collision.CollisionModel checks a chosen set of joints. "
+                "An arm without its gripper is checked only if it is the default "
+                "chain of the URDF.",
+                len(joint_limits),
+                urdf_joints,
+            )
+            self.collision_checker = None
 
         # ------------------------------------------------------------
         # CUDA feature flags

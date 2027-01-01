@@ -165,7 +165,7 @@ The detection pipeline follows these steps:
 
 3. **Depth Integration**: Combine 2D detections with depth information
 
-4. **3D Point Generation**: Convert detections to 3D world coordinates
+4. **3D Point Generation**: Convert detections to 3D points in the camera frame
 
 5. **Clustering**: Group nearby points using DBSCAN algorithm
 
@@ -187,7 +187,7 @@ For systems with stereo cameras, generate detailed 3D point clouds:
        # Compute disparity map
        disparity_map = perception.compute_stereo_disparity(left_image, right_image)
        
-       # Generate 3D point cloud
+       # Generate 3D point cloud (rectified left camera frame)
        point_cloud = perception.get_stereo_point_cloud(left_image, right_image)
        
        print(f"🌐 Generated point cloud with {len(point_cloud)} 3D points")
@@ -420,24 +420,13 @@ Detailed Data Flow Stages
        
        print("\n🤖 Robot Integration Stage:")
        
-       # Transform to robot base frame (example transformation)
+       # Transform to robot base frame
        def camera_to_robot_transform(points):
            """Transform points from camera frame to robot base frame."""
-           # Example: camera mounted 0.5m above robot base, looking forward
-           T_camera_to_robot = np.array([
-               [0, 0, 1, 0.5],      # Camera X → Robot Z (forward)
-               [-1, 0, 0, 0],       # Camera Y → Robot -X (left) 
-               [0, -1, 0, 0.5],     # Camera Z → Robot -Y (up)
-               [0, 0, 0, 1]
-           ])
-           
-           # Convert points to homogeneous coordinates
-           points_homo = np.column_stack([points, np.ones(len(points))])
-           
-           # Apply transformation
-           points_robot = (T_camera_to_robot @ points_homo.T).T[:, :3]
-           
-           return points_robot
+           # The camera pose is given in the world; here the robot base is at
+           # the world origin.
+           T = perception.vision.cameras[0]["extrinsic_matrix"]
+           return points @ T[:3, :3].T + T[:3, 3]
        
        if len(points_3d) > 0:
            # Transform to robot frame

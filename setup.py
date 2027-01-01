@@ -19,7 +19,7 @@ setup(
     # Version is canonical in pyproject.toml; this duplicate is kept synced
     # for any legacy tooling that still parses setup.py directly. pip and
     # `python -m build` use pyproject.toml's [project] table, not this.
-    version="1.5.2",
+    version="1.5.3",
     author="Mohamed Aboelnasr",
     author_email="aboelnasr1997@gmail.com",
     description='Differentiable, GPU-accelerated robotic manipulator analysis and control — kinematics, dynamics, planning and control on NumPy, CuPy, PyTorch, or JAX',
@@ -40,7 +40,7 @@ setup(
         'numpy>=2.0,<3.0',
         'scipy>=1.13',
         'matplotlib>=3.9',
-        'numba>=0.60,<0.68',  # deliberate: 0.68 not yet validated (CHANGELOG 1.5.0)
+        'numba>=0.60,<0.69',  # deliberate: 0.69 not yet validated (CHANGELOG)
         'pillow>=8.0.0',
         # URDF/xacro XML is parsed through defusedxml (see pyproject.toml).
         'defusedxml>=0.7.1',
@@ -53,7 +53,7 @@ setup(
             'numpy>=2.0,<3.0',
             'scipy>=1.13',
             'matplotlib>=3.9',
-            'numba>=0.60,<0.68',  # deliberate: 0.68 not yet validated (CHANGELOG 1.5.0)
+            'numba>=0.60,<0.69',  # deliberate: 0.69 not yet validated (CHANGELOG)
             'pybullet>=3.2.5,<4.0',
         ],
         'simulation': [
@@ -61,6 +61,9 @@ setup(
         ],
         'urdf': [
             'trimesh>=3.9.14',
+        ],
+        'meshes': [
+            'manipulapy-meshes>=1.0,<2',
         ],
         'vision': [
             'opencv-python>=4.8.1.78',
@@ -167,7 +170,6 @@ setup(
         'Programming Language :: Python :: 3.12',
         'Programming Language :: Python :: 3.13',
         'Programming Language :: Python :: 3.14',
-        'License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)',
         'Topic :: Scientific/Engineering :: Artificial Intelligence',
         'Topic :: Scientific/Engineering :: Physics',
         'Topic :: Scientific/Engineering :: Mathematics',
