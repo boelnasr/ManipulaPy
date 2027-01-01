@@ -77,9 +77,11 @@ _BASE_CLASS_METHOD_NAMES = frozenset(
 # refuses the position update. _joint_trajectory_cpu clips the kernel's host
 # output in place before re-entering the backend (no full-size temporaries).
 # Updated the three planning entry points for the Tf guard (finite, > 0).
+# Updated the three entry points and _cartesian_trajectory_cpu for N <= 1:
+# one sample is the start at rest.
 _BASE_MOVED_METHOD_HASHES = {
     "_batch_joint_trajectory_cpu": "0c6638d8a9413828208d49224a1577322e147d35be0c4f2a3d7b254eae54c2a4",
-    "_cartesian_trajectory_cpu": "35afa72dd28a5f07acc866d09e0307504764587bf0e073c9ba98d71deddf3171",
+    "_cartesian_trajectory_cpu": "e10b417101b505a0c1dc8dcf779a96f3c784f4e37e8dd288e6e8257ffecd84eb",
     "_cartesian_trajectory_gpu": "cfe253ac0c567780e7de2ad2dc48f02c1af029c98ee15f1b19f2a16f2873ac6e",
     "_joint_trajectory_cpu": "d3f1372043830f1c1325bf03a6b504a59c10bac69c7a27a35d4a93c2f33220b2",
     "_joint_trajectory_gpu": "70b95df213ae58820de1ccf0ea3def7a1625f0a3e723af31c3aec2012256d364",
@@ -88,9 +90,9 @@ _BASE_MOVED_METHOD_HASHES = {
     # through np.ascontiguousarray into a silent CPU rerun and the success path
     # returned host arrays under a non-default backend. Everything else in this
     # map is still byte-identical to the pre-restructure body.
-    "batch_joint_trajectory": "69fb3ca1c7ca6de8543aeff2ac0656b468dbad44df2c2222af1ce3ecb8d7fea9",
-    "cartesian_trajectory": "272c00e01263f4cdbfcbe02e155887f51702c740703c235beea1db1408490953",
-    "joint_trajectory": "7dd4751d691a8a40a3e1291e2788b9aed7188bd85c277babed3b68da23d23532",
+    "batch_joint_trajectory": "a739a5b20e9a967ffafc8ab9368e343271e77f003651ee42574006cd7b0c2c55",
+    "cartesian_trajectory": "888a27f819eb4a3b995a3b1b7a85c13ee8fdbc0d5826bda38172811df54cd7b1",
+    "joint_trajectory": "25a28268706f239e764484b81d8cf35ae50cf8fe4660a857a87e70f44decfa90",
     "_forward_dynamics_cpu": "97f2b7484e3f980be0ffcd262b6f637ca5859fd682746f94b8c43bb876b24a89",
     "_inverse_dynamics_cpu": "09df49a46d984b18ff291c9fe9d1fcd36dcb196421e187a25756060c991e946d",
     "calculate_derivatives": "5850b1c775a5675e3e1d513d2348574ff2dd6cd82790084ef9ab63599b6ac516",

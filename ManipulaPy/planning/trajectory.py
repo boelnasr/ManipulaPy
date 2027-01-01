@@ -44,6 +44,11 @@ def _trajectory_cpu_fallback(
     traj_vel = np.zeros((N, num_joints), dtype=np.float32)
     traj_acc = np.zeros((N, num_joints), dtype=np.float32)
 
+    if N == 1:  # a single sample is the start, at rest
+        for j in range(num_joints):
+            traj_pos[0, j] = thetastart[j]
+        return traj_pos, traj_vel, traj_acc
+
     # Flatten (idx, j) → k  to avoid nested loops that block parallelisation
     total_elems = N * num_joints
     for k in prange(total_elems):
@@ -192,7 +197,8 @@ class _GenerationMixin:
             _runtime.print_performance_recommendations(N, num_joints)
 
         # Decide on execution strategy
-        use_gpu = self._should_use_gpu(N, num_joints)
+        # The kernels keep the cubic's start acceleration for one sample.
+        use_gpu = N > 1 and self._should_use_gpu(N, num_joints)
 
         if use_gpu:
             return self._joint_trajectory_gpu(
@@ -424,7 +430,8 @@ class _GenerationMixin:
             )
 
         # Same routing rule as joint_trajectory, over every point of the batch.
-        if not self._should_use_gpu(batch_size * N, num_joints):
+        # One sample per trajectory stays on the CPU, as in joint_trajectory.
+        if N <= 1 or not self._should_use_gpu(batch_size * N, num_joints):
             return self._batch_joint_trajectory_cpu(
                 thetastart_batch, thetaend_batch, Tf, N, method
             )
@@ -580,7 +587,8 @@ class _GenerationMixin:
 
         backend = _runtime.get_backend()
         N = int(N)
-        timegap = Tf / (N - 1.0)
+        # A single sample is the start pose.
+        timegap = Tf / (N - 1.0) if N != 1 else 0.0
         # Callers may pass backend-native transforms, and TransToRp only
         # slices,
         # so force pstart/pend to host NumPy for the unchanged GPU velocity path
@@ -641,7 +649,8 @@ class _GenerationMixin:
                 traj_pos = host.zeros((0,), dtype=host.float32)
 
         # Use GPU for position/velocity/acceleration computation if beneficial
-        use_gpu = self._should_use_gpu(N, 3)  # 3 coordinates (x,y,z)
+        # The kernels keep the cubic's start acceleration for one sample.
+        use_gpu = N > 1 and self._should_use_gpu(N, 3)  # 3 coordinates (x,y,z)
 
         if use_gpu:
             traj_vel, traj_acc = self._cartesian_trajectory_gpu(
@@ -771,10 +780,12 @@ class _GenerationMixin:
         vel_rows = []
         acc_rows = []
         for i in range(N):
-            t = i * (Tf / (N - 1))
+            t = i * (Tf / (N - 1)) if N > 1 else 0.0
             tau = t / Tf
 
-            if method == 3:
+            if N == 1:  # a single sample is at rest
+                s_dot = s_ddot = 0.0
+            elif method == 3:
                 s_dot = 6.0 * tau * (1.0 - tau) / Tf
                 s_ddot = 6.0 / (Tf * Tf) * (1.0 - 2.0 * tau)
             elif method == 5:
