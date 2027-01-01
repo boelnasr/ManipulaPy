@@ -60,9 +60,10 @@ _BASE_CALLABLE_HASHES = {
         "575ad9d597f6366730d05cfac9d555a6c1b151b1e9031dc2810386c512648235"
     ),
     # Changed after the split: warns when no shapes could be loaded, because
-    # check_collision() then always returns False.
+    # check_collision() then always returns False. Also rejects mesh vertices
+    # that are not finite (N, 3).
     "CollisionChecker._create_convex_hulls": (
-        "7d745b5ac7f40d6c471a8fe3162e60252e85f00576832f9c3c414aa02ccaa3c0"
+        "30092640b096bd8aa39ab95d111b27cdddfa5dcd32f43d6f62d31a496c48ad32"
     ),
     "CollisionChecker._transform_convex_hull": (
         "90827c5daa134b1d7a28d9b0f34b82d01f548c1e4144d9f7cc779aa8ccee82f0"

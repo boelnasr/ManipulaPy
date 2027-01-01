@@ -236,9 +236,13 @@ class OptimizedTrajectoryPlanning(
         # ------------------------------------------------------------
         # collision-checking helpers
         # ------------------------------------------------------------
+        from ..potential_field.collision import _UnusableCollisionMesh
+
         try:
             self.collision_checker = CollisionChecker(urdf_path)
             self.potential_field = PotentialField()
+        except _UnusableCollisionMesh:
+            raise  # one bad mesh must not switch off the check for every link
         except Exception as exc:
             _runtime.logger.warning("Could not initialise collision checker: %s", exc)
             self.collision_checker = None
