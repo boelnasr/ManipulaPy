@@ -110,7 +110,7 @@ checked, only with ``load_collision_meshes=True``; the command line does not set
 it. A link with a shape that cannot be read is not judged. With the collision
 meshes loaded, the bundled iiwa 14 files give ``inertia_too_small`` for link 2
 (4.5 kg, largest moment 0.00042 kg m\ :sup:`2`) and ``inertia_too_large`` for
-link 7 (0.354 kg, 0.0111 kg m\ :sup:`2`).
+link 7 (0.354 kg, 0.0109 kg m\ :sup:`2`).
 
 Each moving body needs positive mass. Links fixed to the body can supply it.
 An empty fixed frame is allowed. A positive mass requires an inertia tensor
