@@ -1,6 +1,6 @@
 # Core documentation dependencies (Sphinx 9.2 needs Python 3.13+)
 sphinx>=9.2.0,<10.0.0
-pydata-sphinx-theme>=0.18.0,<0.20.0
+pydata-sphinx-theme>=0.18.0,<0.27.0
 sphinx-rtd-theme>=3.0.0,<4.0.0
 myst-parser>=5.2.0,<6.0.0
 
