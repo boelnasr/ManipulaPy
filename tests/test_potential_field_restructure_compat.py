@@ -80,7 +80,7 @@ _BASE_CALLABLE_HASHES = {
     ),
     # Added after the split: check_collision for all samples of a trajectory.
     "CollisionChecker._colliding": (
-        "4f2c282f6b9ac34b769145f2cef4ec728e08bc6b3a0f5338e1d73b9256122bd1"
+        "b341b25dae38d7c92a76f1cc773f68832e09f991e1784dd8508930f936859b35"
     ),
     "CollisionChecker._points_intersect": (
         "b3c416a92047a6c55db4ce97b2109183d15ae18a24bb7f056431ee5132814e8d"

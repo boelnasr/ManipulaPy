@@ -411,15 +411,13 @@ class CollisionChecker:
         """
         configurations = _to_host_numpy(get_backend(), configurations)
         held = getattr(self, "_held", None)
-        model = held[0] if held else getattr(self, "_model", None)
-        size = 0
-        if model is not None:
-            size = len(held[2]) if held else self.robot.num_actuated_joints
+        model, states, columns = held or (getattr(self, "_model", None), None, None)
         # The loop also raises what the check raises, at the sample that does.
         if (
             model is None
             or configurations.ndim != 2
-            or configurations.shape[1] != size
+            or configurations.shape[1]
+            != (self.robot.num_actuated_joints if held is None else len(columns))
             or not np.isfinite(configurations).all()
         ):
             return np.array(
@@ -430,7 +428,6 @@ class CollisionChecker:
             if len(configurations):
                 self.robot.update_cfg(configurations[-1])
             return blocked
-        _, states, columns = held
         blocked = np.zeros(len(configurations), dtype=bool)
         for start in range(0, len(configurations), _BLOCK):
             rows = np.arange(start, min(start + _BLOCK, len(configurations)))

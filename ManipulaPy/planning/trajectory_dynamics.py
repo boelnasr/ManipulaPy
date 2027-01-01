@@ -63,7 +63,7 @@ def _in_one_pass(
     if not (isinstance(S, np.ndarray) and S.dtype == np.float64 and S.ndim == 2):
         return False
     vectors = [np.asarray(gravity_vector), np.asarray(Ftip)]
-    shape = getattr(motion[0], "shape", ())
+    shape = motion[0].shape
     n = S.shape[1]
     return (
         all(

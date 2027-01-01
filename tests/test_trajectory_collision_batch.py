@@ -353,9 +353,7 @@ def _patched_instance(asked, monkeypatch):
 
 
 def _patched_class(asked, monkeypatch):
-    monkeypatch.setattr(
-        CollisionChecker, "check_collision", lambda self, q: asked(q), raising=True
-    )
+    monkeypatch.setattr(CollisionChecker, "check_collision", lambda self, q: asked(q))
     return CollisionChecker.__new__(CollisionChecker)
 
 

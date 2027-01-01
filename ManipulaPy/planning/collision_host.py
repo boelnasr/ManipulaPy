@@ -5,8 +5,9 @@
 import time
 from typing import Any, Callable, Optional, Tuple
 
+from ..collision import _BLOCK
 from ..motion_planner import MotionPlan, PlanningError, plan_motion
-from ..potential_field.collision import _BLOCK, _checks_together
+from ..potential_field.collision import _checks_together
 from . import _kernels as _runtime
 from ._host import host_compute
 from ._kernels import List, np
