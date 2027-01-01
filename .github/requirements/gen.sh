@@ -48,6 +48,10 @@ p test-numpy.txt      3.12 $P $D/pip.in --extra dev
 p test-torch.txt      3.12 $P $D/pip.in --extra dev --extra pytorch
 p test-jax.txt        3.12 $P $D/pip.in --extra dev --extra jax-cpu
 p test-parity.txt     3.12 $P $D/pip.in --extra dev --extra pytorch --extra jax-cpu
+# Hosted PyBullet job: OpenCV and scikit-learn come from an .in file because the
+# vision and ml extras pull torch and its CUDA wheels. 3.11 is the newest CPython
+# for which pybullet 3.2.7 publishes a wheel; 3.12 compiles it from source.
+p test-simulation.txt 3.11 $P $D/pip.in $D/simulation-tools.in --extra dev --extra simulation --extra urdf
 # Self-hosted GPU axes (release gates): same extras the workflow installed before.
 p gpu-cupy.txt        3.12 $P $D/pip.in --extra dev --extra cuda
 p gpu-jax.txt         3.12 $P $D/pip.in --extra dev --extra jax-cuda

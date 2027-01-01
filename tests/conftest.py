@@ -844,7 +844,7 @@ def _cupy_runtime_available() -> bool:
 CUDA_AVAILABLE = _numba_cuda_available()
 CUPY_AVAILABLE = _cupy_runtime_available()
 OPENCV_AVAILABLE = test_module_availability("cv2")
-PYBULLET_AVAILABLE = test_module_availability("pybullet") and not in_ci
+PYBULLET_AVAILABLE = test_module_availability("pybullet")
 YOLO_AVAILABLE = test_module_availability("ultralytics")
 SKLEARN_AVAILABLE = test_module_availability("sklearn")
 TORCH_AVAILABLE = test_module_availability("torch")
@@ -855,7 +855,7 @@ SKIP_CUDA_TESTS = (
 )
 SKIP_VISION_TESTS = os.environ.get("SKIP_VISION_TESTS", "false").lower() == "true"
 SKIP_SIMULATION_TESTS = (
-    os.environ.get("SKIP_SIMULATION_TESTS", "false").lower() == "true" or in_ci
+    os.environ.get("SKIP_SIMULATION_TESTS", "false").lower() == "true"
 )
 
 # ============================================================================
