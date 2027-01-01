@@ -543,3 +543,42 @@ class TestDefaultTipAfterModification:
             robot.end_effector_link  # consume the warning on the original
         with pytest.warns(UserWarning, match="several end-effector candidates"):
             robot.copy().end_effector_link
+
+
+# ------------------------------------- planner for a partial chain
+
+
+def test_planner_of_a_partial_chain_plans_without_collision_check(caplog) -> None:
+    """The Panda arm without its finger joint has 7 of the 8 URDF joints.
+
+    The planner does not know which joint is missing, so it cannot place the
+    fingers; it has to plan and say that it checks nothing.
+    """
+    from ManipulaPy.ManipulaPy_data import get_robot_urdf
+    from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+    from ManipulaPy.urdf_processor import URDFToSerialManipulator
+
+    path = get_robot_urdf("panda")
+    arm = URDFToSerialManipulator(path, tip_link="panda_link8")
+    planner = OptimizedTrajectoryPlanning(
+        arm.serial_manipulator, path, arm.dynamics, [(-3.0, 3.0)] * 7, use_cuda=False
+    )
+    assert planner.collision_checker is None
+    assert "Collision checking is OFF" in caplog.text
+
+    goal = np.full(7, 0.3)
+    positions = planner.joint_trajectory(np.zeros(7), goal, 2.0, 5, 3)["positions"]
+    np.testing.assert_allclose(positions[[0, -1]], [np.zeros(7), goal], atol=1e-6)
+
+
+def test_planner_of_the_full_chain_keeps_its_collision_check() -> None:
+    from ManipulaPy.ManipulaPy_data import get_robot_urdf
+    from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+    from ManipulaPy.urdf_processor import URDFToSerialManipulator
+
+    path = get_robot_urdf("ur5")
+    arm = URDFToSerialManipulator(path)
+    planner = OptimizedTrajectoryPlanning(
+        arm.serial_manipulator, path, arm.dynamics, [(-3.0, 3.0)] * 6, use_cuda=False
+    )
+    assert planner.collision_checker is not None
