@@ -36,6 +36,7 @@ along with ManipulaPy. If not, see <https://www.gnu.org/licenses/>.
 import logging
 import os
 import warnings
+from functools import partial
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import cv2
@@ -201,13 +202,22 @@ __all__ = [
 ]
 
 
-def read_debug_parameters(dbg_params: Dict[str, int]) -> Dict[str, float]:
+def _client_kwargs(physics_client: Optional[int]) -> Dict[str, int]:
+    """PyBullet keyword arguments selecting ``physics_client``; none for None."""
+    return {} if physics_client is None else {"physicsClientId": physics_client}
+
+
+def read_debug_parameters(
+    dbg_params: Dict[str, int], physics_client: Optional[int] = None
+) -> Dict[str, float]:
     """
     Utility to read current slider values from PyBullet debug interface.
     """
     values = {}
     for name, param_id in dbg_params.items():
-        values[name] = pb.readUserDebugParameter(param_id)
+        values[name] = pb.readUserDebugParameter(
+            param_id, **_client_kwargs(physics_client)
+        )
     return values
 
 
@@ -493,36 +503,36 @@ class Vision:
         Creates PyBullet debug sliders for a single 'virtual' camera.
         """
         self.dbg_params = {}
-        # View matrix sliders
-        self.dbg_params["target_x"] = pb.addUserDebugParameter("target_x", -1, 1, 0)
-        self.dbg_params["target_y"] = pb.addUserDebugParameter("target_y", -1, 1, 0)
-        self.dbg_params["target_z"] = pb.addUserDebugParameter("target_z", -1, 1, 0)
-        self.dbg_params["distance"] = pb.addUserDebugParameter("distance", 0, 10, 2)
-        self.dbg_params["yaw"] = pb.addUserDebugParameter("yaw", -180, 180, 0)
-        self.dbg_params["pitch"] = pb.addUserDebugParameter("pitch", -180, 180, -40)
-        self.dbg_params["roll"] = pb.addUserDebugParameter("roll", -180, 180, 0)
-        self.dbg_params["upAxisIndex"] = pb.addUserDebugParameter(
-            "upAxisIndex", 0, 1, 1
+        add_slider = partial(
+            pb.addUserDebugParameter, **_client_kwargs(self.physics_client)
         )
+        # View matrix sliders
+        self.dbg_params["target_x"] = add_slider("target_x", -1, 1, 0)
+        self.dbg_params["target_y"] = add_slider("target_y", -1, 1, 0)
+        self.dbg_params["target_z"] = add_slider("target_z", -1, 1, 0)
+        self.dbg_params["distance"] = add_slider("distance", 0, 10, 2)
+        self.dbg_params["yaw"] = add_slider("yaw", -180, 180, 0)
+        self.dbg_params["pitch"] = add_slider("pitch", -180, 180, -40)
+        self.dbg_params["roll"] = add_slider("roll", -180, 180, 0)
+        self.dbg_params["upAxisIndex"] = add_slider("upAxisIndex", 0, 1, 1)
 
         # Projection matrix sliders
-        self.dbg_params["width"] = pb.addUserDebugParameter("width", 100, 1000, 320)
-        self.dbg_params["height"] = pb.addUserDebugParameter("height", 100, 1000, 240)
-        self.dbg_params["fov"] = pb.addUserDebugParameter("fov", 1, 180, 60)
-        self.dbg_params["near_val"] = pb.addUserDebugParameter(
-            "near_val", 1e-3, 1.0, 0.1
-        )
-        self.dbg_params["far_val"] = pb.addUserDebugParameter("far_val", 1.0, 50.0, 5.0)
+        self.dbg_params["width"] = add_slider("width", 100, 1000, 320)
+        self.dbg_params["height"] = add_slider("height", 100, 1000, 240)
+        self.dbg_params["fov"] = add_slider("fov", 1, 180, 60)
+        self.dbg_params["near_val"] = add_slider("near_val", 1e-3, 1.0, 0.1)
+        self.dbg_params["far_val"] = add_slider("far_val", 1.0, 50.0, 5.0)
 
         # Print button
-        self.dbg_params["print"] = pb.addUserDebugParameter("print_params", 1, 0, 1)
+        self.dbg_params["print"] = add_slider("print_params", 1, 0, 1)
         self.old_print_val = 1
 
     def _get_pybullet_view_proj(self) -> Tuple[Any, Any, int, int]:
         """
         Reads debug sliders, returns (view_mtx, proj_mtx, width, height).
         """
-        vals = read_debug_parameters(self.dbg_params)
+        client = _client_kwargs(self.physics_client)
+        vals = read_debug_parameters(self.dbg_params, self.physics_client)
 
         # Build view matrix
         target_pos = [vals["target_x"], vals["target_y"], vals["target_z"]]
@@ -534,6 +544,7 @@ class Vision:
             pitch=vals["pitch"],
             roll=vals["roll"],
             upAxisIndex=up_axis_idx,
+            **client,
         )
 
         # Build projection matrix
@@ -545,6 +556,7 @@ class Vision:
             aspect=aspect,
             nearVal=vals["near_val"],
             farVal=vals["far_val"],
+            **client,
         )
 
         # Debug print if button clicked
@@ -631,20 +643,27 @@ class Vision:
         target = [0, 0, 0.5]
         up_vector = [0, 0, 1]
 
+        client = _client_kwargs(self.physics_client)
         view_matrix = pb.computeViewMatrix(
             cameraEyePosition=cfg["translation"],
             cameraTargetPosition=target,
             cameraUpVector=up_vector,
+            **client,
         )
         proj_matrix = pb.computeProjectionMatrixFOV(
             fov=cfg["fov"],
             aspect=width / float(height),
             nearVal=cfg["near"],
             farVal=cfg["far"],
+            **client,
         )
 
         _, _, rgba, depth_buf, _ = pb.getCameraImage(
-            width, height, viewMatrix=view_matrix, projectionMatrix=proj_matrix
+            width,
+            height,
+            viewMatrix=view_matrix,
+            projectionMatrix=proj_matrix,
+            **client,
         )
 
         rgb = np.array(rgba, dtype=np.uint8).reshape((height, width, 4))[:, :, :3]
