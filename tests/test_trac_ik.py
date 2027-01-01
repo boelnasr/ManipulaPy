@@ -7,6 +7,8 @@ Copyright (c) 2025 Mohamed Aboelnasr
 Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
 """
 
+import subprocess
+import sys
 import threading
 import unittest
 from collections import deque
@@ -16,6 +18,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 
 from ManipulaPy.kinematics import SerialManipulator
+from ManipulaPy.kinematics.ik_helpers import _tip_jacobian
 from ManipulaPy.trac_ik import TracIKSolver, trac_ik_solve
 
 
@@ -218,6 +221,16 @@ class TestInitialGuesses(unittest.TestCase, _RobotFixtureMixin):
         )
         # Always adds workspace heuristic + midpoint + zero + flipped
         self.assertGreaterEqual(len(guesses), 1)
+
+    def test_guesses_differ_with_symmetric_limits(self) -> None:
+        """Symmetric limits put midpoint, zero and flipped midpoint together."""
+        guesses = self.solver._generate_initial_guesses(
+            self.T_desired, None, num_restarts=5
+        )
+        self.assertEqual(len(guesses), 5)
+        for i, guess in enumerate(guesses):
+            for other in guesses[:i]:
+                self.assertFalse(np.allclose(guess, other), f"guess {i} repeats")
 
 
 # =====================================================================
@@ -477,6 +490,92 @@ class TestSQPSolver(unittest.TestCase, _RobotFixtureMixin):
         )
         # SQP objective returns 1e10 when stopped, so it won't converge
         self.assertFalse(success)
+
+    def test_sqp_gradient_matches_finite_difference(self) -> None:
+        """The gradient handed to SLSQP must point up the objective."""
+        from scipy.optimize import approx_fprime, minimize
+
+        robot = self.robot
+        # The gradient needs the Jacobian of the end-effector point.
+        solver = TracIKSolver(
+            fk_func=self.solver.fk_func,
+            jacobian_func=lambda th: _tip_jacobian(
+                robot.jacobian(th, frame="space"),
+                robot.forward_kinematics(th, frame="space")[:3, 3],
+            ),
+            joint_limits=robot.joint_limits,
+            n_joints=6,
+        )
+        seen = {}
+
+        def spy(fun, x0, **kwargs):
+            seen["gradient"] = kwargs["jac"](x0)
+            seen["numeric"] = approx_fprime(x0, fun, 1e-7)
+            return minimize(fun, x0, **kwargs)
+
+        with patch("scipy.optimize.minimize", spy):
+            # A long timeout keeps the objective from returning its 1e10 stop value.
+            solver._sqp_solver(
+                self.T_desired, np.zeros(6), 1e-4, 1e-4, 600.0, threading.Event()
+            )
+
+        np.testing.assert_allclose(seen["gradient"], seen["numeric"], atol=1e-4)
+
+
+# =====================================================================
+# Time split between the DLS guesses and the SQP fallback
+# =====================================================================
+class TestTimeSplit(unittest.TestCase, _RobotFixtureMixin):
+    """Failing DLS guesses must leave SQP its share of the timeout."""
+
+    def test_sqp_runs_after_dls_used_its_whole_budget(self) -> None:
+        """With a fake clock, SQP gets the 20% the DLS phase does not use."""
+        solver = self._make_solver()
+        T_desired, _ = self._reachable_target()
+        clock = [0.0]
+        dls_budgets, sqp_budgets = [], []
+
+        def dls(T, guess, eomg, ev, timeout, stop_event, max_perturbations=3):
+            dls_budgets.append(timeout)
+            clock[0] += timeout + 1e-4  # a guess stops just after its budget
+            return guess, False, 1.0
+
+        def sqp(T, theta0, eomg, ev, timeout, stop_event):
+            sqp_budgets.append(timeout)
+            return theta0, False, 1.0
+
+        with (
+            patch("ManipulaPy.kinematics.trac_ik.time.perf_counter", lambda: clock[0]),
+            patch.object(solver, "_dls_solver", dls),
+            patch.object(solver, "_sqp_solver", sqp),
+        ):
+            solver.solve(T_desired, timeout=1.0)
+
+        self.assertEqual(len(sqp_budgets), 1)
+        self.assertGreater(sqp_budgets[0], 0.19)
+        self.assertLessEqual(sum(dls_budgets), 0.8)
+
+    def test_scipy_is_loaded_before_the_clock_starts(self) -> None:
+        """The first SQP call must not spend the timeout on importing SciPy."""
+        # A fresh interpreter, because this process has SciPy loaded already.
+        script = """
+import sys
+import numpy as np
+from ManipulaPy.kinematics import trac_ik
+
+clock = trac_ik.time.perf_counter
+loaded = []
+trac_ik.time.perf_counter = lambda: (
+    loaded.append("scipy.optimize" in sys.modules), clock())[1]
+solver = trac_ik.TracIKSolver(
+    lambda q: np.eye(4), lambda q: np.zeros((6, 1)), [(-1.0, 1.0)], 1)
+solver.solve(np.eye(4), timeout=0.01)
+sys.exit(0 if loaded[0] else 1)
+"""
+        run = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
 
 
 # =====================================================================

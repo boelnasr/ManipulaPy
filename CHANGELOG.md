@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`trac_ik` uses its SQP fallback.** The DLS starts no longer use up the whole timeout, the gradient given to SLSQP has the right sign, and start configurations that coincided are replaced by random ones, so results differ from 1.5.2.
+
 ## [1.5.2] — 2026-12-29
 
 **Dynamics results change for 16 bundled robot files**, because their masses and
