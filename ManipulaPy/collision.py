@@ -43,7 +43,6 @@ from typing import (
 
 import numpy as np
 from numpy.typing import ArrayLike
-from scipy.optimize import linprog
 from scipy.spatial import ConvexHull, QhullError
 
 from .urdf import URDF
@@ -536,6 +535,8 @@ def _solid(shape: _Shape) -> np.ndarray:
 
 def _inner_radius(*hulls: ConvexHull) -> float:
     """Radius of the largest ball that lies inside every one of the hulls, m."""
+    from scipy.optimize import linprog  # slow to import, and only used here
+
     planes = np.vstack([hull.equations for hull in hulls])
     result = linprog(
         [0, 0, 0, -1],  # maximise the radius
