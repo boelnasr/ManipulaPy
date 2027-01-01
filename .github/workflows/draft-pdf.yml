@@ -3,16 +3,17 @@
 permissions:
   contents: read
 
+# Runs once the release exists, so it never has to create one: a tag push alone
+# has no release yet, and a release made here would block the owner's own.
 on:
-  push:
-    tags:
-      - 'v*'        # run when you push v1.2.3 style tags
+  release:
+    types: [published]
 
 jobs:
   paper-draft:
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # needed to create/upload a Release
+      contents: write   # needed to upload a release asset
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -25,15 +26,7 @@ jobs:
           name: paper
           path: paper/paper.pdf
 
-      # ⬇️ Replace EndBug/add-and-commit with these two steps ⬇️
-      - name: Create release (if not exists)
-        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
-        with:
-          tag_name: ${{ github.ref_name }}
-          generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
+      # Only `files`: the action then keeps the release's name and note.
       - name: Upload paper.pdf to the release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
