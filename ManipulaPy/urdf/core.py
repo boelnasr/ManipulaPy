@@ -11,12 +11,12 @@ Copyright (c) 2025 Mohamed Aboelnasr
 
 from collections import OrderedDict
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple, Union, TYPE_CHECKING
+from typing import Callable, Dict, List, Optional, Set, Tuple, Union, TYPE_CHECKING
 
 import numpy as np
 
 from .types import Joint, JointType, Link, Material, Transmission
-from .validation import PhysicsValidationResult, validate_physics
+from .validation import PhysicsValidationResult, _check_link, validate_physics
 
 if TYPE_CHECKING:
     from ..dynamics import ManipulatorDynamics
@@ -400,16 +400,33 @@ class URDF:
         Rule: among the leaf links whose chain from the primary root contains
         at least one actuated joint, the first by sorted name. A leaf hanging
         off the base on fixed joints (e.g. a UR5 ``base`` frame) never
-        qualifies. Leaves whose chain has no mimic joint are preferred (e.g.
-        a Panda's ``panda_leftfinger`` over ``panda_rightfinger``). When more
-        than one preferred leaf qualifies a ``UserWarning`` is emitted once
-        per URDF object; pass ``tip_link`` to choose explicitly. If every
-        qualifying leaf is behind a mimic joint (e.g. Robotiq 2F grippers),
-        the first by name is still returned. Strict conversions reject this
-        chain. Other conversions warn that the screw-axis model freezes its
-        mimic joints, so its kinematics past them are wrong. If no leaf
-        qualifies, the first leaf by name is
-        returned, or the root link if there are no leaves.
+        qualifies. Leaves whose chain has no mimic joint are preferred.
+
+        The chain stops where a gripper begins: a leaf that a gripper joint
+        moves is replaced by the gripper's base link, so a Panda ends at
+        ``panda_hand`` (7 joints) and an xArm6 with gripper at
+        ``xarm_gripper_base_link`` (6 joints). The base of a gripper is the
+        parent link of a joint that drives mimic joints, if
+
+        * behind that link only this joint, its mimic joints and fixed joints
+          exist, so a driver with further joints behind it, as in the parallel
+          linkage of an arm, is not a gripper;
+        * at least one of its mimic joints sits beside it, not behind it (the
+          second jaw);
+        * the chain to the link still has an actuated joint, so a gripper
+          without an arm (Robotiq 2F) keeps its joint.
+
+        A last arm joint with a mimic partner beside it and nothing else
+        behind looks the same as a gripper; pass ``tip_link`` for such a robot.
+
+        When more than one preferred tip remains a ``UserWarning`` is emitted
+        once per URDF object; pass ``tip_link`` to choose explicitly. The
+        fingers of one gripper count as one tip. If every qualifying leaf is
+        behind a mimic joint that is not part of such a gripper, the first by
+        name is still used. Strict conversions reject this chain. Other
+        conversions warn that the screw-axis model freezes its mimic joints,
+        so its kinematics past them are wrong. If no leaf qualifies, the first
+        leaf by name is returned, or the root link if there are no leaves.
         """
         return self._default_end_effector(warn=True)
 
@@ -427,23 +444,78 @@ class URDF:
             except ValueError:
                 continue
             candidates.append(link)
-        preferred = [link for link in candidates if not self._mimic_joints(link)]
-        warn_key = (id(self), tuple(link.name for link in candidates))
+        grippers = self._grippers()
+        # Leaves without mimic joints first, so that one of them decides the tip.
+        candidates.sort(key=lambda link: bool(self._mimic_joints(link)))
+        tips = [self._before_gripper(link, grippers) for link in candidates]
+        preferred = [
+            name
+            for name in dict.fromkeys(tip.name for tip in tips)
+            if not self._mimic_joints(self._links[name])
+        ]
+        warn_key = (id(self), tuple(preferred))
         if warn and len(preferred) > 1 and self._warned_end_effector != warn_key:
             import warnings
 
             self._warned_end_effector = warn_key
             warnings.warn(
                 f"URDF has several end-effector candidates "
-                f"{[link.name for link in preferred]}; using "
-                f"'{preferred[0].name}' (first by name). Pass tip_link to "
+                f"{preferred}; using "
+                f"'{preferred[0]}' (reached by the first leaf by name). Pass tip_link to "
                 "choose explicitly.",
                 UserWarning,
                 stacklevel=3,
             )
         if preferred:
-            return preferred[0]
-        return candidates[0] if candidates else end_links[0]
+            return self._links[preferred[0]]
+        return tips[0] if tips else end_links[0]
+
+    def _grippers(self) -> Dict[str, Set[str]]:
+        """Names of the joints that work each gripper, by its base link.
+
+        The rule is described in ``end_effector_link``.
+        """
+        chain = self.kinematic_chain
+        moved: Set[str] = set()  # links that an actuated joint moves
+        for joint in chain:
+            if (joint.is_actuated and not joint.is_mimic) or joint.parent in moved:
+                moved.add(joint.child)
+
+        grippers = {}
+        for driver in self.actuated_joints:
+            names = {driver.name}
+            while True:  # a mimic joint may follow another mimic joint
+                more = {j.name for j in chain if j.is_mimic and j.mimic.joint in names}
+                if more <= names:
+                    break
+                names |= more
+            if len(names) == 1 or driver.parent not in moved:
+                continue
+            joints = [j for j in self._joints_behind(driver.parent) if j.is_actuated]
+            after_driver = {j.name for j in self._joints_behind(driver.child)}
+            after_driver.add(driver.name)
+            if all(j.name in names for j in joints) and any(
+                j.name not in after_driver for j in joints
+            ):
+                grippers[driver.parent] = {j.name for j in joints}
+        return grippers
+
+    def _joints_behind(self, link: str) -> List[Joint]:
+        """All joints below ``link``, parents before children."""
+        links, joints = {link}, []
+        for joint in self.kinematic_chain:
+            if joint.parent in links:
+                links.add(joint.child)
+                joints.append(joint)
+        return joints
+
+    def _before_gripper(self, link: Link, grippers: Dict[str, Set[str]]) -> Link:
+        """``link``, or the base of the gripper that moves it."""
+        for joint in self.get_chain(self.root_link.name, link.name):
+            for base, joints in grippers.items():
+                if joint.name in joints:
+                    return self._links[base]
+        return link
 
     def _mimic_joints(self, link: Link) -> List[Joint]:
         """Mimic joints on the chain from the primary root to ``link``."""
@@ -889,6 +961,11 @@ class URDF:
         (e.g. a Panda's finger joints when the tip is panda_grasptarget) are
         excluded, so every per-joint output has one entry per chain joint.
 
+        With the default tip, ``G_list`` and ``Mlist_per_link`` of the last
+        joint also include a gripper behind it, as it stands with all joints at
+        0. With an explicit ``tip_link`` links behind other moving joints are
+        left out.
+
         Args:
             tip_link: Optional link name to use as end-effector. Defaults to
                 ``end_effector_link`` (see its docstring for the rule).
@@ -947,8 +1024,24 @@ class URDF:
                     stacklevel=stacklevel,
                 )
         n = len(actuated)
+        # The default tip stops before a gripper; the last body carries it, as it
+        # stands at home. An explicit tip leaves the joints behind it out.
+        carrier = actuated[-1].child
+        carried_links: List[str] = []
+        if tip_link is None:
+            body = {carrier, *self._fixed_descendants(carrier)}
+            for base in self._grippers():
+                if base not in body:
+                    continue
+                carried_links += [
+                    joint.child
+                    for joint in self._joints_behind(base)
+                    if joint.child not in body
+                ]
         if for_dynamics:
-            self._check_dynamics([joint.name for joint in actuated], strict, stacklevel)
+            self._check_dynamics(
+                [joint.name for joint in actuated], carried_links, strict, stacklevel
+            )
 
         # Compute FK at home position (all zeros)
         home_cfg = {j.name: 0.0 for j in self.actuated_joints}
@@ -1000,9 +1093,12 @@ class URDF:
             child_link_T = fk[joint.child]  # link frame in zero config
             # Links fixed below the child (a tool, a flange, a payload) move
             # with it, so their inertia belongs to this joint's body.
+            names = self._fixed_descendants(joint.child)
+            if i == n - 1:
+                names += carried_links
             attached = [
                 self._links[name]
-                for name in self._fixed_descendants(joint.child)
+                for name in names
                 if self._links[name].inertial is not None
             ]
             if attached:
@@ -1103,10 +1199,17 @@ class URDF:
         )
 
     def _check_dynamics(
-        self, joint_names: List[str], strict: bool, stacklevel: int
+        self,
+        joint_names: List[str],
+        carried_links: List[str],
+        strict: bool,
+        stacklevel: int,
     ) -> None:
         """Validate only the bodies used by the selected screw-axis chain."""
         report = validate_physics(self, check_meshes=False, joint_names=joint_names)
+        # Like a fixed attachment: its mass data has to be sound, if it has any.
+        for name in carried_links:
+            _check_link(self._links[name], report)
         errors = report.dynamics_errors
         if not errors:
             return

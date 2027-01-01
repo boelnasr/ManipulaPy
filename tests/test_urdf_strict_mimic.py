@@ -3,6 +3,7 @@
 """Verify the serial conversion boundary against native gripper kinematics."""
 
 import shutil
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -24,14 +25,6 @@ from ManipulaPy.urdf_processor import URDFToSerialManipulator
             "left_outer_finger",
             1,
         ),
-        (
-            "xarm/xarm6_with_gripper.urdf",
-            "left_finger",
-            "left_finger_joint",
-            "drive_joint",
-            "xarm_gripper_base_link",
-            6,
-        ),
     ],
 )
 def test_strict_gripper_conversions(
@@ -41,9 +34,7 @@ def test_strict_gripper_conversions(
     robot = URDF.load(path)
     assert robot.end_effector_link.name == default_tip
 
-    # At home even a frozen mimic looks correct. Moving the driver exposes
-    # an orientation error on both grippers, including the xArm whose
-    # fingertip frame origin stays correct.
+    # At home even a frozen mimic looks correct. Moving the driver exposes it.
     with pytest.warns(UserWarning, match=mimic):
         serial = robot.to_serial_manipulator()
     q = np.zeros(robot.num_actuated_joints)
@@ -52,8 +43,7 @@ def test_strict_gripper_conversions(
     approximate = serial.forward_kinematics(q)
     rotation = native[:3, :3].T @ approximate[:3, :3]
     assert np.trace(rotation) == pytest.approx(1 + 2 * np.cos(0.3))
-    if driver == "finger_joint":
-        assert np.linalg.norm(native[:3, 3] - approximate[:3, 3]) > 0.01
+    assert np.linalg.norm(native[:3, 3] - approximate[:3, 3]) > 0.01
 
     for convert in (
         robot.extract_screw_axes,
@@ -71,7 +61,7 @@ def test_strict_gripper_conversions(
         URDFToSerialManipulator(path)
 
     # The explicit upstream tip must be honored by dynamics, single FK and
-    # batch FK. The arm-only xArm chain excludes the gripper drive joint.
+    # batch FK.
     robot.to_manipulator_dynamics(tip_link=safe_tip, strict=True)
     processor = URDFToSerialManipulator(path, strict=True, tip_link=safe_tip)
     assert processor.end_effector_name == safe_tip
@@ -84,3 +74,19 @@ def test_strict_gripper_conversions(
     np.testing.assert_allclose(
         processor.get_end_effector_transforms(q[None])[0], expected, atol=1e-10
     )
+
+
+def test_strict_accepts_the_default_chain_of_an_arm_with_gripper(tmp_path):
+    """The xArm6 ends at its gripper base, before the mimic joints."""
+    source = Path(ManipulaPy_data.__file__).parent / "xarm/xarm6_with_gripper.urdf"
+    path = shutil.copy(source, tmp_path)
+    robot = URDF.load(path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        robot.to_manipulator_dynamics(strict=True)
+        processor = URDFToSerialManipulator(path, strict=True)
+    assert processor.end_effector_name == "xarm_gripper_base_link"
+    assert processor.num_dofs == 6
+    # A tip inside the gripper is still refused.
+    with pytest.raises(ValueError, match="'left_finger_joint'"):
+        robot.to_serial_manipulator(tip_link="left_finger")

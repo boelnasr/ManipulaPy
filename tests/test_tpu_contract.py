@@ -73,7 +73,11 @@ def panda_contract():
     """One stored Panda dynamics row plus the corresponding live objects."""
     golden_path = Path(__file__).parent / "data" / "dynamics_golden_panda.npz"
     data = dict(np.load(golden_path))
-    processor = URDFToSerialManipulator(get_robot_urdf("panda"), load_meshes=False)
+    processor = URDFToSerialManipulator(
+        get_robot_urdf("panda"),
+        load_meshes=False,
+        tip_link="panda_leftfinger",  # the 8-joint chain of the goldens
+    )
     return processor.serial_manipulator, processor.dynamics, data
 
 

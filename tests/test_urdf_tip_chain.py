@@ -246,13 +246,13 @@ class TestDefaultEndEffector:
             assert len(lines) == 1, result.stdout
             outputs.add(lines[0])
         assert len(outputs) == 1, outputs
-        assert outputs.pop().startswith("RESULT panda_leftfinger ")
+        assert outputs.pop().startswith("RESULT panda_hand ")
 
     def test_ambiguous_default_warns_and_picks_sorted_first(self) -> None:
         """Two mimic-free leaves (link2, side) -> warn and pick link2.
 
-        (The Panda is no longer ambiguous: panda_rightfinger sits behind a
-        mimic joint, so panda_leftfinger is the only preferred candidate.)
+        (The Panda is not ambiguous: its fingers are one gripper, so
+        panda_hand is the only candidate.)
         """
         from ManipulaPy.urdf import URDF
 
@@ -333,9 +333,11 @@ class TestChainRestrictedScrews:
         ]
         assert params["joint_limits"] == expected
 
-    def test_default_tip_keeps_finger_column(self, bundled_panda) -> None:
-        """No tip_link: chain to panda_leftfinger, mimic finger excluded."""
-        params = _load_quiet(bundled_panda).extract_screw_axes()
+    def test_default_tip_has_no_finger_column(self, bundled_panda) -> None:
+        """No tip_link: chain to panda_hand; the old tip gives the finger."""
+        robot = _load_quiet(bundled_panda)
+        assert robot.extract_screw_axes()["joint_names"] == ARM_JOINTS
+        params = robot.extract_screw_axes(tip_link="panda_leftfinger")
         assert params["joint_names"] == ARM_JOINTS + ["panda_finger_joint1"]
         assert params["S_list"].shape == (6, 8)
 

@@ -159,7 +159,11 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
 
     # Meshes are not loaded, so the unresolved mesh-URI warnings are noise.
     logging.getLogger("ManipulaPy.urdf").setLevel(logging.ERROR)
-    processor = URDFToSerialManipulator(get_robot_urdf("panda"), load_meshes=False)
+    processor = URDFToSerialManipulator(
+        get_robot_urdf("panda"),
+        load_meshes=False,
+        tip_link="panda_leftfinger",  # the 8-joint chain of earlier reports
+    )
     robot, dynamics = processor.serial_manipulator, processor.dynamics
     dof = len(robot.joint_limits)
     rng = np.random.default_rng(SEED)
