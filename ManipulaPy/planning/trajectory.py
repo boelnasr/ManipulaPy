@@ -204,7 +204,7 @@ class _GenerationMixin:
         """GPU joint trajectory generation with optimal kernel selection.
 
         Runs the monitored GPU trajectory generator, clips positions to the
-        configured joint limits, optionally applies GPU collision avoidance,
+        configured joint limits, optionally reports self-collisions,
         updates performance stats, and falls back to the CPU path on any error.
 
         Args:
@@ -248,7 +248,7 @@ class _GenerationMixin:
                     self.joint_limits[i, 1],
                 )
 
-            # Apply collision avoidance if available
+            # Report self-collisions; no sample is moved
             if self.collision_checker and self.potential_field:
                 traj_pos_host = self._apply_collision_avoidance_gpu(
                     traj_pos_host, thetaend
@@ -286,10 +286,8 @@ class _GenerationMixin:
                 f"GPU trajectory generation completed in {elapsed:.4f}s"
             )
 
-            # Normalize into one domain: collision avoidance re-enters the
-            # backend for positions while the GPU velocities/accelerations stay
-            # host NumPy, so wrap every entry with backend.asarray (a no-op under
-            # the NumPy backend).
+            # Normalize into one domain: the GPU arrays are host NumPy, so wrap
+            # every entry with backend.asarray (a no-op under the NumPy backend).
             backend = _runtime.get_backend()
             return {
                 "positions": backend.asarray(traj_pos_host),
@@ -310,9 +308,8 @@ class _GenerationMixin:
         """CPU joint trajectory generation with performance tracking.
 
         Generates the trajectory via the Numba CPU kernel, clips positions to
-        the configured joint limits, optionally applies CPU collision
-        avoidance, and records the elapsed time as the CPU baseline used for
-        speedup reporting.
+        the configured joint limits, optionally reports self-collisions, and
+        records the elapsed time as the CPU baseline used for speedup reporting.
 
         Args:
             thetastart: (num_joints,) ndarray of starting joint angles (rad).
@@ -349,7 +346,7 @@ class _GenerationMixin:
         traj_vel = backend.asarray(traj_vel)
         traj_acc = backend.asarray(traj_acc)
 
-        # Apply collision avoidance if available
+        # Report self-collisions; no sample is moved
         if self.collision_checker and self.potential_field:
             traj_pos = self._apply_collision_avoidance_cpu(traj_pos, thetaend)
 

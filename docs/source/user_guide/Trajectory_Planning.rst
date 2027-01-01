@@ -701,10 +701,14 @@ Collision Avoidance
 ``joint_trajectory()`` and ``plan_trajectory()`` interpolate between two joint
 configurations. They do **not** avoid obstacles in the workspace:
 
-- ``joint_trajectory()`` moves a sample only when ``CollisionChecker`` reports a
-  self-collision (see :doc:`Collision_Checker`).
+- ``joint_trajectory()`` returns the requested trajectory. If
+  ``CollisionChecker`` reports a self-collision (see :doc:`Collision_Checker`),
+  it logs one warning with the number of colliding samples, the first index and
+  whether the start or the goal collides. Check for that warning, or check the
+  samples yourself, before you send a trajectory to a robot.
 - ``plan_trajectory()`` takes ``obstacle_points`` as joint configurations (rad),
-  not as points in metres.
+  not as points in metres. A self-collision never moves its first configuration
+  further.
 
 To move around obstacles, use
 :func:`~ManipulaPy.motion_planner.plan_motion` with your own validity check. See

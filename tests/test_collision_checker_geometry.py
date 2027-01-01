@@ -199,6 +199,66 @@ def test_unbounded_joint_limits_do_not_block_the_check(tmp_path):
     assert CollisionChecker(str(path)).check_collision([0.0]) is False
 
 
+@pytest.fixture(scope="module")
+def ur5_planner():
+    from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+
+    limits = [(-2 * np.pi, 2 * np.pi)] * 6
+    return OptimizedTrajectoryPlanning(
+        MagicMock(), get_robot_urdf("ur5"), MagicMock(), limits, use_cuda=False
+    )
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_joint_trajectory_reports_collisions_and_moves_nothing(
+    ur5_planner, monkeypatch, caplog, reverse
+):
+    checker = ur5_planner.collision_checker
+    ends = [np.zeros(6), np.array(COLLIDING["ur5"])]
+    start, goal = ends[::-1] if reverse else ends
+    with monkeypatch.context() as patch:
+        patch.setattr(ur5_planner, "collision_checker", None)
+        requested = ur5_planner.joint_trajectory(start, goal, 2.0, 50, 5)
+    hits = [
+        i for i, q in enumerate(requested["positions"]) if checker.check_collision(q)
+    ]
+    assert hits and len(hits) < 50
+
+    with caplog.at_level(logging.WARNING):
+        result = ur5_planner.joint_trajectory(start, goal, 2.0, 50, 5)
+
+    for key in ("positions", "velocities", "accelerations"):
+        np.testing.assert_array_equal(result[key], requested[key])
+    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warnings) == 1, warnings
+    for part in (
+        f"{len(hits)} of 50",
+        f"index {hits[0]}",
+        f"start collides: {reverse}",
+        f"goal collides: {not reverse}",
+        "ManipulaPy.motion_planner.plan_motion",
+    ):
+        assert part in warnings[0]
+
+
+def test_plan_trajectory_does_not_move_a_colliding_start_further(
+    ur5_planner, monkeypatch
+):
+    field = MagicMock()
+    field.compute_gradient.return_value = np.ones(6)
+    monkeypatch.setattr(ur5_planner, "potential_field", field)
+    start = COLLIDING["ur5"]
+    assert ur5_planner.collision_checker.check_collision(start)
+
+    path = ur5_planner.plan_trajectory(start, [0.0] * 6, [[0.5] * 6])
+
+    # The one obstacle step every first configuration gets, and no more.
+    np.testing.assert_allclose(path[0], np.array(start) - 0.01, atol=1e-6)
+    np.testing.assert_array_equal(
+        ur5_planner.plan_trajectory(start, [0.0] * 6, [])[0], start
+    )
+
+
 def test_relative_urdf_path_finds_its_meshes(monkeypatch):
     path = Path(get_robot_urdf("ur5"))
     monkeypatch.chdir(path.parent)

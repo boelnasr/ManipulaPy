@@ -14,7 +14,7 @@ The TrajectoryPlanning class provides comprehensive trajectory generation and ex
 - Cartesian-space trajectory planning for end-effector paths
 - CUDA-accelerated computations for real-time performance
 - Integrated dynamics analysis (forward/inverse dynamics)
-- Collision detection and avoidance using potential fields
+- Self-collision warnings
 - Support for various trajectory optimization objectives
 
 Basic Usage
@@ -541,14 +541,16 @@ Advanced Features
 Collision Avoidance
 ~~~~~~~~~~~~~~~~~~~
 
-The trajectory planner includes collision detection and avoidance:
+``joint_trajectory`` returns the requested trajectory. If it finds a
+self-collision it logs a warning and moves no sample; use
+:func:`~ManipulaPy.motion_planner.plan_motion` to plan around it:
 
 .. code-block:: python
 
    import numpy as np
 
    def collision_avoidance_example():
-       """Demonstrate collision avoidance in trajectory planning."""
+       """Demonstrate the self-collision report of a trajectory."""
        
        # Generate trajectory that might have collisions
        theta_start = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
@@ -558,12 +560,9 @@ The trajectory planner includes collision detection and avoidance:
            theta_start, theta_end, Tf=3.0, N=150, method=5
        )
        
-       print("Trajectory generated with collision avoidance:")
+       print("Trajectory generated:")
        print(f"- Points: {trajectory['positions'].shape[0]}")
-       print(f"- Collision checks: Integrated via potential fields")
-       
-       # The trajectory planner automatically applies potential field
-       # modifications to avoid collisions during generation
+       print("- Self-collisions are reported as a warning in the log")
        
        # Analyze trajectory smoothness
        positions = trajectory['positions']
@@ -579,8 +578,8 @@ The trajectory planner includes collision detection and avoidance:
        
        return trajectory
    
-   # Generate collision-aware trajectory
-   safe_trajectory = collision_avoidance_example()
+   # Generate a trajectory; check the log before using it
+   trajectory = collision_avoidance_example()
 
 Multi-Point Trajectories
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1463,7 +1462,7 @@ The ManipulaPy Trajectory Planning module provides comprehensive trajectory gene
 
 - **Dynamics integration** for torque analysis and simulation
 
-- **Collision avoidance** using potential field methods
+- **Self-collision warnings** for joint trajectories
 
 **Key Classes and Methods:**
 

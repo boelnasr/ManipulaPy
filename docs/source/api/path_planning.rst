@@ -47,7 +47,7 @@ OptimizedTrajectoryPlanning Class
 
       **CUDA Acceleration:** Uses optimized 2D parallelized kernels with shared memory optimization.
 
-      **Collision Avoidance:** Automatically applies potential field-based collision avoidance.
+      **Self-collisions:** Colliding samples are reported in a warning; no sample is moved.
 
    .. automethod:: batch_joint_trajectory
 
@@ -84,11 +84,11 @@ OptimizedTrajectoryPlanning Class
 
    .. automethod:: _apply_collision_avoidance_gpu
 
-      Apply GPU-accelerated potential field-based collision avoidance.
+      Report self-collisions on the GPU path.
 
    .. automethod:: _apply_collision_avoidance_cpu
 
-      Apply CPU-based potential field collision avoidance.
+      Report self-collisions; the trajectory is returned unchanged.
 
    .. automethod:: _inverse_dynamics_cpu
 

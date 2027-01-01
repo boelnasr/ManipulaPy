@@ -95,10 +95,12 @@ _BASE_MOVED_METHOD_HASHES = {
     "calculate_derivatives": "5850b1c775a5675e3e1d513d2348574ff2dd6cd82790084ef9ab63599b6ac516",
     "forward_dynamics_trajectory": "0d5f6c7e9c1f1dfe29712f322a87a0ef7339aedbd191ed36adfa041df3a2b135",
     "inverse_dynamics_trajectory": "4eb8bc6e1fa3b7a7226df1ccf2d6f9b65babcc9a061a26d2dfaaca9f5f2aced0",
-    "_apply_collision_avoidance_cpu": "20873ee00320943622ad8c403937f104bb4db1fd4cbbe2c6660f6efafd5f739c",
+    # Changed after the split: warns about colliding samples, moves none.
+    "_apply_collision_avoidance_cpu": "a0f58a78bd22d927f14886696f8ab896d35106df7fef71490aadca87028cc191",
     "_apply_collision_avoidance_gpu": "636cac21eeda604736bc97ee0c0cf2d2b6d53e680884ec469986f6042d50056e",
-    # Changed after the split: one nudge step when there is no collision checker.
-    "plan_trajectory": "d8e88ae5f146c492b72785fc6ca60e5efac38bc5d19fa139adcb34bee4557af3",
+    # Changed after the split: one nudge step without a collision checker and for
+    # the start.
+    "plan_trajectory": "cf22aac26f4ed81ba62cd3a0a99a48d46eb2f9c86db09ea38a0af9a31b10633d",
     "plot_cartesian_trajectory": "198fe815e263d618aed97a1b46840653de153177c274ca2af05b8ed22aac6783",
     "plot_ee_trajectory": "980511a94726dca6e3921f8845283e9ffc791622a60bd243837096e5634d7976",
     "plot_tcp_trajectory": "14336c8fed8947cc26edad80d3c7f73962f0d3d82dd8ca4e5ed691af8c76b43c",
