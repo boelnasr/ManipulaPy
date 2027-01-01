@@ -62,13 +62,14 @@ pip install ManipulaPy
 # Add the features you need:
 pip install "ManipulaPy[simulation]"   # PyBullet physics + visualization
 pip install "ManipulaPy[urdf]"         # trimesh-backed mesh loading
+pip install "ManipulaPy[meshes]"       # mesh files of the bundled robots
 pip install "ManipulaPy[vision]"       # OpenCV + Ultralytics YOLO + torch
 pip install "ManipulaPy[ml]"           # scikit-learn (DBSCAN clustering)
 pip install "ManipulaPy[cuda]"         # CuPy 13.x for CUDA 12.x toolchains
 pip install "ManipulaPy[pytorch]"      # PyTorch backend — differentiable core math
 pip install "ManipulaPy[jax-cpu]"      # JAX backend (CPU); [jax-cuda] for CUDA 12
 pip install "ManipulaPy[jax-tpu]"      # JAX backend for TPU v5e on Linux, Python 3.12+
-pip install "ManipulaPy[all]"          # everything above except the JAX GPU/TPU wheels
+pip install "ManipulaPy[all]"          # all of the above but [meshes] and the JAX GPU/TPU wheels
 ```
 
 For CUDA 11.x toolchains use `[gpu-cuda11]`; for AMD/ROCm use `[gpu-rocm]`. Full matrix in the [Installation Guide](docs/source/Installation%20Guide.rst).
@@ -421,6 +422,7 @@ The animations above are rendered from the live API — joint and trajectory plo
 
 - **`[simulation]`** — PyBullet physics, GUI sliders, collision checking, trajectory replay
 - **`[urdf]`** — trimesh-backed mesh loading for visualization
+- **`[meshes]`** — the mesh files of the bundled robots (about 55 MB), in the separate package `manipulapy-meshes`; their licences differ per robot and are not ManipulaPy's
 - **`[vision]`** — OpenCV + Ultralytics YOLO + stereo + 3D point clouds
 - **`[ml]`** — DBSCAN-based obstacle clustering on top of vision
 - **`[cuda]`** — CuPy/Numba CUDA kernels for trajectory generation, batch trajectories and Monte-Carlo workspace sampling; measured speeds under [GPU acceleration](#gpu-acceleration)
@@ -434,7 +436,7 @@ UR3 / UR5 / UR10 / UR3e / UR5e / UR10e / UR16e · Fanuc LR Mate 200iB, M-16iB, C
   <img src="https://raw.githubusercontent.com/boelnasr/ManipulaPy/main/docs/source/_static/gifs/robot_zoo.gif" alt="UR5, Panda, iiwa14, and xArm6 in PyBullet — bundled URDFs rendered via ManipulaPy.urdf.PackageResolver" width="540">
 </p>
 
-Every model loads through `ManipulaPy.urdf.URDF.load(...)` without a ROS workspace. Mesh files are in the repository, not in the PyPI package, so clone it to show a robot, check it for collisions or simulate it.
+Every model loads through `ManipulaPy.urdf.URDF.load(...)` without a ROS workspace. The ManipulaPy package on PyPI holds the URDF files only. To show a robot, check it for collisions or simulate it, install the meshes with `pip install "ManipulaPy[meshes]"` or clone the repository.
 
 Three models have no mass data, so only their kinematics are usable: ABB IRB 2400, Fanuc LR Mate 200iB and M-16iB. The data of the Robotiq 2F-140 is incomplete, and that of the iiwa7 is a CAD estimate.
 

@@ -4,15 +4,14 @@ This directory contains URDF models for 25+ robot manipulators from 7 manufactur
 
 > **PyPI wheel note:** The `pip install ManipulaPy` wheel ships **URDF
 > descriptions only**. Mesh files (`.stl`, `.dae`, `.obj`, `.mesh`) are
-> **NOT bundled** — `MANIFEST.in` excludes them globally to keep the
-> wheel small. To use visualization or collision meshes, clone the
-> repository or download the mesh archive separately. Code paths that
-> request meshes (e.g., `URDFToSerialManipulator(load_meshes=True)`)
-> emit a "Mesh file not found" warning when called from a PyPI install
-> rather than failing silently.
+> **NOT bundled** in it, to keep it small. Install them with
+> `pip install "ManipulaPy[meshes]"` (the separate data package
+> `manipulapy-meshes`), or clone the repository. Without them, loading a mesh
+> warns, and the collision check and the simulation of a bundled robot do not
+> work.
 
 **Repository size (with meshes):** ~177 MB
-**Wheel size (URDF only):** ~240 KB
+**Wheel sizes:** ManipulaPy ~440 KB, manipulapy-meshes ~55 MB
 **Last Updated:** 2026-05-10
 
 ---
@@ -243,17 +242,27 @@ print_robot_catalog()
 ### Mesh Sources
 
 These meshes are unchanged vendor files, except for one KUKA file and the
-derived STL collision meshes (see below). Each folder holds the licence.
+derived STL collision meshes (see below). Each folder holds the licence, and a
+`NOTICE` file where there is something to note. ManipulaPy's AGPL licence does
+not cover them.
 
-| Folder | Source | Licence |
-|---|---|---|
-| `abb/meshes/` | ros-industrial/abb `45f4769` | Apache-2.0 |
-| `fanuc/meshes/lrmate200ib/` | ros-industrial/fanuc `d8f42bd` | BSD-3-Clause |
-| `fanuc/meshes/m16ib20/` | ros-industrial/fanuc `6a710f5` | BSD-3-Clause |
-| `kinova/jaco/meshes/` | Kinovarobotics/kinova-ros `924781d` | BSD-3-Clause |
-| `kinova/gen3/meshes/v12/` | Kinovarobotics/ros2_kortex `b2aa46b` | BSD-3-Clause |
-| `kuka_iiwa/meshes/lbr_iiwa_14_r820/` | ros-industrial/kuka_experimental `8d9292b` | Apache-2.0 |
-| `robotiq/meshes/` | ros-industrial/robotiq `45196f6` | BSD-2-Clause |
+| Folder | Source | Licence | Copyright |
+|---|---|---|---|
+| `abb/meshes/` | ros-industrial/abb `45f4769` | Apache-2.0 | see `LICENSE` |
+| `fanuc/meshes/lrmate200ib/` | ros-industrial/fanuc `d8f42bd` | BSD-3-Clause | see `LICENSE` |
+| `fanuc/meshes/m16ib20/` | ros-industrial/fanuc `6a710f5` | BSD-3-Clause | see `LICENSE` |
+| `fanuc_crx/meshes/` | FANUC-CORPORATION/fanuc_description `0474be51dd` | Apache-2.0 | 2025, FANUC America Corporation; 2025, FANUC CORPORATION |
+| `franka_panda/meshes/` | frankaemika/franka_ros `a7ef064` | Apache-2.0 | 2017 Franka Emika GmbH (`NOTICE`) |
+| `kinova/jaco/meshes/` | Kinovarobotics/kinova-ros `924781d` | BSD-3-Clause | see `LICENSE` |
+| `kinova/gen3/meshes/` (without `v12/`) | Kinovarobotics/ros_kortex `831d8d9303` | BSD-3-Clause | 2018, Kinova inc. |
+| `kinova/gen3/meshes/v12/` | Kinovarobotics/ros2_kortex `b2aa46b` | BSD-3-Clause | see `LICENSE` |
+| `kuka_iiwa/meshes/iiwa7/`, `iiwa14/` | IFL-CAMP/iiwa_stack `44f9d13c1b` | BSD-2-Clause | see `LICENSE` |
+| `kuka_iiwa/meshes/lbr_iiwa_14_r820/` | ros-industrial/kuka_experimental `8d9292b` | Apache-2.0 | see `LICENSE` |
+| `robotiq/meshes/` | ros-industrial/robotiq `45196f6` | BSD-2-Clause | see `LICENSE` |
+| `universal_robots/meshes/` | ros-industrial/universal_robot `39ad110` | BSD-3-Clause | none named in the licence file |
+| `xarm/xarm_description/meshes/xarm6/visual/` | xArm-Developer/xarm_ros `64ee0e91d4` | BSD-3-Clause | 2018, UFACTORY Inc. |
+| `xarm/xarm_description/meshes/xarm6/collision/` | bulletphysics/bullet3 `83fbd60`; the shapes presumably come from UFACTORY's meshes | zlib (`LICENSE`), and UFACTORY's BSD-3-Clause (`LICENSE.ufactory`) | see the licence files |
+| `xarm/xarm_gripper/meshes/` | xArm-Developer/xarm_ros `93f22e0` | BSD-3-Clause | 2018, UFACTORY Inc. |
 
 - `lbr_iiwa_14_r820/visual/base_link.dae` had null bytes and leftover text after
   its end, so no XML parser could read it. They were cut off.
@@ -272,6 +281,9 @@ derived STL collision meshes (see below). Each folder holds the licence.
 - `gen3_v12.urdf` shares six meshes with `gen3.urdf`. They match Kinova's own
   files for this version to about 1 mm.
 
+`scripts/build_mesh_wheel.py` builds `manipulapy-meshes` from the mesh files that
+the URDFs here use, with their licence and notice files.
+
 ### Universal Robots URDFs
 
 Universal Robots URDFs use `package://` URIs for mesh references:
@@ -280,17 +292,16 @@ Universal Robots URDFs use `package://` URIs for mesh references:
 <mesh filename="package://ur_description/meshes/ur5/visual/base.dae"/>
 ```
 
-**Resolution:** When the repository is cloned, the native ManipulaPy URDF
-parser's `PackageResolver` resolves these paths automatically:
+**Resolution:** When the meshes are there, the native ManipulaPy URDF parser's
+`PackageResolver` resolves these paths automatically:
 
 ```python
 from ManipulaPy.urdf import URDF
 from ManipulaPy.ManipulaPy_data import get_robot_urdf
 
-# Works automatically when running from a repo checkout (meshes present).
-# On a PyPI install the URDF still loads, but `package://...` references
-# resolve to nothing — `_load_mesh()` emits a per-mesh "not found" warning
-# and the visualization paths render placeholder geometry.
+# Works in a repo checkout and with `pip install "ManipulaPy[meshes]"`.
+# Without the meshes the URDF still loads, but `package://...` references
+# resolve to nothing, and each one is reported in a warning.
 robot = URDF.load(get_robot_urdf('ur5'))
 ```
 
@@ -425,7 +436,8 @@ print(f"Path: {info['urdf_path']}")
 
 ### Mesh Files Not Found
 
-If you get mesh loading errors, ensure the URDF file's parent directory is in your search path, or use the native parser which handles this automatically:
+On a PyPI install, first install the meshes: `pip install "ManipulaPy[meshes]"`.
+For your own robots, ensure the URDF file's parent directory is in your search path, or use the native parser which handles this automatically:
 
 ```python
 from ManipulaPy.urdf import URDF

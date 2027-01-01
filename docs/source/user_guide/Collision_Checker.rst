@@ -26,8 +26,9 @@ using URDF collision geometry.
 
 .. note::
    Examples target **Python 3.11+**, **SciPy 1.13+**, and ManipulaPy's native
-   URDF parser. Mesh files come with a repository clone; DAE meshes also need
-   ``trimesh`` and ``pycollada``.
+   URDF parser. Mesh files of the bundled robots come with
+   ``pip install "ManipulaPy[meshes]"`` or a repository clone; DAE meshes also
+   need ``trimesh`` and ``pycollada``.
 
 Introduction
 ------------
