@@ -518,6 +518,12 @@ jobs:
           name: python-coverage-comment-action
           path: python-coverage-comment-action.txt
 
+      # Last, so the comment steps above run even when coverage drops. The total
+      # was 74.0 % when the floor was set; one point is left for differences
+      # between machines.
+      - name: Enforce the coverage floor
+        run: python -m coverage report --fail-under=73
+
   build-check:
     name: build-check
     # Builds on the Python 3.11 floor.

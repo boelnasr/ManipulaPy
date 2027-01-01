@@ -20,9 +20,12 @@ jobs:
   post:
     name: Post coverage comment
     runs-on: ubuntu-latest
+    # A failed run is included: the coverage floor fails CI after the comment
+    # file is uploaded, and without an upload the action does nothing.
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success'
+      (github.event.workflow_run.conclusion == 'success' ||
+      github.event.workflow_run.conclusion == 'failure')
     permissions:
       pull-requests: write # Post the comment, and edit it on later runs
       actions: read # Download the comment artifact from the triggering CI run

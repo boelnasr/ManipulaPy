@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   iiwa 14 files get a warning for their published inertia.
 
 ### Changed
+- **numba 0.68 is supported.** The bound is now `numba>=0.60,<0.69`.
 - **A Franka Panda loads with 7 joints, not 8.** The default tip is now `panda_hand`
   instead of `panda_leftfinger`: the chain stops where a gripper begins. Scripts that pass
   8 joint values, limits or gains to a default Panda model must pass 7. Grippers on
