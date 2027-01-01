@@ -118,8 +118,9 @@ WEIGHT_TOLERANCE = {
 # No usable per-link data was found for these arms, so their files have none.
 NO_MASS_DATA = ["abb/irb2400.urdf", "fanuc/lrmate200ib.urdf", "fanuc/m16ib.urdf"]
 
-# Wrong today, see issue #149. Each fix must remove its entry here.
-WRONG_WEIGHT = ["robotiq/robotiq_2f_140.urdf"]
+# Robotiq's CAD data leaves out the coupling, which the datasheet weight
+# includes. No mass of the coupling alone was found, so the links total 13 % less.
+WITHOUT_COUPLING = ["robotiq/robotiq_2f_140.urdf"]
 # Published tensors above what a body can have: Franka's by 9.5 %, the measured
 # ones of the iiwa 14 by up to 0.6 %.
 IMPOSSIBLE_AT_VENDOR = {
@@ -134,9 +135,13 @@ IMPOSSIBLE_AT_VENDOR = {
 #   xarm_description:     xArm-Developer/xarm_ros2 6fb707b
 #   kortex_description:   Kinovarobotics/ros2_kortex b2aa46b
 #   robotiq_description:  robotiq/robotiq-ros cb741dd
+#   robotiq_isaacsim_assets:  robotiq/isaacsim_assets e06a104 (CC BY 4.0),
+#                         2F-140 without its coupling
 #   lbr_iiwa7_r800_description:  lbr-stack/lbr_iiwa7_r800_description 88bd934,
 #                         a CAD estimate; no measured data was found
 SOURCE = DATA / "_source"
+# The sdist has the licences of these files, but not the files.
+HAS_SOURCE = (SOURCE / "ur_description" / "config").is_dir()
 
 
 def test_bundled_mesh_lookup_stays_inside_data_directory(monkeypatch):
@@ -386,7 +391,8 @@ def test_derived_collision_mesh_keeps_the_vendor_vertices(stl):
 
 
 def _expect_failure(paths, wrong):
-    mark = pytest.mark.xfail(strict=True, raises=AssertionError, reason="issue #149")
+    reason = "the vendor's link data leaves out the coupling"
+    mark = pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
     return [pytest.param(p, marks=mark) if p in wrong else p for p in paths]
 
 
@@ -412,7 +418,7 @@ def test_catalogue_says_which_mass_data_is_missing(capsys):
         if "mass_data" in info
     }
     estimated = ["kuka_iiwa/iiwa7/iiwa7.urdf"]
-    assert sorted(noted) == sorted(NO_MASS_DATA + WRONG_WEIGHT + estimated)
+    assert sorted(noted) == sorted(NO_MASS_DATA + WITHOUT_COUPLING + estimated)
     assert all(noted[path].startswith("none") for path in NO_MASS_DATA)
     assert "CAD estimate" in noted[estimated[0]]
     assert ManipulaPy_data.get_robot_info("iiwa7")["mass_data_status"] == "estimated"
@@ -421,18 +427,18 @@ def test_catalogue_says_which_mass_data_is_missing(capsys):
     assert all(f"Mass data: {note}" in printed for note in noted.values())
 
 
-def test_robotiq_140_catalogue_reports_the_actual_mass_gap():
-    # Keep the catalogue accurate even while the datasheet check below fails.
+def test_robotiq_140_catalogue_says_the_coupling_is_missing():
     info = ManipulaPy_data.get_robot_info("robotiq_2f_140")
     path = info["urdf"]
     assert info["expected_mass_kg"] == WEIGHT_KG[path]
-    assert info["mass_data_status"] == "incomplete"
-    assert "incomplete" in info["mass_data"]
+    # Every link has the vendor's data, so nothing marks the file as incomplete.
+    assert "mass_data_status" not in info
+    assert "coupling" in info["mass_data"]
     assert f"{_total_mass(path):.3f} kg" in info["mass_data"]
-    assert f"{WEIGHT_KG[path]:.3f} kg with coupling" in info["mass_data"]
+    assert f"{WEIGHT_KG[path]:.3f} kg with it" in info["mass_data"]
 
 
-@pytest.mark.parametrize("path", _expect_failure(sorted(WEIGHT_KG), WRONG_WEIGHT))
+@pytest.mark.parametrize("path", _expect_failure(sorted(WEIGHT_KG), WITHOUT_COUPLING))
 def test_total_mass_matches_datasheet(path):
     tolerance = WEIGHT_TOLERANCE.get(path, 0.10)
     assert _total_mass(path) == pytest.approx(WEIGHT_KG[path], rel=tolerance)
@@ -451,8 +457,6 @@ def test_runtime_report_surfaces_known_data_gaps(path):
         expected.add("massless_body")
     if path in IMPOSSIBLE_AT_VENDOR:
         expected.add("inertia_triangle")
-    if path in WRONG_WEIGHT:
-        expected.add("incomplete_mass_data")
     assert {issue.code for issue in report.dynamics_errors} == expected
     assert {
         issue.element_name
@@ -460,7 +464,7 @@ def test_runtime_report_surfaces_known_data_gaps(path):
         if issue.code == "inertia_triangle"
     } == set(IMPOSSIBLE_AT_VENDOR.get(path, {}))
     assert any(i.code == "mass_mismatch" for i in report.warnings) == (
-        path in WRONG_WEIGHT
+        path in WITHOUT_COUPLING
     )
 
 
@@ -611,6 +615,64 @@ def _robotiq_85_inertials():
     return result
 
 
+ISAACSIM = "robotiq_isaacsim_assets/payloads/Robotiq_2F_140"
+# Robotiq's names for links that ours call otherwise.
+ISAACSIM_LINKS = {
+    "base_link": "robotiq_arg2f_base_link",
+    "left_fingertip": "left_inner_finger_pad",
+    "right_fingertip": "right_inner_finger_pad",
+}
+
+
+def _rotation(text):
+    """Rotation matrix of a USD quaternion "w, x, y, z"."""
+    q = np.array(text.split(","), float)
+    w, *v = q / np.linalg.norm(q)
+    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + 2 * w * K + 2 * K @ K
+
+
+def _robotiq_140_frames():
+    """Our link frames in our base frame with all joints at 0, the open pose."""
+    path = DATA / "robotiq" / "robotiq_2f_140.urdf"
+    return URDF.load(path, load_meshes=False).link_fk(use_names=True)
+
+
+def _robotiq_140_source():
+    """Per link: mass, centre of mass and inertia in Robotiq's frame.
+
+    All of Robotiq's link frames are its base frame, at the open pose.
+    """
+    body = (SOURCE / f"{ISAACSIM}_body_mass_physics.usda").read_text("utf-8")
+    tips = (SOURCE / f"{ISAACSIM}_fingertip_physics.usda").read_text("utf-8")
+    # The first of the four fingertip variants is Robotiq's default, the flat pad.
+    tips = tips[tips.index('"Flat_Overmolded" {') : tips.index('"Silicone" {')]
+    result = {}
+    for name, center, moments, mass, axes in re.findall(
+        r'over "(\w+)" \([^)]*\)\s*\{\s*'
+        r"point3f physics:centerOfMass = \(([^)]*)\)\s*"
+        r"float3 physics:diagonalInertia = \(([^)]*)\)\s*"
+        r"float physics:mass = (\S+)\s*"
+        r"quatf physics:principalAxes = \(([^)]*)\)",
+        body + tips,
+    ):
+        R = _rotation(axes)
+        result[ISAACSIM_LINKS.get(name, name)] = (
+            float(mass),
+            np.array(center.split(","), float),
+            R @ np.diag(np.array(moments.split(","), float)) @ R.T,
+        )
+    return result
+
+
+def _robotiq_140_inertials():
+    frames, result = _robotiq_140_frames(), {}
+    for name, (mass, center, tensor) in _robotiq_140_source().items():
+        R, p = frames[name][:3, :3], frames[name][:3, 3]
+        result[name] = (mass, R.T @ (center - p), R.T @ tensor @ R)
+    return result
+
+
 # KUKA LBR iiwa 14 R820, identified by measurement: Stuerz, Affolter and Smith,
 # IFAC 2017, doi 10.1016/j.ifacol.2017.08.1208, table 3; reprinted (CC BY 4.0) in
 # Xu et al., IEEE Access 2020, doi 10.1109/ACCESS.2020.3000997. Per link: mass in
@@ -747,6 +809,7 @@ VENDOR_INERTIALS = {
     **{path: lambda path=path: _iiwa_inertials(path) for path in IIWA},
     "franka_panda/panda.urdf": _panda_inertials,
     "kinova/gen3/gen3.urdf": _gen3_inertials,
+    "robotiq/robotiq_2f_140.urdf": _robotiq_140_inertials,
     "robotiq/robotiq_2f_85.urdf": _robotiq_85_inertials,
     "xarm/xarm6_robot.urdf": _xarm6_inertials,
     "xarm/xarm6_robot_white.urdf": _xarm6_inertials,
@@ -758,7 +821,7 @@ VENDOR_INERTIALS = {
 }
 
 
-@pytest.mark.skipif(not SOURCE.is_dir(), reason="vendor sources are not in the sdist")
+@pytest.mark.skipif(not HAS_SOURCE, reason="vendor sources are not in the sdist")
 @pytest.mark.parametrize("path", sorted(VENDOR_INERTIALS))
 def test_inertials_match_vendor(path):
     want = VENDOR_INERTIALS[path]()
@@ -774,7 +837,48 @@ def test_inertials_match_vendor(path):
             )
 
 
-@pytest.mark.skipif(not SOURCE.is_dir(), reason="vendor sources are not in the sdist")
+def test_robotiq_140_data_names_its_licence():
+    """CC BY 4.0: credit, a link to the licence and what was changed."""
+    urdf = (DATA / "robotiq/robotiq_2f_140.urdf").read_text(encoding="utf-8")
+    assert "https://github.com/robotiq/isaacsim_assets" in urdf
+    assert "https://creativecommons.org/licenses/by/4.0/" in urdf
+    assert "Changed by ManipulaPy" in urdf
+
+
+@pytest.mark.skipif(not HAS_SOURCE, reason="vendor sources are not in the sdist")
+def test_robotiq_140_joints_match_the_source():
+    """The data can only be moved into our frames if both grippers are the same."""
+    text = (SOURCE / f"{ISAACSIM}_kinematics_physics.usda").read_text("utf-8")
+    theirs = {
+        name: (np.array(point.split(","), float), _rotation(turn)[:, 2])
+        for name, point, turn in re.findall(
+            r'def PhysicsRevoluteJoint "(\w+)".*?physics:localPos0 = \(([^)]*)\)'
+            r".*?physics:localRot0 = \(([^)]*)\)",
+            text,
+            re.DOTALL,
+        )
+    }
+    frames = _robotiq_140_frames()
+    path = DATA / "robotiq" / "robotiq_2f_140.urdf"
+    ours = ET.parse(path).getroot().findall("joint")
+    compared = [j for j in ours if j.get("name") in theirs]
+    # All of ours but the two that hold the fingertips.
+    assert len(compared) == len(ours) - 2
+    for joint in compared:
+        name = joint.get("name")
+        point, axis = theirs[name]
+        child = frames[joint.find("child").get("link")]
+        np.testing.assert_allclose(child[:3, 3], point, atol=1e-3, err_msg=name)
+        turned = child[:3, :3] @ _numbers(joint.find("axis"), "xyz")
+        assert abs(turned @ axis) == pytest.approx(1), name
+        # Both drive the knuckles the same way, so the fingers close along y.
+        if name in ("finger_joint", "right_outer_knuckle_joint"):
+            mimic = joint.find("mimic")
+            factor = 1 if mimic is None else float(mimic.get("multiplier"))
+            assert factor * turned @ axis == pytest.approx(1), name
+
+
+@pytest.mark.skipif(not HAS_SOURCE, reason="vendor sources are not in the sdist")
 @pytest.mark.parametrize("path", sorted(IIWA))
 def test_iiwa_frames_move_with_the_source(path):
     """The data can only be moved at zero if both frames sit on the same link."""
@@ -787,7 +891,7 @@ def test_iiwa_frames_move_with_the_source(path):
         np.testing.assert_allclose(offset, offsets[0], atol=tolerance)
 
 
-@pytest.mark.skipif(not SOURCE.is_dir(), reason="vendor sources are not in the sdist")
+@pytest.mark.skipif(not HAS_SOURCE, reason="vendor sources are not in the sdist")
 @pytest.mark.parametrize("path", sorted(IIWA))
 def test_iiwa_gravity_matches_the_source(path):
     """Gravity torque in Nm, computed in the source's own frames without our code."""

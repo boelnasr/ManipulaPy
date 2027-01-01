@@ -1,0 +1,174 @@
+#usda 1.0
+(
+    # Engine-neutral fingertip physics for the 2F-140 (UsdPhysics only, no Physx*/Newton*):
+    # the screwed-on fingertip rigid bodies, their PhysicsFixedJoints (welded to
+    # inner_finger, rigid like a screw) and their mass properties.
+    # Sublayered by every Physics variant (PhysX and Newton alike), so it lives here once.
+    # All link frames are identity/world, so the welds use identity local frames. The
+    # PhysX tip colliders live in Robotiq_2F_140_physx_common_physics.usda.
+    #
+    # The tip's mass properties, per "Fingertip" variant, at the open pose:
+    # - Flat_Overmolded, Silicone, V_Groove: the pad part of the gripper's CAD, with the NBR 80A overmold at
+    #   1230 kg/m3 and the 60A silicone at 1450 kg/m3, from Robotiq's material specs (the CAD gives them the
+    #   aluminium insert's density);
+    # - Tactile_TSF140: 43.975 g per TSF-140 (Robotiq's figure for the current version), with its cable up
+    #   to the hub; CoM and inertia from
+    #   the sensor mesh at uniform density. The USB hub and cable clamps are not modelled: they mount on
+    #   either side of the gripper.
+    # This layer is only sublayered by Physics variants, so it never composes under Physics = "None".
+    defaultPrim = "Robotiq_2F_140"
+    metersPerUnit = 1
+    subLayers = [
+        @./base.usda@
+    ]
+    upAxis = "Z"
+)
+
+over "Robotiq_2F_140" (
+    variants = {
+        string Fingertip = "Flat_Overmolded"
+    }
+    prepend variantSets = ["Fingertip"]
+)
+{
+    # Each tip's mass properties are authored in its variant: a local opinion would beat the variant one.
+    # The default selection here serves the configuration path, which never composes the root layer;
+    # the root layer's selection is stronger.
+    variantSet "Fingertip" = {
+        "Flat_Overmolded" {
+            over "Robotiq_2F_140"
+            {
+                over "left_fingertip" (
+                    prepend apiSchemas = ["PhysicsMassAPI"]
+                )
+                {
+                    point3f physics:centerOfMass = (5.19543e-09, -0.0750297, 0.173125)
+                    float3 physics:diagonalInertia = (2.0269e-06, 1.29798e-05, 1.4261e-05)
+                    float physics:mass = 0.032604
+                    quatf physics:principalAxes = (0.518381, 0.480917, 0.480917, -0.518381)
+                }
+
+                over "right_fingertip" (
+                    prepend apiSchemas = ["PhysicsMassAPI"]
+                )
+                {
+                    point3f physics:centerOfMass = (-5.19543e-09, 0.0750297, 0.173125)
+                    float3 physics:diagonalInertia = (2.0269e-06, 1.29798e-05, 1.4261e-05)
+                    float physics:mass = 0.032604
+                    quatf physics:principalAxes = (0.480917, 0.518381, 0.518381, -0.480917)
+                }
+            }
+        }
+        "Silicone" {
+            over "Robotiq_2F_140"
+            {
+                over "left_fingertip" (
+                    prepend apiSchemas = ["PhysicsMassAPI"]
+                )
+                {
+                    point3f physics:centerOfMass = (5.01419e-08, -0.074672, 0.172523)
+                    float3 physics:diagonalInertia = (2.06014e-06, 1.28861e-05, 1.42312e-05)
+                    float physics:mass = 0.0316294
+                    quatf physics:principalAxes = (0.519208, 0.480025, 0.480024, -0.519206)
+                }
+
+                over "right_fingertip" (
+                    prepend apiSchemas = ["PhysicsMassAPI"]
+                )
+                {
+                    point3f physics:centerOfMass = (-5.01419e-08, 0.074672, 0.172523)
+                    float3 physics:diagonalInertia = (2.06014e-06, 1.28861e-05, 1.42312e-05)
+                    float physics:mass = 0.0316294
+                    quatf physics:principalAxes = (0.519208, -0.480025, -0.480024, -0.519206)
+                }
+            }
+        }
+        "V_Groove" {
+            over "Robotiq_2F_140"
+            {
+                over "left_fingertip" (
+                    prepend apiSchemas = ["PhysicsMassAPI"]
+                )
+                {
+                    point3f physics:centerOfMass = (2.4264e-08, -0.0738958, 0.173242)
+                    float3 physics:diagonalInertia = (2.69096e-06, 1.53371e-05, 1.70833e-05)
+                    float physics:mass = 0.0379609
+                    quatf physics:principalAxes = (0.518067, 0.481256, 0.481255, -0.518067)
+                }
+
+                over "right_fingertip" (
+                    prepend apiSchemas = ["PhysicsMassAPI"]
+                )
+                {
+                    point3f physics:centerOfMass = (-2.4264e-08, 0.0738958, 0.173242)
+                    float3 physics:diagonalInertia = (2.69096e-06, 1.53371e-05, 1.70833e-05)
+                    float physics:mass = 0.0379609
+                    quatf physics:principalAxes = (0.518067, -0.481256, -0.481255, -0.518067)
+                }
+            }
+        }
+        "Tactile_TSF140" {
+            over "Robotiq_2F_140"
+            {
+                over "left_fingertip" (
+                    prepend apiSchemas = ["PhysicsMassAPI"]
+                )
+                {
+                    point3f physics:centerOfMass = (1.7e-05, -0.072997, 0.16553)
+                    float3 physics:diagonalInertia = (3.91138e-06, 1.64945e-05, 1.84896e-05)
+                    float physics:mass = 0.043975
+                    quatf physics:principalAxes = (0.517261, 0.48283, 0.483133, -0.515654)
+                }
+
+                over "right_fingertip" (
+                    prepend apiSchemas = ["PhysicsMassAPI"]
+                )
+                {
+                    point3f physics:centerOfMass = (-1.7e-05, 0.072997, 0.16553)
+                    float3 physics:diagonalInertia = (3.91138e-06, 1.64945e-05, 1.84896e-05)
+                    float physics:mass = 0.043975
+                    quatf physics:principalAxes = (0.515654, -0.483133, 0.48283, 0.517261)
+                }
+            }
+        }
+    }
+
+    over "Robotiq_2F_140"
+    {
+        over "left_fingertip" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+            kind = "group"
+        )
+        {
+            def PhysicsFixedJoint "FixedJoint"
+            {
+                rel physics:body0 = </Robotiq_2F_140/Robotiq_2F_140/left_inner_finger>
+                rel physics:body1 = </Robotiq_2F_140/Robotiq_2F_140/left_fingertip>
+                float physics:breakForce = 3.4028235e38
+                float physics:breakTorque = 3.4028235e38
+                point3f physics:localPos0 = (0, 0, 0)
+                point3f physics:localPos1 = (0, 0, 0)
+                quatf physics:localRot0 = (1, 0, 0, 0)
+                quatf physics:localRot1 = (1, 0, 0, 0)
+            }
+        }
+
+        over "right_fingertip" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+            kind = "group"
+        )
+        {
+            def PhysicsFixedJoint "FixedJoint"
+            {
+                rel physics:body0 = </Robotiq_2F_140/Robotiq_2F_140/right_inner_finger>
+                rel physics:body1 = </Robotiq_2F_140/Robotiq_2F_140/right_fingertip>
+                float physics:breakForce = 3.4028235e38
+                float physics:breakTorque = 3.4028235e38
+                point3f physics:localPos0 = (0, 0, 0)
+                point3f physics:localPos1 = (0, 0, 0)
+                quatf physics:localRot0 = (1, 0, 0, 0)
+                quatf physics:localRot1 = (1, 0, 0, 0)
+            }
+        }
+    }
+}

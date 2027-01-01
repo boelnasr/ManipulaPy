@@ -37,8 +37,8 @@ _MODULE_PATH = Path(__file__).parent
 # Robot Database
 # =============================================================================
 
-# 'mass_data' is only there when the masses and inertias of a URDF are missing or
-# not from the vendor or a measurement.
+# 'mass_data' is only there when the masses and inertias of a URDF are missing,
+# not from the vendor or a measurement, or leave out a part of the product.
 ROBOT_DATABASE: Dict[str, Dict] = {
     # Universal Robots
     'ur3': {
@@ -313,8 +313,8 @@ ROBOT_DATABASE: Dict[str, Dict] = {
         'reach': '140 mm stroke',
         'urdf': 'robotiq/robotiq_2f_140.urdf',
         'description': 'Adaptive parallel gripper, 140mm stroke',
-        'mass_data': 'incomplete, 0.364 kg modelled vs 1.025 kg with coupling',
-        'mass_data_status': 'incomplete',
+        'mass_data': 'without the coupling: 0.892 kg vs 1.025 kg with it, '
+                     'add the coupling for the load on a robot wrist',
         'expected_mass_kg': 1.025,
     },
 }
