@@ -957,12 +957,14 @@ def _check_home_pose(
     robot: "URDF", shapes: list, report: PhysicsValidationResult
 ) -> None:
     """Warn about links that collide at home, as CollisionModel would see it."""
+    from scipy.spatial import QhullError
+
     from ..collision import _blocked_home_pairs
 
     try:
         pairs = _blocked_home_pairs(robot, shapes)
-    except ValueError:
-        return  # a joint type that CollisionModel does not support
+    except (ValueError, QhullError):
+        return  # nothing can be said about this robot, which is no finding
     for first, second, depth in pairs:
         report.add_issue(
             ValidationSeverity.WARNING,

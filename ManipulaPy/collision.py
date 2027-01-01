@@ -560,16 +560,33 @@ def _blocked_home_pairs(
         (link, link, radius in m of the largest ball inside both) per pair.
 
     Raises:
-        ValueError: The robot has a joint that CollisionModel does not support.
+        ValueError: The robot has a joint that CollisionModel does not support,
+            or no configuration satisfies all joint limits.
+        QhullError: A shape is too flat or too small for a hull.
     """
     joints = [j for j in urdf.kinematic_chain if j.is_actuated and not j.is_mimic]
     model = _LoadedModel(urdf, [j.name for j in joints], shapes)
     low, high = np.full(len(joints), -np.pi), np.full(len(joints), np.pi)
+    limits = {
+        j.name: (j.limit.lower, j.limit.upper)
+        for j in urdf.kinematic_chain
+        if j.joint_type.name != "CONTINUOUS" and j.limit is not None
+    }
     for k, joint in enumerate(joints):
-        limit = joint.limit
-        if joint.joint_type.name != "CONTINUOUS" and limit is not None:
-            if 0 < limit.upper - limit.lower < math.inf:
-                low[k], high[k] = limit.lower, limit.upper
+        lower, upper = limits.get(joint.name, (0, 0))
+        if 0 < upper - lower < math.inf:
+            low[k], high[k] = lower, upper
+    # A mimic joint's limits also bound the joint that it follows.
+    for name, factors, offset in zip(model._moving, model._A, model._b):
+        lower, upper = limits.get(name, (0, 0))
+        if 0 < upper - lower < math.inf and factors.any():
+            k = int(np.flatnonzero(factors)[0])
+            ends = sorted(
+                ((lower - offset) / factors[k], (upper - offset) / factors[k])
+            )
+            low[k], high[k] = max(low[k], ends[0]), min(high[k], ends[1])
+    if np.any(low > high):
+        raise ValueError("no configuration satisfies all joint limits")
     home = np.clip(0.0, low, high)
     frames = model._link_frames(home)
 

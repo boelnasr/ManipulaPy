@@ -268,3 +268,41 @@ WRONG = {
 def test_bundled_robot_findings_with_collision_meshes(name):
     report = validate_physics(URDF.load(DATA / name), load_collision_meshes=True)
     assert [(i.code, i.element_name) for i in _new(report)] == WRONG.get(name, [])
+
+
+def _three_links(path, boxes, joints):
+    links = "".join(
+        f'<link name="l{i}"><collision><geometry><box size="{size}"/></geometry>'
+        "</collision></link>"
+        for i, size in enumerate(boxes)
+    )
+    path.write_text(f'<robot name="three">{links}{joints}</robot>')
+    return URDF.load(str(path)).validate_physics(load_collision_meshes=True)
+
+
+def test_home_check_survives_numerically_flat_shapes(tmp_path):
+    joints = "".join(
+        f'<joint name="j{i}" type="continuous"><parent link="l{i - 1}"/>'
+        f'<child link="l{i}"/><axis xyz="0 0 1"/></joint>'
+        for i in (1, 2)
+    )
+    report = _three_links(tmp_path / "flat.urdf", ["1 1 1e-16"] * 3, joints)
+
+    assert not _found(report, "home_pose_collision")
+
+
+@pytest.mark.parametrize("lower, expected", [(1, []), (-2, ["home_pose_collision"])])
+def test_home_pose_respects_the_limits_of_mimic_joints(tmp_path, lower, expected):
+    """j2 follows j1, so its tighter limits also bound j1."""
+    joints = (
+        '<joint name="j1" type="prismatic"><parent link="l0"/><child link="l1"/>'
+        '<axis xyz="1 0 0"/><limit lower="-2" upper="2" effort="1" velocity="1"/>'
+        '</joint><joint name="j2" type="prismatic"><parent link="l1"/>'
+        '<child link="l2"/><axis xyz="1 0 0"/>'
+        f'<limit lower="{lower}" upper="2" effort="1" velocity="1"/>'
+        '<mimic joint="j1"/></joint>'
+    )
+    report = _three_links(tmp_path / "mimic.urdf", ["0.5 0.5 0.5"] * 3, joints)
+
+    codes = [i.code for i in report.issues if i.code == "home_pose_collision"]
+    assert codes == expected
