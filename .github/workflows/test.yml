@@ -422,7 +422,7 @@ jobs:
             files: >-
               tests/test_urdf_accuracy.py tests/test_urdf_comparison.py
               tests/test_urdf_tip_chain.py tests/test_vision.py
-              tests/test_perception.py
+              tests/test_vision_depth.py tests/test_perception.py
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
