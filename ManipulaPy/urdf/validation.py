@@ -672,22 +672,27 @@ def _check_joint(
     kind = joint.joint_type
     mimic = joint.mimic
     if mimic:
-        # FK reads the source directly from the independent joint vector.
-        source = joints.get(mimic.joint)
+        # The source may be a mimic joint itself, if an independent joint drives it.
+        source, seen = joints.get(mimic.joint), {joint.name}
+        values = [mimic.multiplier, mimic.offset]
+        while source is not None and source.is_mimic and source.name not in seen:
+            seen.add(source.name)
+            values += [source.mimic.multiplier, source.mimic.offset]
+            source = joints.get(source.mimic.joint)
         if (
             source is None
             or not source.is_actuated
             or source.is_mimic
-            or not np.isfinite([mimic.multiplier, mimic.offset]).all()
+            or not np.isfinite(values).all()
         ):
             report.add_issue(
                 ValidationSeverity.ERROR,
-                f"Invalid or unsupported mimic source {mimic.joint!r} or parameters",
+                f"Invalid mimic source {mimic.joint!r} or parameters",
                 "joint",
                 joint.name,
                 code="invalid_mimic",
                 affects=_ALL,
-                remediation="Reference an independent moving joint with finite multiplier and offset.",
+                remediation="Follow an independent moving joint, directly or through other mimic joints, with finite multiplier and offset.",
             )
     if (
         joint.origin.xyz.shape != (3,)

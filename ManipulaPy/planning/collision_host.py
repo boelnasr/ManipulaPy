@@ -11,7 +11,8 @@ from ._host import host_compute
 from ._kernels import List, np
 
 # Time to find a way around a self-collision, s. One check takes about 0.2 ms
-# (UR5, iiwa14, xArm6, Panda) and a successful search up to about 3 s, of which
+# (UR5, iiwa14, xArm6), 0.4 ms for a Panda arm, which is checked with its
+# gripper closed and open, and a successful search up to about 3 s, of which
 # shortening the path needs up to 0.8 s. The planner gives that a quarter of the
 # time, and a search that the deadline cuts short is not repeatable. A problem
 # without a solution takes the whole time.

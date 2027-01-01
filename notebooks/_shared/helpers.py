@@ -1,9 +1,8 @@
 """Shared robot loading + conventions for the notebook course.
 
-Running robot: Franka Emika Panda. The URDF has 7 revolute joints plus a fixed
-``panda_joint8`` flange, so ManipulaPy's screw list has 8 columns while FK /
-Jacobian accept either a 7- or 8-vector. The course standardises on the 7
-actuated joints; see notebook 02 for the full explanation.
+Running robot: Franka Emika Panda. The course selects the chain to
+``panda_leftfinger``: 7 arm joints and the finger joint, so ManipulaPy's screw
+list has 8 columns. The course standardises on the 7 arm joints.
 """
 from __future__ import annotations
 
@@ -25,7 +24,8 @@ HOME = np.array([0.0, -0.3, 0.0, -2.0, 0.0, 1.7, 0.785])
 
 def load_panda():
     """Return ``(SerialManipulator, ManipulatorDynamics)`` for the Panda."""
-    proc = URDFToSerialManipulator(PANDA_URDF)
+    # The stored notebook outputs were made with this 8-joint chain.
+    proc = URDFToSerialManipulator(PANDA_URDF, tip_link="panda_leftfinger")
     return proc.serial_manipulator, proc.dynamics
 
 

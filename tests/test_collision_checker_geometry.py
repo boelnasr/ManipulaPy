@@ -557,3 +557,218 @@ def test_pybullet_backend_finds_a_robot_of_pybullet_data(tmp_path, monkeypatch):
     checker = CollisionChecker("kuka_iiwa/model.urdf", backend="pybullet")
 
     assert checker.check_collision(np.zeros(7)) is False
+
+
+# ------------------------------------------------- planner for an arm with gripper
+
+# Arm poses (rad) of the 7-joint Panda. The first is free with the fingers
+# closed and collides with them open, the second the other way round.
+OPEN_FINGERS_HIT = [1.53, 0.31, -0.06, -2.76, -0.2, 1.53, -1.83]
+CLOSED_FINGERS_HIT = [-1.65, 0.89, -0.64, -2.48, 0.45, 1.71, 2.47]
+
+
+def _arm_planner(name, limits=None, **processor_args):
+    from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+    from ManipulaPy.urdf_processor import URDFToSerialManipulator
+
+    path = get_robot_urdf(name)
+    arm = URDFToSerialManipulator(path, **processor_args)
+    planner = OptimizedTrajectoryPlanning(
+        arm.serial_manipulator,
+        path,
+        arm.dynamics,
+        arm.robot_data["joint_limits"] if limits is None else limits,
+        use_cuda=False,
+    )
+    return planner, np.array(arm.robot_data["joint_limits"])
+
+
+@pytest.fixture(scope="module")
+def panda_arm_planner():
+    return _arm_planner("panda")
+
+
+@pytest.mark.parametrize(
+    "q, opening", [(OPEN_FINGERS_HIT, 0.04), (CLOSED_FINGERS_HIT, 0.0)]
+)
+def test_arm_is_checked_with_the_gripper_open_and_closed(
+    panda_arm_planner, panda, q, opening
+):
+    planner, _ = panda_arm_planner
+    names = panda.robot.actuated_joint_names
+    model = CollisionModel(
+        get_robot_urdf("panda"),
+        names,
+        allowed_pairs=[("panda_leftfinger", "panda_rightfinger")],
+    )
+    # Only one end of the finger range collides.
+    assert not model.is_valid(np.r_[q, opening])
+    assert model.is_valid(np.r_[q, 0.04 - opening])
+
+    assert planner.collision_checker.check_collision(np.array(q)) is True
+
+
+def test_touching_closed_fingers_are_not_a_collision(panda_arm_planner):
+    planner, limits = panda_arm_planner
+    assert planner.collision_checker.check_collision(limits.mean(axis=1)) is False
+
+
+def test_named_joints_keep_their_meaning(panda_arm_planner, panda):
+    checker = panda_arm_planner[0].collision_checker
+    names = panda.robot.actuated_joint_names
+    closed = dict(zip(names, np.r_[OPEN_FINGERS_HIT, 0.0]))
+    assert checker.check_collision({**closed, names[-1]: 0.04}) is True
+    with pytest.raises(ValueError):
+        checker.check_collision(np.zeros(8))
+    with pytest.raises(ValueError):
+        checker.check_collision(np.full(7, np.nan))
+
+
+def test_the_hand_tip_keeps_the_check_too():
+    planner, _ = _arm_planner("panda", tip_link="panda_hand")
+    assert planner.collision_checker.check_collision(OPEN_FINGERS_HIT) is True
+
+
+def test_xarm_with_gripper_keeps_the_check():
+    planner, limits = _arm_planner("xarm6_gripper")
+    assert len(limits) == 7
+    assert planner.collision_checker.check_collision(limits.mean(axis=1)) is False
+
+
+@pytest.mark.parametrize(
+    "name, tip",
+    [
+        ("panda", "panda_link6"),  # an arm joint is left out
+        ("xarm6_gripper", "link6"),  # a gripper with turning fingers
+        ("jaco_6dof", None),  # left-out fingers that are no mimic gripper
+    ],
+)
+def test_other_partial_chains_are_not_checked(name, tip, caplog):
+    planner, _ = _arm_planner(name, tip_link=tip)
+    assert planner.collision_checker is None
+    assert "Collision checking is OFF" in caplog.text
+
+
+def test_narrowed_joint_limits_keep_the_check():
+    _, limits = _arm_planner("panda")
+    planner, _ = _arm_planner("panda", limits=limits * 0.9)
+    assert planner.collision_checker.check_collision(OPEN_FINGERS_HIT) is True
+
+
+def test_another_arm_with_as_many_joints_is_not_checked(caplog):
+    from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+    from ManipulaPy.urdf_processor import URDFToSerialManipulator
+
+    other = URDFToSerialManipulator(get_robot_urdf("iiwa14"))
+    _, limits = _arm_planner("panda")
+    planner = OptimizedTrajectoryPlanning(
+        other.serial_manipulator,
+        get_robot_urdf("panda"),
+        other.dynamics,
+        limits,
+        use_cuda=False,
+    )
+    assert planner.collision_checker is None
+    assert "Collision checking is OFF" in caplog.text
+
+
+def test_two_grippers_on_one_wrist_are_checked_against_each_other(tmp_path):
+    # Two grippers 0.3 m apart. Each opens by 0.1 m; the facing jaws, 0.05 m
+    # wide, meet only if both are open.
+    names = ["base", "wrist", "a", "a1", "a2", "b", "b1", "b2"]
+    box = '<collision><geometry><box size="0.05 0.05 0.05"/></geometry></collision>'
+
+    def joint(name, kind, parent, child, xyz, axis="0 1 0", extra=""):
+        return (
+            f'<joint name="{name}" type="{kind}"><parent link="{parent}"/>'
+            f'<child link="{child}"/><origin xyz="{xyz}"/><axis xyz="{axis}"/>'
+            f'<limit lower="0" upper="0.1" effort="1" velocity="1"/>{extra}</joint>'
+        )
+
+    path = tmp_path / "two_grippers.urdf"
+    path.write_text(
+        '<robot name="two">'
+        + "".join(
+            f'<link name="{n}">{box if n[-1] in "12" else ""}</link>' for n in names
+        )
+        + joint("j1", "revolute", "base", "wrist", "0 0 0.5", "0 0 1")
+        + joint("fa", "fixed", "wrist", "a", "0 0 0")
+        + joint("fb", "fixed", "wrist", "b", "0 0.3 0")
+        + joint("ga", "prismatic", "a", "a1", "0 0.03 0")
+        + joint(
+            "ma", "prismatic", "a", "a2", "0 -0.03 0", "0 -1 0", '<mimic joint="ga"/>'
+        )
+        + joint("gb", "prismatic", "b", "b1", "0 -0.03 0", "0 -1 0")
+        + joint(
+            "mb", "prismatic", "b", "b2", "0 0.03 0", "0 1 0", '<mimic joint="gb"/>'
+        )
+        + "</robot>"
+    )
+    checker = CollisionChecker(path)
+    assert checker.check_collision(np.array([0.0, 0.1, 0.1])) is True
+    assert checker.check_collision(np.array([0.0, 0.1, 0.0])) is False
+
+    axes = checker.robot.extract_screw_axes("wrist")["S_list"]
+    assert checker._hold_grippers(axes) is True
+    assert checker.check_collision(np.zeros(1)) is True
+
+
+def _gripper_past_a_post(path, post, mimic_limits):
+    """Jaw sliding along y by [0, 1] m past a post at y = ``post`` on the base."""
+    box = '<geometry><box size="0.05 0.05 0.05"/></geometry></collision></link>'
+    lower, upper = mimic_limits
+    path.write_text(f"""<robot name="r">
+        <link name="base"><collision><origin xyz="0 {post} 0"/>{box}
+        <link name="wrist"/>
+        <link name="jaw"><collision>{box}
+        <link name="jaw2"><collision>{box}
+        <joint name="j1" type="revolute"><parent link="base"/><child link="wrist"/>
+          <axis xyz="0 0 1"/><limit lower="-3" upper="3" effort="1" velocity="1"/></joint>
+        <joint name="g" type="prismatic"><parent link="wrist"/><child link="jaw"/>
+          <axis xyz="0 1 0"/><limit lower="0" upper="1" effort="1" velocity="1"/></joint>
+        <joint name="m" type="prismatic"><parent link="wrist"/><child link="jaw2"/>
+          <axis xyz="0 1 0"/><mimic joint="g" multiplier="-1"/>
+          <limit lower="{lower}" upper="{upper}" effort="1" velocity="1"/></joint>
+        </robot>""")
+    return path
+
+
+@pytest.mark.parametrize("post, hit", [(0.25, True), (0.75, True), (1.0, False)])
+def test_limits_of_mimic_joints_bound_the_gripper(tmp_path, post, hit):
+    path = _gripper_past_a_post(tmp_path / "r.urdf", post, (-0.75, -0.25))
+    checker = CollisionChecker(path)
+    assert checker.check_collision(np.array([0.0, post])) is True
+    assert checker._hold_grippers(checker.robot.extract_screw_axes()["S_list"])
+    assert checker.check_collision(np.zeros(1)) is hit
+
+
+def test_continuous_mimic_joint_does_not_bound_the_gripper(tmp_path):
+    path = _gripper_past_a_post(tmp_path / "r.urdf", 1.0, (0, 0))
+    text = path.read_text().replace('"m" type="prismatic"', '"m" type="continuous"')
+    path.write_text(text.replace('multiplier="-1"', 'multiplier="10"'))
+    checker = CollisionChecker(path)
+    assert checker._hold_grippers(checker.robot.extract_screw_axes()["S_list"])
+    assert checker.check_collision(np.zeros(1)) is True
+
+
+def test_gripper_without_a_possible_position_is_not_checked(tmp_path):
+    path = _gripper_past_a_post(tmp_path / "r.urdf", 0.5, (0.25, 0.75))
+    checker = CollisionChecker(path)
+    axes = checker.robot.extract_screw_axes()["S_list"]
+    assert checker._hold_grippers(axes) is False
+
+
+def test_panda_joint_trajectory_goes_around_a_self_collision(panda_arm_planner):
+    planner, _ = panda_arm_planner
+    start = [0.6, -1.6, 2.4, -3.0, 1.9, 1.8, -0.4]
+    goal = [-0.4, 1.4, 2.4, -3.0, 1.9, 1.8, -0.4]
+    check = planner.collision_checker.check_collision
+    straight = np.linspace(start, goal, 100)
+    assert any(check(q) for q in straight)
+
+    result = planner.joint_trajectory(start, goal, 4.0, 100, 5)
+    positions = result["positions"]
+
+    assert positions.shape == (100, 7)
+    assert not any(check(q) for q in positions)
+    np.testing.assert_allclose(positions[[0, -1]], [start, goal], atol=1e-6)

@@ -31,11 +31,9 @@ from ManipulaPy.urdf_processor import URDFToSerialManipulator
 def panda():
     """Load the bundled Franka Panda the way a downstream consumer would.
 
-    NOTE on DOF: the bundled ``franka_panda/panda.urdf`` parses to 8 actuated
-    joints (the arm's 7 plus one extra joint in the URDF), so the model's DOF
-    is 8, not the bare-arm 7. ``n`` is read back from the constructed model
-    rather than hard-coded so the shape assertions stay internally consistent
-    with whatever the public URDF path produces.
+    The default model is the 7 arm joints, up to ``panda_hand``. ``n`` is read
+    back from the constructed model rather than hard-coded so the shape
+    assertions stay consistent with whatever the public URDF path produces.
     """
     processor = URDFToSerialManipulator(get_robot_urdf("panda"), load_meshes=False)
     sm = processor.serial_manipulator

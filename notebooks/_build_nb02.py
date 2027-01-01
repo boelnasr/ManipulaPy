@@ -112,15 +112,14 @@ cells = [
     md(
         "## 3. The Panda's 7-vs-8 joint convention\n"
         "\n"
-        "A small but important detail. The Panda URDF has **7 revolute joints** plus a "
-        "**fixed `panda_joint8` flange** (and the hand). ManipulaPy includes that fixed "
-        "frame in the screw list, so `S_list` has **8 columns** even though only **7 joints "
-        "actuate**. `forward_kinematics` accepts either a 7-vector (the actuated joints) or "
-        "an 8-vector; the fixed flange contributes no motion. **This course always uses the "
-        "7 actuated joints** (`N_JOINTS = 7`)."
+        "A small but important detail. The Panda arm has **7 revolute joints**. A default "
+        "model ends at `panda_hand` and has exactly these. This course ends the chain at "
+        "`panda_leftfinger` instead, so `S_list` has **8 columns**: the 8th is the finger "
+        "joint. `forward_kinematics` accepts either a 7-vector (the arm joints, finger at "
+        "0) or an 8-vector. **This course always uses the 7 arm joints** (`N_JOINTS = 7`)."
     ),
     code(
-        'print("S_list shape:", sm.S_list.shape, " (6 x 8: 7 revolute + 1 fixed flange)")\n'
+        'print("S_list shape:", sm.S_list.shape, " (6 x 8: 7 arm joints + 1 finger joint)")\n'
         'print("B_list shape:", sm.B_list.shape)\n'
         "# Passing 7 or 8 joint values gives the same pose at the zero configuration:\n"
         "T7 = sm.forward_kinematics(np.zeros(7))\n"

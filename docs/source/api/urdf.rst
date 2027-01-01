@@ -169,12 +169,22 @@ All three accept ``tip_link`` and ``strict``. The tip is chosen as follows:
   whose chain from the root contains at least one actuated joint, ManipulaPy
   picks the first by sorted name. A leaf attached to the base by fixed joints
   only, such as a UR5 ``base`` frame, never qualifies. Leaves without mimic
-  joints on their chain are preferred, so a Panda defaults to
-  ``panda_leftfinger``. When several preferred leaves qualify, a
-  ``UserWarning`` names them once per URDF object. If every leaf is behind a
-  mimic joint (Robotiq 2F grippers, xArm6 with gripper), the first by name is
-  still used, and every conversion of it emits a ``UserWarning`` that the
-  model holds those mimic joints at 0. With ``strict=True`` it raises
+  joints on their chain are preferred.
+- **Grippers.** The default chain stops where a gripper begins. A Panda ends
+  at ``panda_hand`` with 7 joints. The gripper's base is the parent link of a
+  sliding joint that drives mimic joints, if behind that link there are only this
+  joint, its mimic joints and fixed joints, one mimic joint sits beside it
+  (the second jaw), and the chain to the link still has an actuated joint. A
+  parallel linkage with further joints behind it is therefore not cut, and a
+  gripper without an arm keeps its joint. A gripper with turning fingers stays
+  on the chain: an xArm6 with gripper has 7 joints, the last one its gripper. A last arm joint with
+  a mimic partner beside it and nothing else behind looks like a gripper too;
+  pass ``tip_link`` for such a robot.
+- When several preferred tips remain, a ``UserWarning`` names them once per
+  URDF object. The fingers of one gripper count as one tip. A default tip
+  behind a mimic joint (Robotiq 2F grippers, xArm6 with gripper) is still
+  used, and every conversion of it emits a ``UserWarning`` that the model
+  holds those mimic joints at 0. With ``strict=True`` it raises
   ``ValueError`` instead. Pass ``tip_link`` to choose a tip explicitly.
 
 Only the actuated, non-mimic joints on the chain from the root to the tip
@@ -183,7 +193,10 @@ become columns, in chain order. ``S_list``, ``B_list``, ``omega_list``,
 entry per chain joint. A joint's ``G_list`` entry and its CoM frame in
 ``Mlist_per_link`` describe its child link together with every link fixed
 below it (a flange, tool or payload), merged by the parallel-axis theorem;
-links behind another moving joint, such as gripper fingers, are not included.
+links behind another moving joint are not included. One exception: with the
+default tip, the last joint's body also carries the gripper, as it stands with
+all joints at 0 (a closed Panda hand). With an explicit ``tip_link`` such as
+``"panda_hand"`` the fingers are left out.
 ``params["joint_names"]`` lists those joints in column order::
 
    panda = URDF.load(get_robot_urdf("panda"))

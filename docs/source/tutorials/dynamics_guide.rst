@@ -13,9 +13,10 @@ Mass Matrix Computation
 
 The examples build a ``ManipulatorDynamics`` object for the seven arm joints
 of the bundled Franka Panda URDF (angles in radians, torques in N·m). The
-default Panda tip, ``panda_leftfinger``, adds the prismatic finger joint and
-gives an eight-joint model. Ending the chain at ``panda_hand`` keeps the seven
-arm joints, so it matches the seven-element inputs below.
+default Panda tip is ``panda_hand``, so the model has the seven arm joints and
+matches the seven-element inputs below. The default model also carries the two
+fingers (58 g together); naming ``panda_hand`` as ``tip_link`` leaves them
+out.
 
 .. note::
    The masses and inertias come from the bundled URDF. Building the model warns
@@ -29,7 +30,7 @@ arm joints, so it matches the seven-element inputs below.
     from ManipulaPy.urdf import URDF
 
     panda = URDF.load(get_robot_urdf("panda"))
-    dynamics = panda.to_manipulator_dynamics(tip_link="panda_hand")  # 7 arm joints
+    dynamics = panda.to_manipulator_dynamics()  # 7 arm joints, with the hand
 
     # Compute mass matrix, shape (7, 7)
     joint_angles = np.array([0.0, -0.3, 0.0, -2.0, 0.0, 1.7, 0.785])

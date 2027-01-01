@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   iiwa 14 files get a warning for their published inertia.
 
 ### Changed
+- **A Franka Panda loads with 7 joints, not 8.** The default tip is now `panda_hand`
+  instead of `panda_leftfinger`: the chain stops where a gripper begins. Scripts that pass
+  8 joint values, limits or gains to a default Panda model must pass 7. Grippers on
+  your own robots are treated the same way if a sliding joint drives them and a mimic joint
+  moves the second jaw; other bundled robots do not change. The way back for a Panda:
+  `tip_link="panda_leftfinger"`. The default dynamics model carries the
+  whole gripper as it stands with all joints at 0. Before, a Panda left out its right
+  finger (29 g). `tip_link="panda_hand"` leaves out both fingers, as before.
 - **A camera's `rotation` is now used: `translation` and `rotation` are its pose in the
   world.** The camera looks along its own +Z, with +X right and +Y down in the image, so
   `[180, 0, 0]` looks straight down. Before, every camera looked at `[0, 0, 0.5]` and
@@ -92,8 +100,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reachable targets for five robots, success rose from 87 % to 93 %.
 - **URDF files load while the CuPy backend is active.** They raised `TypeError`. URDF data
   stays NumPy under every backend.
-- **A planner for fewer joints than the URDF has**, such as a Panda without its fingers,
-  plans without a collision check and logs that it is off. It raised `ValueError`.
+- **A planner for fewer joints than the URDF has** no longer raises `ValueError`. If it
+  is the URDF's default chain and leaves out only gripper joints, such as a default Panda,
+  it checks the arm with the gripper closed and open: a pose
+  collides if it does in either. Positions in between are not checked, and neither are
+  links that only the gripper moves against each other. The planner's
+  `collision_checker.check_collision` then takes the arm joints only. Any other partial
+  chain plans without a collision check and logs that it is off.
+- **A mimic joint may follow another mimic joint.** `link_fk` and `link_fk_batch` placed
+  the links behind such a joint wrongly, and `validate_physics` reported the joint as an
+  error.
 - **`CollisionModel` loads every bundled robot of a clone** with NumPy and SciPy alone. The
   Kinova Jaco arms and the Robotiq 2F-85 needed trimesh and pycollada; their collision
   meshes are now STL files with the same triangles.
