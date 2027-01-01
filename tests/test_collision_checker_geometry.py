@@ -43,7 +43,8 @@ def test_bundled_robot_collisions_are_found(name):
 @pytest.mark.parametrize(
     "name", ["abb_irb2400", "robotiq_2f_85", "robotiq_2f_140", "xarm6_gripper"]
 )
-def test_overlap_in_every_configuration_is_allowed(name):
+def test_overlap_in_every_configuration_is_allowed(name, caplog):
+    caplog.set_level(logging.INFO)
     if name == "robotiq_2f_85":
         pytest.importorskip("collada")  # DAE meshes
     path = get_robot_urdf(name)
@@ -51,7 +52,9 @@ def test_overlap_in_every_configuration_is_allowed(name):
     mid = _mid(checker.robot)
 
     names = checker.robot.actuated_joint_names
-    assert CollisionModel(path, names).colliding_pairs(mid)
+    skipped = CollisionModel(path, names).colliding_pairs(mid)
+    assert skipped
+    assert str(sorted(skipped)) in caplog.text
     assert checker.check_collision(mid) is False
 
 

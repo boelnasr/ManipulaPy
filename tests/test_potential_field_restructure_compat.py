@@ -55,7 +55,7 @@ _BASE_CALLABLE_HASHES = {
     ),
     # Changed after the split: builds a CollisionModel for a URDF file.
     "CollisionChecker.__init__": (
-        "50b6e7a6eadd4ae4f2641b3bb17dddd04e7bb4ef1d1e1ac1746b012fef445e0c"
+        "87e0adff280dafca5773b8e555e8bbc0d4626a16a49e2a90bb43d8c726b51025"
     ),
     "CollisionChecker._warn_visual_fallback_once": (
         "575ad9d597f6366730d05cfac9d555a6c1b151b1e9031dc2810386c512648235"

@@ -56,7 +56,15 @@ def _build_model(robot: Any, urdf: Any, urdf_path: str) -> CollisionModel:
             if not always:
                 return model
             always &= set(model.colliding_pairs(rng.uniform(*limits.T)))
-        return CollisionModel(urdf, names, allowed_pairs=always) if always else model
+        if not always:
+            return model
+        _logger.info(
+            "%s: link pairs not checked, they overlap in every sampled "
+            "configuration: %s",
+            urdf_path,
+            sorted(always),
+        )
+        return CollisionModel(urdf, names, allowed_pairs=always)
     except _CannotModel as error:
         raise _MissingCollisionGeometry(
             f"{urdf_path}: cannot check for collisions: {error}. If mesh files are "
