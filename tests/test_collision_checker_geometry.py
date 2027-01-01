@@ -631,7 +631,7 @@ def test_the_hand_tip_keeps_the_check_too():
 
 def test_xarm_with_gripper_keeps_the_check():
     planner, limits = _arm_planner("xarm6_gripper")
-    assert len(limits) == 6
+    assert len(limits) == 7
     assert planner.collision_checker.check_collision(limits.mean(axis=1)) is False
 
 
@@ -639,6 +639,7 @@ def test_xarm_with_gripper_keeps_the_check():
     "name, tip",
     [
         ("panda", "panda_link6"),  # an arm joint is left out
+        ("xarm6_gripper", "link6"),  # a gripper with turning fingers
         ("jaco_6dof", None),  # left-out fingers that are no mimic gripper
     ],
 )

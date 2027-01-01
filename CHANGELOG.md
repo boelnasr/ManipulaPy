@@ -22,12 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **A Franka Panda loads with 7 joints, not 8.** The default tip is now `panda_hand`
   instead of `panda_leftfinger`: the chain stops where a gripper begins. Scripts that pass
-  8 joint values, limits or gains to a default Panda model must pass 7. The xArm6 with
-  gripper loads with 6 joints instead of 7, up to `xarm_gripper_base_link`. Grippers with
-  mimic joints on your own robots are treated the same way; other bundled robots do not
-  change. The way back for a Panda: `tip_link="panda_leftfinger"`. For the xArm6,
-  `tip_link="left_outer_knuckle"` gives the old 7 joints; the end effector frame is then that
-  knuckle, and `tip_link="left_finger"` raises `ValueError`. The default dynamics model carries the
+  8 joint values, limits or gains to a default Panda model must pass 7. Grippers on
+  your own robots are treated the same way if a sliding joint drives them and a mimic joint
+  moves the second jaw; other bundled robots do not change. The way back for a Panda:
+  `tip_link="panda_leftfinger"`. The default dynamics model carries the
   whole gripper as it stands with all joints at 0. Before, a Panda left out its right
   finger (29 g). `tip_link="panda_hand"` leaves out both fingers, as before.
 - **A camera's `rotation` is now used: `translation` and `rotation` are its pose in the

@@ -171,18 +171,18 @@ All three accept ``tip_link`` and ``strict``. The tip is chosen as follows:
   only, such as a UR5 ``base`` frame, never qualifies. Leaves without mimic
   joints on their chain are preferred.
 - **Grippers.** The default chain stops where a gripper begins. A Panda ends
-  at ``panda_hand`` with 7 joints, and an xArm6 with gripper ends at
-  ``xarm_gripper_base_link`` with 6. The gripper's base is the parent link of
-  a joint that drives mimic joints, if behind that link there are only this
+  at ``panda_hand`` with 7 joints. The gripper's base is the parent link of a
+  sliding joint that drives mimic joints, if behind that link there are only this
   joint, its mimic joints and fixed joints, one mimic joint sits beside it
   (the second jaw), and the chain to the link still has an actuated joint. A
   parallel linkage with further joints behind it is therefore not cut, and a
-  gripper without an arm (Robotiq 2F) keeps its joint. A last arm joint with
+  gripper without an arm keeps its joint. A gripper with turning fingers stays
+  on the chain: an xArm6 with gripper has 7 joints, the last one its gripper. A last arm joint with
   a mimic partner beside it and nothing else behind looks like a gripper too;
   pass ``tip_link`` for such a robot.
 - When several preferred tips remain, a ``UserWarning`` names them once per
   URDF object. The fingers of one gripper count as one tip. A default tip
-  behind a mimic joint that no rule removes (Robotiq 2F grippers) is still
+  behind a mimic joint (Robotiq 2F grippers, xArm6 with gripper) is still
   used, and every conversion of it emits a ``UserWarning`` that the model
   holds those mimic joints at 0. With ``strict=True`` it raises
   ``ValueError`` instead. Pass ``tip_link`` to choose a tip explicitly.

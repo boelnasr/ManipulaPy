@@ -409,9 +409,8 @@ class URDF:
 
         The chain stops where a gripper begins: a leaf that a gripper joint
         moves is replaced by the gripper's base link, so a Panda ends at
-        ``panda_hand`` (7 joints) and an xArm6 with gripper at
-        ``xarm_gripper_base_link`` (6 joints). The base of a gripper is the
-        parent link of a joint that drives mimic joints, if
+        ``panda_hand`` (7 joints). The base of a gripper is the parent link of
+        a sliding (prismatic) joint that drives mimic joints, if
 
         * behind that link only this joint, its mimic joints and fixed joints
           exist, so a driver with further joints behind it, as in the parallel
@@ -419,7 +418,10 @@ class URDF:
         * at least one of its mimic joints sits beside it, not behind it (the
           second jaw);
         * the chain to the link still has an actuated joint, so a gripper
-          without an arm (Robotiq 2F) keeps its joint.
+          without an arm keeps its joint.
+
+        A gripper with turning fingers (xArm6 with gripper, Robotiq 2F) stays
+        on the chain, with its driving joint as the last column.
 
         A last arm joint with a mimic partner beside it and nothing else
         behind looks the same as a gripper; pass ``tip_link`` for such a robot.
@@ -488,6 +490,8 @@ class URDF:
 
         grippers = {}
         for driver in self.actuated_joints:
+            if driver.joint_type != JointType.PRISMATIC:
+                continue
             names = {driver.name}
             while True:  # a mimic joint may follow another mimic joint
                 more = {j.name for j in chain if j.is_mimic and j.mimic.joint in names}

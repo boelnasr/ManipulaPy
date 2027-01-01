@@ -52,7 +52,7 @@ DEFAULT_CHAINS = {
     "universal_robots/ur5e/ur5e.urdf": ("tool0", 6),
     "xarm/xarm6_robot.urdf": ("link6", 6),
     "xarm/xarm6_robot_white.urdf": ("link6", 6),
-    "xarm/xarm6_with_gripper.urdf": ("xarm_gripper_base_link", 6),
+    "xarm/xarm6_with_gripper.urdf": ("left_finger", 7),
 }
 
 
@@ -83,7 +83,7 @@ def test_default_chain_of_bundled_robot(name):
     assert len(_quiet(robot.extract_screw_axes)["joint_names"]) == joints
 
 
-@pytest.mark.parametrize("name", ["panda", "franka_panda", "xarm6_gripper"])
+@pytest.mark.parametrize("name", ["panda", "franka_panda"])
 def test_catalogue_dof_is_the_default_chain(name):
     processor = _quiet(URDFToSerialManipulator, get_robot_urdf(name))
     assert processor.num_dofs == ROBOT_DATABASE[name]["dof"]
@@ -155,26 +155,10 @@ def test_explicit_hand_tip_leaves_the_fingers_out_as_before():
     assert dynamics.Glist[-1][3, 3] == pytest.approx(0.35973 + 0.6544)
 
 
-def test_xarm_default_model_carries_the_whole_gripper():
+def test_xarm_with_gripper_keeps_its_gripper_joint():
     robot = _load("xarm/xarm6_with_gripper.urdf")
-    params = robot.extract_screw_axes(strict=True)  # no mimic joint on the chain
-    carried = sum(
-        link.inertial.mass
-        for link in robot.links
-        if link.name == "link6"
-        or "gripper" in link.name
-        or "finger" in link.name
-        or "knuckle" in link.name
-    )
-    assert params["G_list"][-1][3, 3] == pytest.approx(carried)
-
-
-def test_xarm_knuckle_tip_gives_the_old_seven_joints():
-    robot = _load("xarm/xarm6_with_gripper.urdf")
-    params = robot.extract_screw_axes(tip_link="left_outer_knuckle")
+    params = _quiet(robot.extract_screw_axes)
     assert params["joint_names"] == [f"joint{i}" for i in range(1, 7)] + ["drive_joint"]
-    with pytest.raises(ValueError, match="mimic"):
-        robot.extract_screw_axes(tip_link="left_finger")
 
 
 # ------------------------------------------------------------------ the rule
@@ -218,10 +202,13 @@ def _jaws(kind="prismatic", parent="hand"):
     )
 
 
-@pytest.mark.parametrize("kind", ["prismatic", "revolute"])
-def test_gripper_begins_at_the_parent_of_the_driver(kind):
+@pytest.mark.parametrize(
+    "kind, chain",
+    [("prismatic", ("hand", ["j1"])), ("revolute", ("a_jaw", ["j1", "grip"]))],
+)
+def test_sliding_gripper_is_cut_and_turning_gripper_is_kept(kind, chain):
     robot = _robot(_joint("j1", "base", "hand"), *_jaws(kind))
-    assert _tip_and_joints(robot) == ("hand", ["j1"])
+    assert _tip_and_joints(robot) == chain
 
 
 def test_parallel_linkage_in_the_arm_is_not_cut():
@@ -275,10 +262,10 @@ def test_two_grippers_warn_once_with_their_bases():
     robot = _robot(
         _joint("j1", "base", "left"),
         _joint("j2", "base", "right"),
-        _joint("g1", "left", "a1"),
-        _joint("m1", "left", "b1", mimic="g1"),
-        _joint("g2", "right", "a2"),
-        _joint("m2", "right", "b2", mimic="g2"),
+        _joint("g1", "left", "a1", "prismatic"),
+        _joint("m1", "left", "b1", "prismatic", mimic="g1"),
+        _joint("g2", "right", "a2", "prismatic"),
+        _joint("m2", "right", "b2", "prismatic", mimic="g2"),
     )
     with pytest.warns(UserWarning, match=r"\['left', 'right'\]"):
         assert robot.end_effector_link.name == "left"
