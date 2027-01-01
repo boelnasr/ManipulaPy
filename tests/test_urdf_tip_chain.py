@@ -551,26 +551,26 @@ class TestDefaultTipAfterModification:
 
 
 def test_planner_of_a_partial_chain_plans_without_collision_check(caplog) -> None:
-    """The Panda arm without its finger joint has 7 of the 8 URDF joints.
+    """The Panda up to panda_link6 has 6 of the 8 URDF joints.
 
-    The planner does not know which joint is missing, so it cannot place the
-    fingers; it has to plan and say that it checks nothing.
+    Arm joints are missing, so the planner cannot place the links behind them;
+    it has to plan and say that it checks nothing.
     """
     from ManipulaPy.ManipulaPy_data import get_robot_urdf
     from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
     from ManipulaPy.urdf_processor import URDFToSerialManipulator
 
     path = get_robot_urdf("panda")
-    arm = URDFToSerialManipulator(path, tip_link="panda_link8")
+    arm = URDFToSerialManipulator(path, tip_link="panda_link6")
     planner = OptimizedTrajectoryPlanning(
-        arm.serial_manipulator, path, arm.dynamics, [(-3.0, 3.0)] * 7, use_cuda=False
+        arm.serial_manipulator, path, arm.dynamics, [(-3.0, 3.0)] * 6, use_cuda=False
     )
     assert planner.collision_checker is None
     assert "Collision checking is OFF" in caplog.text
 
-    goal = np.full(7, 0.3)
-    positions = planner.joint_trajectory(np.zeros(7), goal, 2.0, 5, 3)["positions"]
-    np.testing.assert_allclose(positions[[0, -1]], [np.zeros(7), goal], atol=1e-6)
+    goal = np.full(6, 0.3)
+    positions = planner.joint_trajectory(np.zeros(6), goal, 2.0, 5, 3)["positions"]
+    np.testing.assert_allclose(positions[[0, -1]], [np.zeros(6), goal], atol=1e-6)
 
 
 def test_planner_of_the_full_chain_keeps_its_collision_check() -> None:

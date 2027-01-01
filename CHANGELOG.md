@@ -102,8 +102,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reachable targets for five robots, success rose from 87 % to 93 %.
 - **URDF files load while the CuPy backend is active.** They raised `TypeError`. URDF data
   stays NumPy under every backend.
-- **A planner for fewer joints than the URDF has**, such as a Panda without its fingers,
-  plans without a collision check and logs that it is off. It raised `ValueError`.
+- **A planner for fewer joints than the URDF has** no longer raises `ValueError`. If its
+  joint limits are those of the URDF's default chain and it leaves out only gripper joints,
+  such as a default Panda, it checks the arm with the gripper closed and open: a pose
+  collides if it does in either. Positions in between are not checked, and neither are
+  links that only the gripper moves against each other. The planner's
+  `collision_checker.check_collision` then takes the arm joints only. Any other partial
+  chain, and limits that differ from the URDF's, plan without a collision check and log
+  that it is off.
 - **`CollisionModel` loads every bundled robot of a clone** with NumPy and SciPy alone. The
   Kinova Jaco arms and the Robotiq 2F-85 needed trimesh and pycollada; their collision
   meshes are now STL files with the same triangles.

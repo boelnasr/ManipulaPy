@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Host-side collision checking for potential-field planning."""
 
+import copy
 import itertools
 import logging
 from pathlib import Path
@@ -134,6 +135,68 @@ class CollisionChecker:
         else:
             self._model = None
             self.convex_hulls = self._create_convex_hulls()
+
+    def _hold_grippers(self, joint_limits: NDArray[np.float64]) -> bool:
+        """Check the arm alone from now on, with its grippers closed and open.
+
+        This needs ``joint_limits`` (n, 2), rad or m, to be those of the joints
+        on the URDF's default chain, and every other actuated joint to work a
+        gripper (see ``URDF.end_effector_link``). Then ``check_collision``
+        takes the n arm values, and a pose collides if it does with the
+        grippers at either end of their range. Positions between the ends are
+        not checked, nor are links that only a gripper moves against each other.
+
+        Returns:
+            Whether that is so. If not, nothing changes.
+        """
+        robot = self.robot
+        if self._model is None:
+            return False
+        try:
+            tip = robot._default_end_effector(warn=False).name
+            arm = robot._actuated_chain(tip, allow_mimic=True)
+        except ValueError:
+            return False
+        limits = np.array([robot._joint_limit(joint) for joint in arm])
+        if limits.shape != joint_limits.shape or not np.allclose(
+            limits, joint_limits, rtol=0, atol=1e-6
+        ):
+            return False
+        names = robot.actuated_joint_names
+        columns = [names.index(joint.name) for joint in arm]
+        left_out = [i for i in range(len(names)) if i not in columns]
+        grippers = robot._grippers()
+        works = set().union(*grippers.values())
+        if not left_out or any(names[i] not in works for i in left_out):
+            return False
+
+        joints = robot.actuated_joints
+        ends = [robot._joint_limit(joints[i]) for i in left_out]
+        states = np.zeros((2 ** len(left_out), len(names)))
+        states[:, left_out] = list(itertools.product(*ends))
+
+        # Links that stay put relative to each other while only a gripper moves
+        # are no matter of the arm's pose. Closed fingers touch, for one.
+        parents = {j.child: j for j in robot.joints}
+        groups = []
+        for base in grippers:
+            while base in parents and not parents[base].is_actuated:
+                base = parents[base].parent
+            group = {base}
+            for joint in robot.kinematic_chain:  # parents come before children
+                if joint.parent in group and (
+                    not joint.is_actuated or joint.name in works
+                ):
+                    group.add(joint.child)
+            groups.append(group)
+        model = copy.copy(self._model)
+        checked = [
+            not any(set(pair) <= group for group in groups)
+            for pair in model._pair_names
+        ]
+        model._pairs = model._pairs[np.array(checked, dtype=bool)[model._pairs[:, 2]]]
+        self._held = (model, states, columns)
+        return True
 
     def _warn_visual_fallback_once(self, link_name: str) -> None:
         """Log one visual-geometry fallback warning per link."""
@@ -268,7 +331,9 @@ class CollisionChecker:
         Check for self-collision at a given joint configuration.
 
         Args:
-            thetalist: Joint configuration (array or dict)
+            thetalist: Joint configuration (array or dict). The checker of a
+                planner for an arm with a gripper takes an array of the arm
+                joints only and checks the gripper closed and open.
 
         Returns:
             bool: True if collision detected, False otherwise
@@ -281,6 +346,18 @@ class CollisionChecker:
             if isinstance(thetalist, dict)
             else _to_host_numpy(backend, thetalist)
         )
+        if getattr(self, "_held", None) is not None:  # set by _hold_grippers
+            model, states, columns = self._held
+            if isinstance(configuration, dict):
+                self.robot.update_cfg(configuration)
+                return not model.is_valid(self.robot.cfg)
+            if configuration.shape != (len(columns),):
+                raise ValueError(
+                    f"expected {len(columns)} arm values, got {configuration.shape}"
+                )
+            states = states.copy()
+            states[:, columns] = configuration
+            return not all(model.is_valid(state) for state in states)
         if getattr(self, "_model", None) is not None:
             # As link_fk does: joints a dict omits keep their last value.
             self.robot.update_cfg(configuration)

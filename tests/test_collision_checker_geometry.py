@@ -557,3 +557,117 @@ def test_pybullet_backend_finds_a_robot_of_pybullet_data(tmp_path, monkeypatch):
     checker = CollisionChecker("kuka_iiwa/model.urdf", backend="pybullet")
 
     assert checker.check_collision(np.zeros(7)) is False
+
+
+# ------------------------------------------------- planner for an arm with gripper
+
+# Arm poses (rad) of the 7-joint Panda. The first is free with the fingers
+# closed and collides with them open, the second the other way round.
+OPEN_FINGERS_HIT = [1.53, 0.31, -0.06, -2.76, -0.2, 1.53, -1.83]
+CLOSED_FINGERS_HIT = [-1.65, 0.89, -0.64, -2.48, 0.45, 1.71, 2.47]
+
+
+def _arm_planner(name, limits=None, **processor_args):
+    from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+    from ManipulaPy.urdf_processor import URDFToSerialManipulator
+
+    path = get_robot_urdf(name)
+    arm = URDFToSerialManipulator(path, **processor_args)
+    planner = OptimizedTrajectoryPlanning(
+        arm.serial_manipulator,
+        path,
+        arm.dynamics,
+        arm.robot_data["joint_limits"] if limits is None else limits,
+        use_cuda=False,
+    )
+    return planner, np.array(arm.robot_data["joint_limits"])
+
+
+@pytest.fixture(scope="module")
+def panda_arm_planner():
+    return _arm_planner("panda")
+
+
+@pytest.mark.parametrize(
+    "q, opening", [(OPEN_FINGERS_HIT, 0.04), (CLOSED_FINGERS_HIT, 0.0)]
+)
+def test_arm_is_checked_with_the_gripper_open_and_closed(
+    panda_arm_planner, panda, q, opening
+):
+    planner, _ = panda_arm_planner
+    names = panda.robot.actuated_joint_names
+    model = CollisionModel(
+        get_robot_urdf("panda"),
+        names,
+        allowed_pairs=[("panda_leftfinger", "panda_rightfinger")],
+    )
+    # Only one end of the finger range collides.
+    assert not model.is_valid(np.r_[q, opening])
+    assert model.is_valid(np.r_[q, 0.04 - opening])
+
+    assert planner.collision_checker.check_collision(np.array(q)) is True
+
+
+def test_touching_closed_fingers_are_not_a_collision(panda_arm_planner):
+    planner, limits = panda_arm_planner
+    assert planner.collision_checker.check_collision(limits.mean(axis=1)) is False
+
+
+def test_named_joints_keep_their_meaning(panda_arm_planner, panda):
+    checker = panda_arm_planner[0].collision_checker
+    names = panda.robot.actuated_joint_names
+    closed = dict(zip(names, np.r_[OPEN_FINGERS_HIT, 0.0]))
+    assert checker.check_collision({**closed, names[-1]: 0.04}) is True
+    with pytest.raises(ValueError):
+        checker.check_collision(np.zeros(8))
+    with pytest.raises(ValueError):
+        checker.check_collision(np.full(7, np.nan))
+
+
+def test_the_hand_tip_keeps_the_check_too():
+    planner, _ = _arm_planner("panda", tip_link="panda_hand")
+    assert planner.collision_checker.check_collision(OPEN_FINGERS_HIT) is True
+
+
+def test_xarm_with_gripper_keeps_the_check():
+    planner, limits = _arm_planner("xarm6_gripper")
+    assert len(limits) == 6
+    assert planner.collision_checker.check_collision(limits.mean(axis=1)) is False
+
+
+@pytest.mark.parametrize(
+    "name, tip",
+    [
+        ("panda", "panda_link6"),  # an arm joint is left out
+        ("jaco_6dof", None),  # left-out fingers that are no mimic gripper
+    ],
+)
+def test_other_partial_chains_are_not_checked(name, tip, caplog):
+    planner, _ = _arm_planner(name, tip_link=tip)
+    assert planner.collision_checker is None
+    assert "Collision checking is OFF" in caplog.text
+
+
+def test_other_limits_than_the_default_chain_are_not_checked(caplog):
+    _, limits = _arm_planner("panda")
+    narrowed = limits.copy()
+    narrowed[0] = (-1.0, 1.0)
+    planner, _ = _arm_planner("panda", limits=narrowed)
+    assert planner.collision_checker is None
+    assert "Collision checking is OFF" in caplog.text
+
+
+def test_panda_joint_trajectory_goes_around_a_self_collision(panda_arm_planner):
+    planner, _ = panda_arm_planner
+    start = [0.6, -1.6, 2.4, -3.0, 1.9, 1.8, -0.4]
+    goal = [-0.4, 1.4, 2.4, -3.0, 1.9, 1.8, -0.4]
+    check = planner.collision_checker.check_collision
+    straight = np.linspace(start, goal, 100)
+    assert any(check(q) for q in straight)
+
+    result = planner.joint_trajectory(start, goal, 4.0, 100, 5)
+    positions = result["positions"]
+
+    assert positions.shape == (100, 7)
+    assert not any(check(q) for q in positions)
+    np.testing.assert_allclose(positions[[0, -1]], [start, goal], atol=1e-6)

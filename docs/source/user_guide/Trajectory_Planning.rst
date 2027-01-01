@@ -704,6 +704,8 @@ configurations. They do **not** avoid obstacles in the workspace:
 - ``joint_trajectory()`` checks its samples for self-collisions with
   ``CollisionChecker`` (see :doc:`Collision_Checker`). If none collides, you get
   the requested trajectory. Otherwise it goes around the collision, see below.
+  For an arm without its gripper the check has limits, see
+  :doc:`Collision_Checker`.
 - ``plan_trajectory()`` takes ``obstacle_points`` as joint configurations (rad),
   not as points in metres. A self-collision never moves its first configuration
   further.

@@ -69,9 +69,14 @@ _BASE_CALLABLE_HASHES = {
     "CollisionChecker._transform_convex_hull": (
         "90827c5daa134b1d7a28d9b0f34b82d01f548c1e4144d9f7cc779aa8ccee82f0"
     ),
-    # Changed after the split: asks the CollisionModel when there is one.
+    # Changed after the split: asks the CollisionModel when there is one, and for
+    # the arm of a robot with a gripper asks with the gripper closed and open.
     "CollisionChecker.check_collision": (
-        "a891ab5c5e7b7c4f8d35ca3063e6020f99df2d67e9fd12f107b7c8c6e8996c5c"
+        "fd05a033d2069c7bb068f7f96c729e6bb465d492e7d97d49b1a1c9b62f3d40fa"
+    ),
+    # Added after the split, for the planner of an arm with a gripper.
+    "CollisionChecker._hold_grippers": (
+        "9c04f96a229691d91f38fbac6ed250051fc3df3fcae295caa49883b6f9b80738"
     ),
     "CollisionChecker._points_intersect": (
         "b3c416a92047a6c55db4ce97b2109183d15ae18a24bb7f056431ee5132814e8d"
@@ -134,6 +139,7 @@ def test_s7_preserves_namespace_and_descriptor_surfaces():
     }
     assert {name for name in vars(CollisionChecker) if not name.startswith("__")} == {
         "_create_convex_hulls",
+        "_hold_grippers",
         "_hulls_intersect",
         "_points_intersect",
         "_transform_convex_hull",
