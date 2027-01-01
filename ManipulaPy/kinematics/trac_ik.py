@@ -36,6 +36,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..backend import get_backend
+from ..backend._platform import _is_jax_on_tpu
+from ..utils.so3 import _log_angle
 
 ErrorFunction = Callable[
     [NDArray[np.float64], NDArray[np.float64]],
@@ -668,7 +670,12 @@ class TracIKSolver:
         R_err = backend.matmul(R_current.T, R_desired)
 
         trace_val = backend.clip((backend.trace(R_err) - 1) / 2, -1, 1)
-        angle = backend.arccos(trace_val)
+        if _is_jax_on_tpu(backend):
+            # As in ik._geometric_error: TPU FK leaves the trace a few 1e-8 off,
+            # which arccos turns into about 1e-4 rad near the target.
+            angle = _log_angle(backend, R_err, trace_val)
+        else:
+            angle = backend.arccos(trace_val)
         rot_err = backend.abs(angle)
 
         # Compute rotation axis
