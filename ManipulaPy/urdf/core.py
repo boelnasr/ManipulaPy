@@ -921,6 +921,7 @@ class URDF:
         stacklevel: int = 3,
     ) -> Dict[str, np.ndarray]:
         """Check the selected chain before computing FK for dynamics callers."""
+        from ..backend import get_backend
         from ..utils import adjoint_transform
 
         if not self.actuated_joints:
@@ -1026,7 +1027,8 @@ class URDF:
 
         # Body-frame screw axes: B = Ad(M^-1) * S
         M_inv = np.linalg.inv(M)
-        Ad_M_inv = adjoint_transform(M_inv)
+        # The result has the active backend's array type; URDF data stays NumPy.
+        Ad_M_inv = get_backend().to_numpy(adjoint_transform(M_inv))
         B_list = Ad_M_inv @ S_list
 
         return {
@@ -1085,7 +1087,8 @@ class URDF:
             mass_tolerance: Relative tolerance for the reference mass.
             check_meshes: Check that referenced mesh files exist.
             load_collision_meshes: Also load collision meshes and check
-                their convex hulls. Requires ``check_meshes=True``.
+                their convex hulls, their size against the mass data, and
+                the home pose for collisions. Requires ``check_meshes=True``.
 
         Returns:
             A report with issues and separate readiness checks for

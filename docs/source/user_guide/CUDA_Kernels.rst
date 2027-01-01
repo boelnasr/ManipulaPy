@@ -414,7 +414,8 @@ Potential Field Path Planning
        goal_position = np.array([5.0, 5.0, 2.0])
        obstacles = np.array([[2.0, 2.0, 1.0], [3.0, 4.0, 1.5]])
        
-       # Compute potential field (uses GPU kernels internally when available)
+       # Compute the potential point by point. These methods run on the active
+       # backend and launch no CUDA kernel.
        total_potential = np.zeros(len(workspace_points))
        
        for i, point in enumerate(workspace_points):
@@ -701,7 +702,11 @@ Solutions:
 
    # Process in smaller chunks
    def process_large_trajectory(thetastart, thetaend, total_points=10000):
-       """Process large trajectory in chunks."""
+       """Split a long motion into segments that each start and end at rest.
+
+       The robot stops between segments, and the accelerations are higher than
+       for one motion over the same 2 seconds.
+       """
        chunk_size = 1000
        all_positions = []
        all_velocities = []
@@ -720,9 +725,12 @@ Solutions:
        for i in range(0, total_points, chunk_size):
            chunk_N = min(chunk_size, total_points - i)
            chunk_Tf = 2.0 * chunk_N / total_points
+           step = thetaend - thetastart
+           chunk_start = thetastart + step * (i / total_points)
+           chunk_end = thetastart + step * ((i + chunk_N) / total_points)
            
            chunk_traj = trajectory_planner.joint_trajectory(
-               thetastart, thetaend, chunk_Tf, chunk_N, method=3
+               chunk_start, chunk_end, chunk_Tf, chunk_N, method=3
            )
            
            all_positions.append(chunk_traj["positions"])
@@ -865,8 +873,8 @@ Error Handling
            return result
            
        except FileNotFoundError:
-           print("URDF file not found, using default robot model")
-           return create_default_trajectory(**trajectory_params)
+           print("URDF file not found. Using basic fallback.")
+           return create_fallback_trajectory(**trajectory_params)
        except MemoryError:
            print("Insufficient memory, reducing problem size")
            reduced_params = trajectory_params.copy()
@@ -1491,7 +1499,7 @@ Quick Start Guide
    )
    
    print(f"Generated {trajectory['positions'].shape[0]} trajectory points")
-   print(f"Computed {torques.shape[0]} torque values")
+   print(f"Computed torques shape: {torques.shape}")
 
 Common Patterns
 ~~~~~~~~~~~~~~~~~~~~
@@ -1571,9 +1579,9 @@ The ManipulaPy CUDA Kernels module provides significant performance improvements
 
 - **Memory Efficiency**: Optimized GPU memory management
 
-The GPU path is built into ManipulaPy's core modules like ``TrajectoryPlanning``, but it is opt-in. Install the CUDA dependencies, select the ``cupy`` backend (``set_backend("cupy")``) and pass an integer ``cuda_threshold``, such as ``cuda_threshold=0``. The default ``cuda_threshold=None`` keeps every trajectory on the CPU. That was faster for joint trajectories and within 1.12 to 1.18 times of the GPU for Cartesian ones, so it remains the recommended setting. The planner's ``inverse_dynamics_trajectory`` and ``forward_dynamics_trajectory`` always run on the CPU.
+The GPU path is built into ManipulaPy's core modules like ``TrajectoryPlanning``, but it is opt-in. Install the CUDA dependencies, select the ``cupy`` backend (``set_backend("cupy")``) and pass an integer ``cuda_threshold``, such as ``cuda_threshold=0``. The default ``cuda_threshold=None`` keeps every trajectory on the CPU. That was faster for joint trajectories and within 1.14 to 1.17 times of the GPU for Cartesian ones, so it remains the recommended setting. The planner's ``inverse_dynamics_trajectory`` and ``forward_dynamics_trajectory`` always run on the CPU.
 
-For additional support and advanced usage patterns, refer to the `ManipulaPy documentation <https://manipulapy.readthedocs.io>`_ and `GitHub repository <https://github.com/manipulapy/ManipulaPy>`_.
+For additional support and advanced usage patterns, refer to the `ManipulaPy documentation <https://manipulapy.readthedocs.io>`_ and `GitHub repository <https://github.com/boelnasr/ManipulaPy>`_.
 
 API Reference
 ~~~~~~~~~~~~~~~~~

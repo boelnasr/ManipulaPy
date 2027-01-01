@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Independent checks for the receding-horizon joint controller."""
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -185,3 +187,105 @@ def test_nonphysical_mass_rejected():
     mpc = control.MPCController(ConstantInertia([[0.0]]), dt=0.1)
     with pytest.raises(ValueError, match="mass"):
         mpc.solve([0], [0], [0])
+
+
+# Declared j3, side, j2, j1 so that file order differs from chain order. j2 is
+# a mimic joint and "side" is on another branch, with no effort rating.
+_ORDER_URDF = """<?xml version="1.0"?>
+<robot name="order">
+  <link name="base"/><link name="l1"/><link name="l2"/><link name="tip"/>
+  <link name="z_side"/>
+  <joint name="j3" type="prismatic">
+    <parent link="l2"/><child link="tip"/><axis xyz="1 0 0"/>
+    <limit lower="0" upper="1" effort="30" velocity="1"/>
+  </joint>
+  <joint name="side" type="revolute">
+    <parent link="l2"/><child link="z_side"/><axis xyz="1 0 0"/>
+    <limit lower="-1" upper="1" effort="0" velocity="1"/>
+  </joint>
+  <joint name="j2" type="revolute">
+    <parent link="l1"/><child link="l2"/><axis xyz="0 1 0"/>
+    <limit lower="-1" upper="1" effort="20" velocity="1"/>
+    <mimic joint="j1"/>
+  </joint>
+  <joint name="j1" type="revolute">
+    <parent link="base"/><child link="l1"/><axis xyz="0 0 1"/>
+    <limit lower="-1" upper="1" effort="10" velocity="1"/>
+  </joint>
+</robot>
+"""
+_J1_LIMIT = '<limit lower="-1" upper="1" effort="10" velocity="1"/>'
+
+
+def _processor(path, **kwargs):
+    with warnings.catch_warnings():
+        # Branches, mimic joints and missing mass data all warn on load.
+        warnings.simplefilter("ignore", UserWarning)
+        return URDFToSerialManipulator(path, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "name, tip_link, efforts",
+    [
+        ("ur5", None, [150, 150, 150, 28, 28, 28]),
+        ("iiwa14", None, [320, 320, 176, 176, 110, 40, 40]),
+        ("panda", "panda_link8", [87, 87, 87, 87, 12, 12, 12]),
+        ("panda", "panda_link4", [87, 87, 87, 87]),
+    ],
+)
+def test_urdf_torque_limits_follow_the_serial_chain(name, tip_link, efforts):
+    robot = _processor(get_robot_urdf(name), tip_link=tip_link)
+    limits = robot.get_torque_limits()
+    assert limits.dtype == np.float64
+    np.testing.assert_array_equal(
+        limits, np.column_stack([np.negative(efforts), efforts])
+    )
+
+
+def test_urdf_torque_limits_use_chain_order_without_mimic_or_branch_joints(tmp_path):
+    path = tmp_path / "order.urdf"
+    path.write_text(_ORDER_URDF)
+    robot = _processor(path)
+    assert robot.joint_names == ["j1", "j3"]
+    np.testing.assert_array_equal(robot.get_torque_limits(), [[-10, 10], [-30, 30]])
+
+
+@pytest.mark.parametrize(
+    "limit",
+    [
+        "",
+        '<limit lower="-1" upper="1" velocity="1"/>',
+        '<limit lower="-1" upper="1" effort="0" velocity="1"/>',
+        '<limit lower="-1" upper="1" effort="-5" velocity="1"/>',
+        '<limit lower="-1" upper="1" effort="nan" velocity="1"/>',
+        '<limit lower="-1" upper="1" effort="inf" velocity="1"/>',
+    ],
+)
+def test_unknown_urdf_effort_raises_and_names_the_joint(tmp_path, limit):
+    path = tmp_path / "unknown.urdf"
+    path.write_text(_ORDER_URDF.replace(_J1_LIMIT, limit))
+    robot = _processor(path)
+    with pytest.raises(ValueError, match="'j1'"):
+        robot.get_torque_limits()
+
+
+def test_bundled_robot_without_effort_ratings_names_every_joint():
+    robot = _processor(get_robot_urdf("fanuc_lrmate"))
+    with pytest.raises(ValueError) as error:
+        robot.get_torque_limits()
+    assert all(repr(name) in str(error.value) for name in robot.joint_names)
+
+
+def test_mpc_saturates_at_the_urdf_torque_limits():
+    robot = _processor(get_robot_urdf("iiwa14"))
+    limits = robot.get_torque_limits()
+    zero = np.zeros(robot.num_dofs)
+    goal = np.full(robot.num_dofs, 1.5)
+    kwargs = {"dt": 0.05, "horizon": 5, "acceleration_weight": 1e-4}
+    free = control.MPCController(robot.dynamics, **kwargs).solve(zero, zero, goal)
+    assert np.max(np.abs(free.torques) / limits[:, 1]) > 1.5
+    plan = control.MPCController(robot.dynamics, torque_limits=limits, **kwargs).solve(
+        zero, zero, goal
+    )
+    assert np.all(np.abs(plan.torques) <= limits[:, 1] + 1e-6)
+    assert np.max(np.abs(plan.torques) / limits[:, 1]) == pytest.approx(1, abs=1e-6)

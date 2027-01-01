@@ -562,6 +562,19 @@ Omitted limits are unconstrained. A failed or infeasible solve raises
 The NumPy/SciPy solve requires host transfers for device arrays and
 does not support differentiation or JIT compilation.
 
+To take the torque limits from the URDF, pass
+``URDFToSerialManipulator.get_torque_limits()``. It returns
+``(-effort, effort)`` pairs in ``joint_names`` order, in N m for revolute and
+N for prismatic joints. It raises ``ValueError`` and names the joint if an
+effort rating is missing, zero, negative or not finite.
+
+.. code-block:: python
+
+   mpc = MPCController(
+       robot.dynamics, dt=0.04, horizon=10,
+       torque_limits=robot.get_torque_limits(),
+   )
+
 .. warning::
    Bounds apply only to predicted samples. Holding a torque while the
    robot moves changes the acceleration as inertia and load change.
