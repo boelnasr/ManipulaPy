@@ -24,12 +24,19 @@ from .resolver import PackageResolver
 from .types import Inertial, JointMimic
 
 
+def find_file(
+    filename: Union[str, Path], search_dir: Union[str, Path]
+) -> Optional[Path]:
+    """The file PyBullet loads for ``filename``, None if it is not found."""
+    paths = [Path(filename), Path(search_dir) / filename]
+    return next((p for p in paths if p.is_file()), None)
+
+
 def _read(
     filename: Union[str, Path], search_dir: Union[str, Path]
 ) -> Optional[ET.Element]:
     """Root element of a URDF file, None if the file is not found."""
-    paths = [Path(filename), Path(search_dir) / filename]
-    path = next((p for p in paths if p.is_file()), None)
+    path = find_file(filename, search_dir)
     if path is None:
         return None
     xml_string = path.read_text(encoding="utf-8")

@@ -40,14 +40,72 @@ def test_bundled_robot_collisions_are_found(name):
         assert checker.check_collision(q) is expected
 
 
-def test_overlap_by_design_at_mid_range_is_allowed():
-    path = get_robot_urdf("abb_irb2400")
+@pytest.mark.parametrize(
+    "name", ["abb_irb2400", "robotiq_2f_85", "robotiq_2f_140", "xarm6_gripper"]
+)
+def test_overlap_in_every_configuration_is_allowed(name):
+    if name == "robotiq_2f_85":
+        pytest.importorskip("collada")  # DAE meshes
+    path = get_robot_urdf(name)
     checker = CollisionChecker(path)
     mid = _mid(checker.robot)
-    names = checker.robot.actuated_joint_names
 
-    assert CollisionModel(path, names).colliding_pairs(mid) == [("link_4", "link_6")]
+    names = checker.robot.actuated_joint_names
+    assert CollisionModel(path, names).colliding_pairs(mid)
     assert checker.check_collision(mid) is False
+
+
+BOX = '<collision><geometry><box size="{0} {0} {0}"/></geometry></collision>'
+
+
+def _slides(path, base=BOX.format(0.1), tool=BOX.format(0.1)):
+    """Base, arm and tool on two slides of +-1 m; they overlap at mid-range."""
+    joint = (
+        '<joint name="{0}" type="prismatic"><parent link="{1}"/><child link="{2}"/>'
+        '<axis xyz="1 0 0"/><limit lower="-1" upper="1" effort="1" velocity="1"/>'
+        "</joint>"
+    )
+    path.write_text(
+        f'<robot name="slides"><link name="base">{base}</link><link name="arm"/>'
+        f'<link name="tool">{tool}</link>'
+        + joint.format("a", "base", "arm")
+        + joint.format("b", "arm", "tool")
+        + "</robot>"
+    )
+    return str(path)
+
+
+def test_overlap_at_mid_range_only_is_a_collision(tmp_path):
+    checker = CollisionChecker(_slides(tmp_path / "slides.urdf"))
+
+    assert checker.check_collision([0.0, 0.0]) is True
+    assert checker.check_collision([0.5, 0.5]) is False
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        BOX.format(0.1).replace("<geometry>", '<origin xyz="nan 0 0"/><geometry>'),
+        BOX.format(-0.1),
+    ],
+)
+def test_broken_shape_stops_the_planner(tmp_path, broken):
+    from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+
+    path = _slides(tmp_path / "broken.urdf", tool=broken)
+    with pytest.raises(ValueError, match="tool"):
+        OptimizedTrajectoryPlanning(
+            MagicMock(), path, MagicMock(), [(-1, 1)] * 2, use_cuda=False
+        )
+
+
+def test_corrupt_mesh_is_not_taken_for_a_missing_one(tmp_path):
+    mesh = tmp_path / "relative path file not found.stl"
+    mesh.write_bytes(b"solid x\nfacet normal 0 0 1\n")
+    shape = f'<collision><geometry><mesh filename="{mesh}"/></geometry></collision>'
+
+    with pytest.raises(_UnusableCollisionMesh, match="truncated"):
+        CollisionChecker(_slides(tmp_path / "corrupt.urdf", tool=shape))
 
 
 def _write_cube(path, side):
@@ -296,3 +354,12 @@ def test_pybullet_backend_gets_the_name_as_given():
         CollisionChecker("kuka_iiwa/model.urdf", backend="pybullet")
 
     assert load.call_args.args == ("kuka_iiwa/model.urdf",)
+
+
+def test_pybullet_backend_finds_a_robot_of_pybullet_data(tmp_path, monkeypatch):
+    if not isinstance(pytest.importorskip("pybullet"), types.ModuleType):
+        pytest.skip("needs the real pybullet")  # conftest's stand-in
+    monkeypatch.chdir(tmp_path)
+    checker = CollisionChecker("kuka_iiwa/model.urdf", backend="pybullet")
+
+    assert checker.check_collision(np.zeros(7)) is False

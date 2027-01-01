@@ -51,13 +51,11 @@ Which pairs are checked
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 Links joined by fixed joints are one body. Shapes of one body, and of two bodies
-joined by one moving joint, are not checked. A parent/child or
-grandparent/grandchild pair is also skipped if it already collides with every
-joint in the middle of its range, as such links overlap by design (ABB IRB 2400:
-``link_4`` and ``link_6``).
-
-Gripper finger linkages that overlap by design are reported as colliding. For
-such a robot use ``CollisionModel(..., allowed_pairs=...)``.
+joined by one moving joint, are not checked. A pair that overlaps in every one of
+200 configurations within the joint limits is also skipped, as such links overlap
+by design: ``link_4`` and ``link_6`` of the ABB IRB 2400, and the finger linkages
+of the bundled grippers. To choose the pairs yourself, use
+``CollisionModel(..., allowed_pairs=...)``.
 
 API Reference
 -------------

@@ -249,6 +249,10 @@ def _separated(first: Callable, second: Callable, start: tuple, gap: float) -> b
     return False
 
 
+class _CannotModel(ValueError):
+    """No model is possible, although no shape of the robot is known to be broken."""
+
+
 class CollisionModel:
     """Collision check of a robot against obstacles and against itself.
 
@@ -317,7 +321,7 @@ class CollisionModel:
 
         shapes = self._link_shapes(urdf)
         if not shapes:
-            raise ValueError("the robot has no collision geometry")
+            raise _CannotModel("the robot has no collision geometry")
         links = [link.name for link in urdf.links]
         obstacle_shapes = []
         for obstacle in obstacles:
@@ -345,7 +349,7 @@ class CollisionModel:
         self._b = np.zeros(len(moving))
         for row, joint in enumerate(moving):
             if joint.joint_type.name in ("PLANAR", "FLOATING"):
-                raise ValueError(f"joint {joint.name!r}: type is not supported")
+                raise _CannotModel(f"joint {joint.name!r}: type is not supported")
             driver, factor, offset, seen = joint, 1.0, 0.0, set()
             while driver.is_mimic:
                 mimic = driver.mimic
@@ -354,7 +358,9 @@ class CollisionModel:
                 seen.add(driver.name)
                 driver = joints.get(mimic.joint)
                 if driver is None or not driver.is_actuated or driver.name in seen:
-                    raise ValueError(f"mimic joint {joint.name!r} has no usable driver")
+                    raise _CannotModel(
+                        f"mimic joint {joint.name!r} has no usable driver"
+                    )
             if driver.name in names:
                 self._A[row, names.index(driver.name)] = factor
                 self._b[row] = offset
@@ -378,7 +384,9 @@ class CollisionModel:
         shapes = []
         for link in urdf.links:
             if link.collisions and link.name not in reached:
-                raise ValueError(f"link {link.name!r} is not connected to the robot")
+                raise _CannotModel(
+                    f"link {link.name!r} is not connected to the robot"
+                )
             shapes += [_link_shape(link.name, element) for element in link.collisions]
         return shapes
 
@@ -532,18 +540,18 @@ def _mesh_points(mesh: urdf_types.Mesh, what: str) -> np.ndarray:
     path = Path(mesh.filename)
     what = f"{what}, mesh {mesh.filename!r}"
     if mesh.filename.startswith("package://"):
-        raise ValueError(
+        raise _CannotModel(
             f"{what}: unresolved package path; give URDF.load, or CollisionModel "
             "with a URDF path, the mesh_dir that holds the package"
         )
     # The parser leaves a name it cannot find as it is; never read it from the CWD.
     if mesh.filename and not path.is_absolute():
-        raise ValueError(
+        raise _CannotModel(
             f"{what}: relative path: not found from the URDF folder, leaves it "
             "with '..', or the URDF was loaded with a relative mesh_dir"
         )
     if not mesh.filename or not path.is_file():
-        raise ValueError(f"{what}: file not found")
+        raise _CannotModel(f"{what}: file not found")
     if path.suffix.lower() == ".stl":
         # load_mesh returns part of a cut-off ASCII file without complaint.
         data = path.read_bytes()
@@ -565,7 +573,8 @@ def _mesh_points(mesh: urdf_types.Mesh, what: str) -> np.ndarray:
                 hint = "; this format needs trimesh"
                 if path.suffix.lower() in (".dae", ".collada"):
                     hint += " and pycollada"
-        raise ValueError(f"{what}: unreadable, truncated or empty{hint}")
+        error = _CannotModel if hint else ValueError  # a loader is missing, or data
+        raise error(f"{what}: unreadable, truncated or empty{hint}")
     return _hull(loaded.vertices, what)
 
 

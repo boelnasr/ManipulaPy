@@ -12,7 +12,7 @@ from numpy.typing import NDArray
 from scipy.spatial import ConvexHull
 
 from ..backend import get_backend
-from ..collision import CollisionModel
+from ..collision import CollisionModel, _CannotModel
 from ..urdf import URDF
 from ..urdf.core import URDF as _NativeURDF
 from .adjacency import build_link_adjacency
@@ -28,51 +28,54 @@ def _to_host_numpy(backend: Any, value: Any) -> NDArray[Any]:
 
 
 class _UnusableCollisionMesh(ValueError):
-    """A collision mesh that would make the collision check silently wrong."""
+    """Broken collision data that would make the check silently wrong."""
 
 
 class _MissingCollisionGeometry(ValueError):
     """Collision geometry that is absent or cannot be loaded."""
 
 
-# CollisionModel errors for a mesh that is not there or has no loader.
-_MISSING_MESH = (
-    "file not found",
-    "unresolved package",
-    "relative path",
-    "needs trimesh",
-)
+_SAMPLES = 200  # configurations in which an allowed pair has to overlap
 
 
-def _build_model(robot: Any, urdf: Any, urdf_path: str, acm: set) -> CollisionModel:
+def _build_model(robot: Any, urdf: Any, urdf_path: str) -> CollisionModel:
     """CollisionModel of ``urdf``, with ``q`` in ``robot``'s actuated joint order.
 
-    Pairs of ``acm`` that already collide with every joint in the middle of its
-    range overlap by design and are allowed. The rest of ``acm`` is checked.
+    Link pairs that overlap in every sampled configuration overlap by design and
+    are allowed. One pose is not enough: a pair may also collide there by chance.
     """
     names = robot.actuated_joint_names
     limits = np.array(robot.joint_limits, dtype=float).reshape(-1, 2)
-    # 0 for a joint without finite limits.
-    mid = np.nan_to_num(limits.mean(axis=1), posinf=0.0, neginf=0.0)
+    # One turn (or +-pi m) for a joint without finite limits.
+    limits[~np.isfinite(limits).all(axis=1)] = (-np.pi, np.pi)
     try:
         model = CollisionModel(urdf, names)
-        allowed = [
-            pair for pair in model.colliding_pairs(mid) if frozenset(pair) in acm
-        ]
-        if allowed:
-            model = CollisionModel(urdf, names, allowed_pairs=allowed)
-    except ValueError as error:
-        reason = str(error)
-        if ", mesh " in reason and not any(text in reason for text in _MISSING_MESH):
-            # The file is there and broken: the planner must not carry on.
-            raise _UnusableCollisionMesh(f"{urdf_path}: {reason}") from error
+        always = set(model.colliding_pairs(limits.mean(axis=1)))
+        rng = np.random.default_rng(0)  # the same answer for every checker
+        for _ in range(_SAMPLES):
+            if not always:
+                return model
+            always &= set(model.colliding_pairs(rng.uniform(*limits.T)))
+        return CollisionModel(urdf, names, allowed_pairs=always) if always else model
+    except _CannotModel as error:
         raise _MissingCollisionGeometry(
             f"{urdf_path}: cannot check for collisions: {error}. If mesh files are "
             "missing, use a repository clone, or "
             "ManipulaPy.collision.CollisionModel with mesh_dir; DAE meshes also "
             "need trimesh and pycollada."
         ) from error
-    return model
+    except ValueError as error:
+        # The data is there and broken: the planner must not carry on.
+        raise _UnusableCollisionMesh(f"{urdf_path}: {error}") from error
+
+
+def _pybullet_file(urdf_path: str) -> str:
+    """The file that the PyBullet parser loads for ``urdf_path``."""
+    import pybullet_data
+
+    from ..urdf._pybullet import find_file
+
+    return str(find_file(urdf_path, pybullet_data.getDataPath()) or urdf_path)
 
 
 class CollisionChecker:
@@ -81,10 +84,10 @@ class CollisionChecker:
 
     A URDF file is checked with :class:`ManipulaPy.collision.CollisionModel`:
     convex hulls of the ``<collision>`` meshes, exact primitives, visual
-    geometry never. Link pairs that are close in the tree and already collide
-    with every joint in the middle of its range are not checked. Gripper finger
-    linkages that overlap by design are still reported as colliding; use
-    ``CollisionModel(allowed_pairs=...)`` for such a robot.
+    geometry never. Link pairs that overlap in every one of 200 configurations
+    within the joint limits, such as gripper finger linkages, overlap by design
+    and are not checked. Use ``CollisionModel(allowed_pairs=...)`` to choose the
+    pairs yourself.
 
     Supports multiple URDF parser backends:
         - "builtin": Native ManipulaPy parser (NumPy 2.0 compatible, default)
@@ -117,8 +120,8 @@ class CollisionChecker:
         # to build a model from; it is checked through its convex hulls.
         if isinstance(self.robot, _NativeURDF):
             # The PyBullet parser keeps no collision geometry: read the file.
-            source = self.robot if backend == "builtin" else urdf_path
-            self._model = _build_model(self.robot, source, urdf_path, self._acm)
+            source = self.robot if backend == "builtin" else _pybullet_file(urdf_path)
+            self._model = _build_model(self.robot, source, urdf_path)
             self.convex_hulls = {}
         else:
             self._model = None

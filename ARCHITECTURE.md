@@ -124,10 +124,10 @@ included.
 
 `potential_field.CollisionChecker` answers self-collision for a URDF through
 `ManipulaPy.collision.CollisionModel` (hulls of `<collision>` meshes, exact
-primitives, GJK). It allows only those parent↔child and grandparent↔grandchild
-pairs (`build_link_adjacency`) that collide with every joint in the middle of its
-range. The convex-hull/bounding-box path (`_create_convex_hulls`,
-`_points_intersect`) remains only for stand-in robot objects without a file.
+primitives, GJK). It allows only link pairs that overlap in every one of 200
+sampled configurations. The convex-hull/bounding-box path (`build_link_adjacency`,
+`_create_convex_hulls`, `_points_intersect`) remains only for stand-in robot
+objects without a file.
 
 ## Code Conventions
 
