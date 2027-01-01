@@ -1,0 +1,2 @@
+Changed by ManipulaPy: visual/base_link.dae had null bytes and leftover text
+after its end, so no XML parser could read it. They were cut off.
