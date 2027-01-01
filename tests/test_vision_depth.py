@@ -203,7 +203,6 @@ def test_camera_calls_go_to_the_selected_client(monkeypatch, client):
 
     record("addUserDebugParameter", 1)
     record("readUserDebugParameter", 100.0)
-    record("computeViewMatrix", [0.0] * 16)
     record("computeViewMatrixFromYawPitchRoll", [0.0] * 16)
     record("computeProjectionMatrixFOV", [0.0] * 16)
     frame = np.zeros((480, 640, 4), dtype=np.uint8)
@@ -213,7 +212,7 @@ def test_camera_calls_go_to_the_selected_client(monkeypatch, client):
     debug = Vision(use_pybullet_debug=True, show_plot=False, physics_client=client)
     debug._get_pybullet_view_proj()
 
-    assert len(seen) == 6
+    assert len(seen) == 5
     assert seen == dict.fromkeys(seen, client)
 
 

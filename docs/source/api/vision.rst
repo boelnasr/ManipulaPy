@@ -57,10 +57,11 @@ Configuration Methods
    **Processing:**
    
    1. Extracts configuration parameters with defaults
-   2. Builds extrinsic transformation matrix
-   3. Stores camera parameters in self.cameras[idx]
-   4. Initializes OpenCV VideoCapture if use_opencv=True
-   5. Validates device accessibility and logs status
+   2. Without a ``rotation``, sets the one that looks at [0, 0, 0.5]
+   3. Builds extrinsic transformation matrix
+   4. Stores camera parameters in self.cameras[idx]
+   5. Initializes OpenCV VideoCapture if use_opencv=True
+   6. Validates device accessibility and logs status
 
 .. automethod:: Vision._validate_stereo_config
 
@@ -80,7 +81,8 @@ Extrinsic Matrix Computation
 
 .. automethod:: Vision._make_extrinsic_matrix
 
-   Constructs 4×4 homogeneous transformation matrix from translation and Euler angles.
+   Constructs the 4×4 pose of a camera in the world from translation and Euler angles.
+   The camera frame is OpenCV's: +X right in the image, +Y down, +Z forward.
 
    **Parameters:**
    
@@ -132,7 +134,7 @@ PyBullet Integration
    **Processing Pipeline:**
    
    1. Validates camera_index existence in self.cameras
-   2. Constructs view matrix from camera translation and fixed target
+   2. Constructs view matrix from the camera's ``extrinsic_matrix``
    3. Builds projection matrix from camera parameters
    4. Calls pb.getCameraImage() with computed matrices
    5. Processes RGBA to RGB conversion
@@ -177,6 +179,10 @@ YOLO Integration
 
    Where (c_x, c_y) is bounding box center, d is median depth, and f_x, f_y are focal lengths.
 
+   The result is in the camera frame. With
+   ``T = vision.cameras[camera_index]["extrinsic_matrix"]``, the world positions
+   are ``positions @ T[:3, :3].T + T[:3, 3]``.
+
 ---
 
 Stereo Vision Pipeline
@@ -197,7 +203,8 @@ Rectification Setup
    
    1. **Parameter Extraction**: Intrinsics K1, K2 and distortions D1, D2
 
-   2. **Relative Geometry**: R_lr = R_right @ R_left.T, t_lr = t_right - R_lr @ t_left
+   2. **Relative Geometry**: R_lr = R_right.T @ R_left, t_lr = R_right.T @ (t_left - t_right),
+      from the two camera poses in the world
 
    3. **Type Unification**: Convert all inputs to float64 for cv2.stereoRectify
 
@@ -265,6 +272,10 @@ Image Processing
    **Returns:**
    
    - **cloud_filtered** (*np.ndarray*) -- Shape (N, 3) valid 3D points
+
+   The points are in the rectified left camera frame, +Z forward. It is the left
+   camera frame when both cameras have the same rotation and the right one is
+   offset along the left camera's +X.
 
    **Filtering Criteria:**
    
@@ -443,8 +454,8 @@ When no camera_configs provided, uses:
 
    default_config = {
        "name": "default_camera",
-       "translation": [0, 0, 0],
-       "rotation": [0, 0, 0],
+       "translation": [0, 0, 2.0],   # above the origin
+       "rotation": [180, 0, 0],      # looking straight down
        "fov": 60,
        "near": 0.1,
        "far": 5.0,

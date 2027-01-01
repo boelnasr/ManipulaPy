@@ -426,7 +426,8 @@ jobs:
               tests/test_urdf_accuracy.py tests/test_urdf_comparison.py
               tests/test_urdf_plausibility.py
               tests/test_urdf_tip_chain.py tests/test_vision.py
-              tests/test_vision_depth.py tests/test_perception.py
+              tests/test_vision_depth.py tests/test_vision_pose.py
+              tests/test_perception.py
               tests/test_urdf_viewer_messages.py
     steps:
       - name: Checkout code

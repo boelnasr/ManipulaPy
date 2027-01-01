@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   iiwa 14 files get a warning for their published inertia.
 
 ### Changed
+- **A camera's `rotation` is now used: `translation` and `rotation` are its pose in the
+  world.** The camera looks along its own +Z, with +X right and +Y down in the image, so
+  `[180, 0, 0]` looks straight down. Before, every camera looked at `[0, 0, 0.5]` and
+  `rotation` was ignored when rendering. This affects every camera configuration with a
+  `rotation`, `[0, 0, 0]` included. To get the old view back, remove `rotation` from the
+  configuration. `capture_image` renders from `extrinsic_matrix`, so changing
+  `vision.cameras[i]["translation"]` after construction no longer moves the camera.
+- **The default camera is 2 m above the origin and looks down.** Before, it was at the
+  origin, where its view was undefined.
 - **An invalid trajectory duration raises `ValueError`**, on CPU and CUDA. `Tf` must be
   finite and greater than zero in `joint_trajectory`, `batch_joint_trajectory`,
   `cartesian_trajectory`, `CubicTimeScaling`, `QuinticTimeScaling` and the
@@ -48,6 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   detour, the requested trajectory is returned and the warning says why.
 
 ### Fixed
+- **Stereo rectification had the wrong baseline sign.**
+  `compute_stereo_rectification_maps` treated the camera poses as world-to-camera
+  transforms. With the right camera at the left camera's +X, points came out with
+  negative depth and mirrored x and y. The 10 m depth limit of
+  `disparity_to_pointcloud` now takes effect.
 - **Fewer false self-collisions.** `CollisionModel` used one convex hull per mesh, which
   filled the hollows of arm links. A mesh with hollows now gets up to four hulls, which
   still hold its surface, and the inside of a closed mesh. This also changes

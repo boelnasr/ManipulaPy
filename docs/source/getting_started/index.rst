@@ -314,7 +314,7 @@ Add eyes to your robot:
    camera_config = {
        "name": "workspace_camera",
        "translation": [0.0, 0.0, 1.0],  # 1m above workspace
-       "rotation": [0, 45, 0],           # Look down at 45°
+       "rotation": [-135, 0, -90],       # Look down at 45°, towards +x
        "fov": 60,
        "distortion_coeffs": np.zeros(5, dtype=np.float32)
    }
