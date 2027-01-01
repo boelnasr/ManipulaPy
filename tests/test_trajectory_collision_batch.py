@@ -239,6 +239,14 @@ def test_checker_raises_at_the_same_sample_as_the_loop(mixed_urdf) -> None:
     np.testing.assert_array_equal(checker.robot.cfg, q[3])
 
 
+@pytest.mark.parametrize("dtype", [object, str])
+def test_values_that_the_single_check_converts(dtype, mixed_urdf) -> None:
+    checker = CollisionChecker(str(mixed_urdf))
+    q = np.round(_random(checker.robot, 40), 3)
+    want = _loop(checker.check_collision, q)
+    np.testing.assert_array_equal(checker._colliding(q.astype(dtype)), want)
+
+
 def test_checker_without_a_model_asks_check_collision() -> None:
     checker = CollisionChecker.__new__(CollisionChecker)
     checker._model = None

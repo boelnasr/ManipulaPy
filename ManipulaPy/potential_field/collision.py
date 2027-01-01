@@ -415,6 +415,7 @@ class CollisionChecker:
         # The loop also raises what the check raises, at the sample that does.
         if (
             model is None
+            or configurations.dtype.kind not in "fiu"
             or configurations.ndim != 2
             or configurations.shape[1]
             != (self.robot.num_actuated_joints if held is None else len(columns))
