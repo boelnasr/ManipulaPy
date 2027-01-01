@@ -134,7 +134,7 @@ setup(
         'docs': [
             'sphinx>=9.2.0,<10.0.0',
             'docutils>=0.23.1,<0.24',
-            'pydata-sphinx-theme>=0.18.0,<0.20.0',
+            'pydata-sphinx-theme>=0.18.0,<0.27.0',
             'sphinx-rtd-theme>=3.0.0,<4.0.0',
             'myst-parser>=5.2.0,<6.0.0',
             'sphinx-autodoc-typehints>=3.0.0,<4.0.0',
