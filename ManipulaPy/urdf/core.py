@@ -1085,7 +1085,8 @@ class URDF:
             mass_tolerance: Relative tolerance for the reference mass.
             check_meshes: Check that referenced mesh files exist.
             load_collision_meshes: Also load collision meshes and check
-                their convex hulls. Requires ``check_meshes=True``.
+                their convex hulls, their size against the mass data, and
+                the home pose for collisions. Requires ``check_meshes=True``.
 
         Returns:
             A report with issues and separate readiness checks for

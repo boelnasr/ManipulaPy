@@ -79,6 +79,39 @@ Set ``check_meshes=False`` to skip file checks. The validator checks file
 existence without loading geometry. A missing collision mesh is a simulation
 error. A missing visual mesh is a warning.
 
+Plausibility warnings
+^^^^^^^^^^^^^^^^^^^^^
+
+These findings are always warnings, so ``report.valid`` and strict mode are not
+affected.
+
+``suspicious_units``
+   A joint offset, or the collision geometry of a link, is 10 m or longer. This
+   usually means millimetres.
+``suspicious_mesh_scale``
+   The scale of a visual or collision mesh is negative (mirrored) or not uniform,
+   or a visual mesh has a zero scale.
+``com_outside_geometry``
+   The centre of mass lies outside the bounding box of the link's collision
+   geometry by more than half of the box diagonal and 20 mm.
+``inertia_too_large``, ``inertia_too_small``
+   The largest principal moment divided by ``m * r**2``, with ``r`` half the box
+   diagonal, is above 2 or below 0.01. The first also finds some tensors given
+   about a point other than the centre of mass.
+``home_pose_collision``
+   Two links that :class:`~ManipulaPy.collision.CollisionModel` checks overlap
+   with all joints at 0, or at the limit nearest to 0. Pairs that also overlap in
+   all of 100 random configurations are taken to be built that way. Shallow
+   overlaps are not reported: a ball of 0.8 times the inner radius of the thinner
+   hull must fit into both.
+
+Primitive shapes are always judged. Meshes are judged, and the home pose is
+checked, only with ``load_collision_meshes=True``; the command line does not set
+it. A link with a shape that cannot be read is not judged. With the collision
+meshes loaded, the bundled iiwa 14 files give ``inertia_too_small`` for link 2
+(4.5 kg, largest moment 0.00042 kg m\ :sup:`2`) and ``inertia_too_large`` for
+link 7 (0.354 kg, 0.0111 kg m\ :sup:`2`).
+
 Each moving body needs positive mass. Links fixed to the body can supply it.
 An empty fixed frame is allowed. A positive mass requires an inertia tensor
 with positive principal moments. The largest moment may exceed the sum of
