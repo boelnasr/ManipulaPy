@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   data package `manipulapy-meshes` with the mesh files of the bundled robots, about
   55 MB. Until now only a clone of the repository had them. The meshes are not under
   ManipulaPy's licence: Apache-2.0, BSD-3-Clause, BSD-2-Clause or zlib, per robot.
-  Messages about a missing mesh name this command.
+  Messages about a missing mesh name this command. Both packages have to be in the same
+  `site-packages` folder.
 - **Torque limits from the URDF.** `URDFToSerialManipulator.get_torque_limits()` returns
   `(-effort, effort)` for each joint of the chain, for example for
   `MPCController(torque_limits=...)`. An unknown effort (missing, zero, negative or not

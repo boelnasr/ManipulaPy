@@ -9,7 +9,10 @@ simulate it without a clone of the repository.
 pip install "ManipulaPy[meshes]"
 ```
 
-The package holds data only, no Python code.
+The package holds data only, no Python code. It has to be in the same `site-packages`
+folder as ManipulaPy. If ManipulaPy is installed for the whole system and the meshes only
+for your user, or in a virtual environment that uses the system's packages, the meshes
+are not found. Install both in one virtual environment instead.
 
 ## Licences
 

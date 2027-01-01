@@ -36,7 +36,8 @@ _BUNDLED_DATA = Path(__file__).resolve().parents[1] / "ManipulaPy_data"
 
 # A PyPI install of ManipulaPy has the URDF files of the bundled robots only.
 MESH_HINT = (
-    'The meshes of the bundled robots come with: pip install "ManipulaPy[meshes]"'
+    'The meshes of the bundled robots come with: pip install "ManipulaPy[meshes]" '
+    "(into the same site-packages folder as ManipulaPy)"
 )
 
 

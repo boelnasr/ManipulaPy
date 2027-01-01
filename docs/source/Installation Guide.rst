@@ -60,7 +60,7 @@ Optional extras
      - ``trimesh`` mesh loading for the native URDF backend
      - ``pip install "ManipulaPy[urdf]"``
    * - ``[meshes]``
-     - Mesh files of the bundled robots (about 55 MB, licences differ per robot); without them, or a repository clone, no bundled robot can be shown, checked for collisions or simulated
+     - Mesh files of the bundled robots (about 55 MB, licences differ per robot); without them, or a repository clone, no bundled robot can be shown, checked for collisions or simulated. Install them into the same environment as ManipulaPy itself: a ``--user`` install next to a system-wide ManipulaPy is not found
      - ``pip install "ManipulaPy[meshes]"``
    * - ``[vision]``
      - OpenCV, Ultralytics (YOLO), and PyTorch
