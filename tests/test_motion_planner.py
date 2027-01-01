@@ -840,6 +840,8 @@ def test_bad_arguments(bad):
         {"velocity_limits": np.array([1e-200])},
         {"acceleration_limits": np.array([1e-200])},
         {"acceleration_limits": np.array([1e-320])},
+        {"sample_period": 1e-310},  # the number of samples overflows
+        {"sample_period": 5e-324},
     ],
 )
 def test_numbers_that_cannot_be_computed_with_are_rejected(bad):
@@ -862,6 +864,12 @@ def test_tiny_but_countable_step_ends_at_the_timeout():
         plan_line([0.0], [1.0], lambda q: True, max_joint_step=1e-300, timeout=0.2)
     assert error.value.reason == "timeout"
     assert time.monotonic() - begin < 5
+
+
+def test_tiny_but_countable_period_ends_at_the_timeout():
+    with pytest.raises(PlanningError) as error:
+        plan_line([0.0], [1.0], lambda q: True, sample_period=1e-9, timeout=0.2)
+    assert error.value.reason == "timeout"
 
 
 @pytest.mark.parametrize("name", ["velocity_limits", "acceleration_limits"])

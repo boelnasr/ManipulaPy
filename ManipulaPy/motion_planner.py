@@ -48,6 +48,9 @@ _SMALLEST_LIMIT = float(np.sqrt(np.finfo(np.float64).tiny))
 # Of an acceleration limit. An x1 term that moves a constraint less is left out:
 # dividing by it would magnify rounding about as much as leaving it out costs.
 _NEGLIGIBLE = 1e-8
+# s. The number of samples is duration / sample_period and must stay finite, but
+# the duration is not known yet when the arguments are checked.
+_SMALLEST_PERIOD = 1e-12
 
 
 @dataclass(frozen=True)
@@ -122,8 +125,9 @@ def plan_motion(
             the shortest duration. It ends earlier when no goal can be reached
             more than 0.1 % faster, or at the deadline with the best so far. So a
             large value means: keep improving until the time is up.
-        sample_period: Largest time between two returned samples, s. Every
-            sample costs one check, so a tiny period makes calls slower.
+        sample_period: Largest time between two returned samples, s, at least
+            1e-12. Every sample costs one check, so a tiny period makes calls
+            slower.
         seed: Makes searches repeatable, unless the deadline cuts them short.
 
     Returns:
@@ -166,6 +170,8 @@ def plan_motion(
     ):
         if np.any(value < _SMALLEST_LIMIT):
             raise ValueError(f"{name} is too small to time a motion")
+    if sample_period < _SMALLEST_PERIOD:
+        raise ValueError(f"sample_period must be at least {_SMALLEST_PERIOD} s")
     if (
         not isinstance(attempts, (int, np.integer))
         or isinstance(attempts, bool)
