@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Torque limits from the URDF.** `URDFToSerialManipulator.get_torque_limits()` returns
+  `(-effort, effort)` for each joint of the chain, for example for
+  `MPCController(torque_limits=...)`. An unknown effort (missing, zero, negative or not
+  finite) raises `ValueError`. Controllers do not use the limits unless you pass them.
+- **URDF validation warns about implausible models:** `suspicious_units`,
+  `suspicious_mesh_scale`, `com_outside_geometry`, `inertia_too_large`,
+  `inertia_too_small` and `home_pose_collision`. They are warnings, so `valid` and strict
+  mode do not change, but `--fail-on-warning` can now fail. Mesh sizes and the home pose
+  are checked only with `load_collision_meshes=True`. With it, links 2 and 7 of both
+  iiwa 14 files get a warning for their published inertia.
+
 ### Changed
 - **An invalid trajectory duration raises `ValueError`**, on CPU and CUDA. `Tf` must be
   finite and greater than zero in `joint_trajectory`, `batch_joint_trajectory`,
@@ -41,11 +53,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Motion planner:** a `max_joint_step`, velocity limit or acceleration limit too small to
   compute with, or a `sample_period` below 1e-12 s, raises `ValueError` instead of
   `OverflowError`. Joints that hardly move along a path keep their acceleration limit.
+- **URDF files load while the CuPy backend is active.** They raised `TypeError`. URDF data
+  stays NumPy under every backend.
+- **A planner for fewer joints than the URDF has**, such as a Panda without its fingers,
+  plans without a collision check and logs that it is off. It raised `ValueError`.
+- **`CollisionModel` loads every bundled robot of a clone** with NumPy and SciPy alone. The
+  Kinova Jaco arms and the Robotiq 2F-85 needed trimesh and pycollada; their collision
+  meshes are now STL files with the same triangles.
 - **`CollisionChecker` raises `ValueError`** for mesh vertices that are not a finite (N, 3)
   array, and `OptimizedTrajectoryPlanning` passes the error on instead of planning without
   collision checks.
 - **Simulation sliders keep finite joint limits beyond 2 pi.** A prismatic joint with limits
   [10, 20] m had a slider fixed at 6.28.
+
+### Documentation
+- `paper.md` and the docs no longer claim a 40x or 3600x GPU speedup. They give the times
+  measured in `docs/benchmarks/`.
+- `control_basic_demo.py` reports the settling time after which a joint stays in the 2 %
+  band, not the first time it enters it.
+- The PyBullet viewer of `ManipulaPy.urdf` was never implemented; messages and docs say so.
+- Corrected camera, dynamics, CUDA guide and URDF examples.
 
 ### CI
 - A GitHub-hosted job runs the PyBullet, trimesh, OpenCV and scikit-learn tests.
