@@ -3,7 +3,8 @@
 """
 URDF Visualization
 
-Lazy-loaded visualization using trimesh or PyBullet.
+Lazy-loaded visualization using trimesh. The window needs ``pyglet<2``.
+The PyBullet functions are stubs that raise ``NotImplementedError``.
 
 Copyright (c) 2025 Mohamed Aboelnasr
 """
@@ -22,9 +23,10 @@ def show_robot(
     use_collision: bool = False,
 ) -> None:
     """
-    Visualize robot using available backend.
+    Visualize the robot with trimesh.
 
-    Tries trimesh first, falls back to PyBullet.
+    If trimesh or ``pyglet<2`` is missing, this raises ``NotImplementedError``
+    with PyBullet installed (it has no viewer here) and ``ImportError`` without.
     """
     # Try trimesh first
     try:
@@ -46,7 +48,7 @@ def show_robot(
 
     raise ImportError(
         "No visualization backend available. "
-        "Install trimesh or pybullet for visualization support."
+        'Install trimesh and "pyglet<2" for visualization support.'
     )
 
 
@@ -57,7 +59,9 @@ def animate_robot(
     use_collision: bool = False,
 ) -> None:
     """
-    Animate robot along trajectory using available backend.
+    Animate the robot along a trajectory with trimesh.
+
+    Without trimesh or ``pyglet<2`` it raises as :func:`show_robot` does.
     """
     # Try trimesh first
     try:
@@ -79,7 +83,7 @@ def animate_robot(
 
     raise ImportError(
         "No visualization backend available. "
-        "Install trimesh or pybullet for animation support."
+        'Install trimesh and "pyglet<2" for animation support.'
     )
 
 

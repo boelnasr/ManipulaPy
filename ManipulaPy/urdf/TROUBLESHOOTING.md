@@ -38,8 +38,8 @@ print(np.__version__)
 
 **Solution:**
 ```bash
-# For visualization
-pip install trimesh
+# For visualization (the viewer window needs pyglet 1.x)
+pip install trimesh "pyglet<2"
 
 # For mesh loading (DAE files)
 pip install trimesh[easy]
