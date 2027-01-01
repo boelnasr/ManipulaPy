@@ -384,9 +384,7 @@ class CollisionModel:
         shapes = []
         for link in urdf.links:
             if link.collisions and link.name not in reached:
-                raise _CannotModel(
-                    f"link {link.name!r} is not connected to the robot"
-                )
+                raise _CannotModel(f"link {link.name!r} is not connected to the robot")
             shapes += [_link_shape(link.name, element) for element in link.collisions]
         return shapes
 
