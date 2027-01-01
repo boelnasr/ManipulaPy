@@ -6,7 +6,7 @@ from .._joint_limits import _stop_velocity
 from ..dynamics import ManipulatorDynamics, rnea
 from . import _kernels as _runtime
 from ._host import host_model, on_host
-from ._kernels import Dict, Tuple, np
+from ._kernels import Any, Dict, Tuple, np
 
 
 def _as_numpy_dtype(backend, dtype):
@@ -37,7 +37,13 @@ _BATCHED_METHODS = tuple(
 )
 
 
-def _in_one_pass(backend, dynamics, motion, gravity_vector, Ftip) -> bool:
+def _in_one_pass(
+    backend: Any,
+    dynamics: Any,
+    motion: Tuple[Any, Any, Any],
+    gravity_vector: Any,
+    Ftip: Any,
+) -> bool:
     """Whether the samples of ``motion`` (q, dq, ddq) can be computed together.
 
     Only for the library's own model and methods on NumPy, with inputs that no
@@ -56,10 +62,7 @@ def _in_one_pass(backend, dynamics, motion, gravity_vector, Ftip) -> bool:
     S = dynamics.S_list
     if not (isinstance(S, np.ndarray) and S.dtype == np.float64 and S.ndim == 2):
         return False
-    try:
-        vectors = [np.asarray(gravity_vector), np.asarray(Ftip)]
-    except ValueError:  # ragged: each sample rejects it
-        return False
+    vectors = [np.asarray(gravity_vector), np.asarray(Ftip)]
     shape = getattr(motion[0], "shape", ())
     n = S.shape[1]
     return (
@@ -186,10 +189,13 @@ class _DynamicsMixin:
             dthetalist_trajectory,
             ddthetalist_trajectory,
         )
-        # A single sample is faster on its own.
-        if num_points > 1 and _in_one_pass(
-            backend, dynamics, motion, gravity_vector, Ftip
-        ):
+        together = False
+        if num_points > 1:  # a single sample is faster on its own
+            try:
+                together = _in_one_pass(backend, dynamics, motion, gravity_vector, Ftip)
+            except Exception:
+                pass  # inputs it cannot read: the loop below warns per sample
+        if together:
             torques_trajectory = np.empty((num_points, num_joints), dtype=np.float32)
             for first in range(0, num_points, rnea._BLOCK):
                 block = slice(first, first + rnea._BLOCK)

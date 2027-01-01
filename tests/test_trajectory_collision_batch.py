@@ -18,6 +18,7 @@ from ManipulaPy import collision
 from ManipulaPy.collision import Box, CollisionModel
 from ManipulaPy.ManipulaPy_data import get_robot_urdf, list_robots
 from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+from ManipulaPy.planning.collision_host import _all_free
 from ManipulaPy.potential_field.collision import CollisionChecker
 
 # A base offset and one joint of every supported kind: a prismatic carriage, a
@@ -385,3 +386,39 @@ def test_other_checkers_are_asked_sample_by_sample(build, monkeypatch) -> None:
 
     assert result[0] is path
     np.testing.assert_array_equal(asked.samples, path)
+
+
+def test_a_detour_is_rejected_after_the_first_blocked_block(
+    mixed_urdf, monkeypatch
+) -> None:
+    checker = CollisionChecker(str(mixed_urdf))
+    q = _random(checker.robot, 200, seed=3)
+    blocked = q[checker._colliding(q)][0]
+    batches = []
+    original = CollisionChecker._colliding
+
+    def record(self, configurations):
+        batches.append(len(configurations))
+        return original(self, configurations)
+
+    monkeypatch.setattr(CollisionChecker, "_colliding", record)
+
+    assert not _all_free(checker, np.tile(blocked, (3 * _BLOCK, 1)))
+    assert batches == [_BLOCK]
+
+
+def test_a_checker_without_a_model_stops_at_the_first_collision(monkeypatch) -> None:
+    checker = CollisionChecker.__new__(CollisionChecker)
+    checker._model = None
+    asked = []
+
+    def check(self, q):
+        asked.append(q)
+        return True
+
+    # As the class's own method: a checker that is otherwise plain.
+    monkeypatch.setattr("ManipulaPy.potential_field.collision._CHECK_COLLISION", check)
+    monkeypatch.setattr(CollisionChecker, "check_collision", check)
+
+    assert not _all_free(checker, np.zeros((5, 2)))
+    assert len(asked) == 1

@@ -78,7 +78,9 @@ def _inverse_dynamics_batch(
     """``inverse_dynamics`` of each row of (N, n) arrays, on NumPy.
 
     The formulas and frames of ``_rnea`` below, plus ``J_s^T Ftip`` with the
-    space Jacobian. For a model with ``Mlist_per_link`` only.
+    space Jacobian. For a model with ``Mlist_per_link`` only. The arguments are
+    q in rad (m for prismatic joints), dq in rad/s, ddq in rad/s^2, gravity
+    (3,) in m/s^2 and the tip wrench (6,) ``[moment; force]`` in the space frame.
 
     Returns:
         (N, n) joint torques (forces for prismatic joints) in float64.

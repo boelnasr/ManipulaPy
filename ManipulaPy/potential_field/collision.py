@@ -493,8 +493,10 @@ def _checks_together(checker: Any) -> bool:
     """Whether ``checker._colliding`` gives the answers of its check_collision.
 
     Not for a subclass, a stand-in or a replaced method: those are asked one
-    sample at a time.
+    sample at a time. So is a checker without a model, which gains nothing.
     """
-    return type(checker) is CollisionChecker and (
-        checker.check_collision == _CHECK_COLLISION.__get__(checker)
+    return (
+        type(checker) is CollisionChecker
+        and checker.check_collision == _CHECK_COLLISION.__get__(checker)
+        and getattr(checker, "_model", None) is not None
     )

@@ -345,3 +345,12 @@ def test_model_without_per_link_data_is_the_old_loop() -> None:
     q, dq, ddq = _motion(5, 3)
 
     _assert_same_as_loop(_planner(dyn), dyn, q, dq, ddq)
+
+
+def test_a_model_that_cannot_be_examined_warns_for_every_sample() -> None:
+    dyn = _synthetic()
+    dyn.Glist = None
+
+    _, failed = _assert_same_as_loop(_planner(dyn), dyn, *_motion(5, 3))
+
+    assert failed == [0, 1, 2]

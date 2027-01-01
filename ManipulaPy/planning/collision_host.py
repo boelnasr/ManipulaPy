@@ -6,7 +6,7 @@ import time
 from typing import Any, Callable, Optional, Tuple
 
 from ..motion_planner import MotionPlan, PlanningError, plan_motion
-from ..potential_field.collision import _checks_together
+from ..potential_field.collision import _BLOCK, _checks_together
 from . import _kernels as _runtime
 from ._host import host_compute
 from ._kernels import List, np
@@ -60,7 +60,11 @@ def _colliding_samples(checker: Any, positions: np.ndarray) -> List[int]:
 def _all_free(checker: Any, positions: np.ndarray) -> bool:
     """Whether ``checker`` reports none of the (N, n) ``positions``."""
     if _checks_together(checker):
-        return not checker._colliding(positions).any()
+        # In blocks: a rejected detour needs no further samples.
+        return not any(
+            checker._colliding(positions[start : start + _BLOCK]).any()
+            for start in range(0, len(positions), _BLOCK)
+        )
     # One at a time, up to the first that collides.
     return not any(checker.check_collision(q) for q in positions)
 
