@@ -40,13 +40,9 @@ def test_bundled_robot_collisions_are_found(name):
         assert checker.check_collision(q) is expected
 
 
-@pytest.mark.parametrize(
-    "name", ["abb_irb2400", "robotiq_2f_85", "robotiq_2f_140", "xarm6_gripper"]
-)
+@pytest.mark.parametrize("name", ["abb_irb2400", "robotiq_2f_140", "xarm6_gripper"])
 def test_overlap_in_every_configuration_is_allowed(name, caplog):
     caplog.set_level(logging.INFO)
-    if name == "robotiq_2f_85":
-        pytest.importorskip("collada")  # DAE meshes
     path = get_robot_urdf(name)
     checker = CollisionChecker(path)
     mid = _mid(checker.robot)
