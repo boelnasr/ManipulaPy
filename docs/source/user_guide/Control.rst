@@ -559,6 +559,8 @@ contain the full prediction. Supply ``joint_limits``, ``velocity_limits`` and
 ``torque_limits`` explicitly as one finite lower/upper pair per joint.
 Omitted limits are unconstrained. A failed or infeasible solve raises
 ``RuntimeError``.
+The NumPy/SciPy solve requires host transfers for device arrays and
+does not support differentiation or JIT compilation.
 
 To take the torque limits from the URDF, pass
 ``URDFToSerialManipulator.get_torque_limits()``. It returns
@@ -572,8 +574,6 @@ effort rating is missing, zero, negative or not finite.
        robot.dynamics, dt=0.04, horizon=10,
        torque_limits=robot.get_torque_limits(),
    )
-The NumPy/SciPy solve requires host transfers for device arrays and
-does not support differentiation or JIT compilation.
 
 .. warning::
    Bounds apply only to predicted samples. Holding a torque while the
