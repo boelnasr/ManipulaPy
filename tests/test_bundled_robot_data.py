@@ -4,6 +4,7 @@
 
 import math
 import re
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -11,7 +12,9 @@ import numpy as np
 import pytest
 
 from ManipulaPy import ManipulaPy_data
+from ManipulaPy.collision import CollisionModel
 from ManipulaPy.urdf import URDF
+from ManipulaPy.urdf.geometry.mesh_loader import load_mesh
 from ManipulaPy.urdf.types import Mesh
 
 DATA = Path(__file__).resolve().parents[1] / "ManipulaPy" / "ManipulaPy_data"
@@ -344,6 +347,42 @@ def test_bundled_meshes_are_found(path):
         # Reading a .dae file needs pycollada, which is not a dependency.
         if Path(mesh.filename).suffix.lower() == ".stl":
             assert mesh.vertices is not None and len(mesh.vertices), mesh.filename
+
+
+@pytest.mark.skipif(
+    not any(DATA.glob("*/meshes/**/*.stl")), reason="meshes are not installed"
+)
+@pytest.mark.parametrize("path", ROBOTS)
+def test_collision_model_loads_without_mesh_libraries(path, monkeypatch):
+    for module in ("trimesh", "collada"):
+        monkeypatch.setitem(sys.modules, module, None)
+    robot = URDF.load(DATA / path)
+    CollisionModel(robot, robot.actuated_joint_names)
+
+
+# Collision meshes written from the vendor's COLLADA files, see MANIFEST.md.
+DERIVED_STL = sorted(DATA.glob("kinova/jaco/meshes/collision/*.stl")) + sorted(
+    DATA.glob("robotiq/meshes/collision/*_85_*.stl")
+)
+
+
+@pytest.mark.skipif(not DERIVED_STL, reason="meshes are not installed")
+@pytest.mark.parametrize("stl", DERIVED_STL, ids=lambda p: p.stem)
+def test_derived_collision_mesh_keeps_the_vendor_vertices(stl):
+    # Jaco's sit one folder below the vendor files, the 2F-85's beside them.
+    folder = stl.parents[1] if stl.is_relative_to(DATA / "kinova") else stl.parent
+    root = ET.parse(folder / f"{stl.stem}.dae").getroot()
+    ns = root.tag.split("}")[0] + "}"
+    source = next(
+        s for s in root.iter(f"{ns}source") if "position" in s.get("id").lower()
+    )
+    text = source.find(f"{ns}float_array").text
+    want = np.array(text.split(), np.float32).reshape(-1, 3)
+    got = load_mesh(str(stl)).vertices.astype(np.float32)
+    # Exact, in the file's own units and axes; the .dae may hold unused points.
+    assert {tuple(v) for v in got} <= {tuple(v) for v in want}
+    assert np.array_equal(got.min(0), want.min(0))
+    assert np.array_equal(got.max(0), want.max(0))
 
 
 def _expect_failure(paths, wrong):
