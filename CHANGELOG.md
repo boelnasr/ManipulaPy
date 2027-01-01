@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Robotiq 2F-140 mass data** from Robotiq (CC BY 4.0) for all its links, 0.892 kg
+  instead of the incomplete 0.364 kg; the coupling is not included.
 - **Model self-check.** `robot.validate_physics(check_model=True)` and
   `manipulapy-validate-urdf --check-model` compare the computed pose, Jacobian, mass
   matrix, gravity torques, velocity-dependent forces and forward dynamics of the default model with references
