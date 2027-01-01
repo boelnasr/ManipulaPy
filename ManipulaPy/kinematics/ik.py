@@ -672,7 +672,7 @@ class _InverseKinematicsConcern:
             eomg: Orientation tolerance in radians (default: 1e-4)
             ev: Position tolerance in meters (default: 1e-4)
             num_restarts: Number of initial guesses (default: 5)
-            use_parallel: Run DLS+SQP in parallel per guess (default: False)
+            use_parallel: Run the DLS guesses in threads (default: False)
 
         Returns:
             Tuple of (theta, success, solve_time)

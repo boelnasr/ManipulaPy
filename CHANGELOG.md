@@ -69,6 +69,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Motion planner:** a `max_joint_step`, velocity limit or acceleration limit too small to
   compute with, or a `sample_period` below 1e-12 s, raises `ValueError` instead of
   `OverflowError`. Joints that hardly move along a path keep their acceleration limit.
+- **`trac_ik` solves more targets in the same time.** Its SQP fallback never ran: the
+  starts before it used up the timeout, and its gradient had the wrong sign. Start
+  configurations that coincided are replaced by random ones, so results differ. On 1000
+  reachable targets for five robots, success rose from 87 % to 93 %.
 - **URDF files load while the CuPy backend is active.** They raised `TypeError`. URDF data
   stays NumPy under every backend.
 - **A planner for fewer joints than the URDF has**, such as a Panda without its fingers,

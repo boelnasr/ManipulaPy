@@ -176,13 +176,13 @@ q_smart, ok, _iters = serial.smart_inverse_kinematics(
     T_target, strategy="workspace_heuristic", theta_current=np.zeros(6),
 )
 
-# 3. Robust multi-start + SQP fallback for tough poses
+# 3. Robust multi-start for tough poses
 q_robust, ok, _attempts, solver_name = serial.robust_inverse_kinematics(
     T_target, max_attempts=10,
 )
 ```
 
-`smart_inverse_kinematics` picks an initial guess strategy (workspace heuristic, cached previous solution, etc.) and dispatches to the underlying DLS / SQP / TRAC-IK solver — see `ManipulaPy/ik_helpers.py`.
+`smart_inverse_kinematics` picks an initial guess strategy (workspace heuristic, cached previous solution, etc.) for the damped least-squares solver; `trac_ik` adds an SQP fallback.
 
 ### Dynamics — mass matrix, gravity, inverse/forward
 
@@ -314,7 +314,7 @@ Stereo rectification, disparity, and 3D point-cloud generation live on the same 
 ManipulaPy/
 ├── backend/             # Array-backend protocol + registry — NumPy · CuPy · PyTorch · JAX
 ├── utils/               # SO(3)/SE(3) screw math, exponentials, logarithms, time scaling
-├── kinematics/          # SerialManipulator — FK, IK (DLS/SQP/TRAC-IK/smart), Jacobians
+├── kinematics/          # SerialManipulator — FK, IK (DLS/TRAC-IK/smart), Jacobians
 ├── dynamics/            # ManipulatorDynamics — M, C, g, inverse / forward dynamics
 ├── control/             # ManipulatorController — PID, CTC, adaptive, robust, Kalman
 ├── planning/            # OptimizedTrajectoryPlanning — CPU/GPU quintic·cubic·linear

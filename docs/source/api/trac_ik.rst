@@ -5,9 +5,9 @@ TRAC-IK API Reference
 =====================
 
 This page documents **ManipulaPy.kinematics.trac_ik**, an inverse kinematics
-solver that tries damped least squares (DLS) and sequential quadratic
-programming (SQP) from several start configurations until one converges or the
-time is up. The import path ``ManipulaPy.trac_ik`` still works.
+solver that runs damped least squares (DLS) from several start configurations
+and, if none converges, sequential quadratic programming (SQP) once, from the
+best DLS result. The import path ``ManipulaPy.trac_ik`` still works.
 
 Most code calls it through
 :meth:`ManipulaPy.kinematics.SerialManipulator.trac_ik`. Use
@@ -33,7 +33,12 @@ kinematics, Jacobian or error function.
        print(theta)
 
 .. note::
-   ``timeout`` is 0.2 s by default and covers all start configurations. Use the
+   ``timeout`` is 0.2 s by default. By default the DLS starts run one after the
+   other and share 80 % of it, and SQP gets the rest. The share of each start
+   is chosen so that the last start is tried only if an earlier one gave up.
+   Up to 75 ms, the rest is too short for SQP and DLS gets the whole time.
+   With ``use_parallel=True`` the DLS starts run in threads, a solve can take
+   longer than ``timeout``, and SQP is skipped when no time is left. Use the
    NumPy backend: under JAX the solver is much slower and often does not converge
    even with ``timeout=5.0``, unless ``theta0`` is close to the solution.
 
