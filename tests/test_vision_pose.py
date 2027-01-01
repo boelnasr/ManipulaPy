@@ -6,6 +6,8 @@ They are the camera's pose in the world, with the OpenCV camera frame: +X right
 in the image, +Y down, +Z forward.
 """
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -142,11 +144,8 @@ def test_picture_is_neither_mirrored_nor_upside_down(
 def test_without_rotation_the_camera_looks_at_the_same_point_as_before(
     client, translation
 ):
-    for position, color in [
-        ([0.0, 0.0, 0.5], RED),
-        ([0.2, 0.1, 0.4], GREEN),
-        ([-0.1, -0.2, 0.7], BLUE),
-    ]:
+    balls = {RED: [0.0, 0.0, 0.5], GREEN: [0.2, 0.1, 0.4], BLUE: [-0.1, -0.2, 0.7]}
+    for color, position in balls.items():
         _add_ball(client, position, color)
     vision = _vision(client, translation=translation)
     # The view ManipulaPy 1.5.2 rendered for every camera.
@@ -165,15 +164,10 @@ def test_without_rotation_the_camera_looks_at_the_same_point_as_before(
 
     # float32 rounding may move single edge pixels.
     assert np.any(rgb != before, axis=2).sum() <= 20
-    for color in (RED, GREEN, BLUE):
+    for color, position in balls.items():
         np.testing.assert_allclose(
             _centroid(rgb, color),
-            _predicted_pixel(
-                vision.cameras[0],
-                {RED: [0, 0, 0.5], GREEN: [0.2, 0.1, 0.4], BLUE: [-0.1, -0.2, 0.7]}[
-                    color
-                ],
-            ),
+            _predicted_pixel(vision.cameras[0], position),
             atol=1.5,  # near spheres project to slightly off-centre ellipses
         )
     # What is stored is what is rendered.
@@ -186,22 +180,26 @@ def test_without_rotation_the_camera_looks_at_the_same_point_as_before(
 
 @pytest.mark.parametrize(
     "height, rotation",
-    [(2.0, [180, 0, 0]), (-1.0, [0, 0, 180]), (0.5, [180, 0, 0])],
+    [(2.0, [180, 0, 0]), (-1.0, [0, 0, 0]), (0.5, [180, 0, 0])],
 )
-def test_on_the_vertical_axis_the_top_of_the_picture_is_world_y(
-    client, height, rotation
-):
+def test_on_the_vertical_axis_the_picture_right_is_world_x(client, height, rotation):
     # 0.5 is the looked-at point itself, where the camera looks down.
     ahead = 1.0 if height < 0.5 else -1.0
-    _add_ball(client, [0.0, 0.3, height + ahead], GREEN)
+    _add_ball(client, [0.3, 0.0, height + ahead], GREEN)
     vision = _vision(client, translation=[0.0, 0.0, height])
 
     rgb, _ = vision.capture_image()
 
     assert vision.cameras[0]["rotation"] == rotation
     u, v = _centroid(rgb, GREEN)
-    assert u == pytest.approx(320, abs=1.0)
-    assert v < 150
+    assert u > 420
+    assert v == pytest.approx(240, abs=1.0)
+
+
+def test_configuration_without_a_pose_keeps_the_identity_extrinsic():
+    vision = Vision(camera_configs=[{"fov": 45}], show_plot=False)
+
+    np.testing.assert_array_equal(vision.cameras[0]["extrinsic_matrix"], np.eye(4))
 
 
 def test_explicit_zero_rotation_looks_up(client):
@@ -239,8 +237,7 @@ def test_extrinsic_matrix_takes_obstacles_to_the_world(client):
     rgb, depth = vision.capture_image()
     rows, cols = np.nonzero(_mask(rgb, RED))
     xyxy = np.array([cols.min(), rows.min(), cols.max() + 1, rows.max() + 1])
-    box = type("Box", (), {"xyxy": [xyxy]})
-    result = type("Result", (), {"boxes": [box]})
+    result = SimpleNamespace(boxes=[SimpleNamespace(xyxy=[xyxy])])
     vision.yolo_model = lambda image, conf=0.3: [result]
 
     positions, _ = vision.detect_obstacles(depth, rgb, step=1)

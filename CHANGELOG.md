@@ -25,7 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[180, 0, 0]` looks straight down. Before, every camera looked at `[0, 0, 0.5]` and
   `rotation` was ignored when rendering. This affects every camera configuration with a
   `rotation`, `[0, 0, 0]` included. To get the old view back, remove `rotation` from the
-  configuration. `capture_image` renders from `extrinsic_matrix`, so changing
+  `camera_configs` entry (from a copy, if `stereo_configs`, which require it, share the
+  dict). Without `rotation`, `extrinsic_matrix` now holds the rotation of that view
+  instead of the identity, for OpenCV devices too; with neither `translation` nor
+  `rotation` it is still the identity. `capture_image` renders from `extrinsic_matrix`, so changing
   `vision.cameras[i]["translation"]` after construction no longer moves the camera.
 - **The default camera is 2 m above the origin and looks down.** Before, it was at the
   origin, where its view was undefined.

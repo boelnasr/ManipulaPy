@@ -84,13 +84,13 @@ def _look_at_rotation(position: Union[List[float], np.ndarray]) -> List[float]:
     [roll, pitch, yaw] in degrees of a level camera at ``position`` [m] (world)
     that looks at ``_DEFAULT_TARGET``.
 
-    On the vertical axis of that point there is no level direction; the top of
-    the image then points to world +Y. At the point itself it looks down.
+    On the vertical axis of that point the heading is undefined; the right of the
+    image then points to world +X. At the point itself it looks down.
     """
     x, y, z = np.subtract(_DEFAULT_TARGET, position).astype(float)
     horizontal = np.hypot(x, y)
     if horizontal < 1e-6:
-        return [180.0, 0.0, 0.0] if z <= 0 else [0.0, 0.0, 180.0]
+        return [180.0, 0.0, 0.0] if z <= 0 else [0.0, 0.0, 0.0]
     roll = -np.degrees(np.arctan2(horizontal, z))
     return [float(roll), 0.0, float(np.degrees(np.arctan2(-x, y)))]
 
@@ -289,6 +289,8 @@ class Vision:
             - "use_opencv" (bool)
             - "device_index" (int) => for OpenCV
         Without any configuration, one camera 2 m above the origin looks down.
+        A configuration with neither "translation" nor "rotation" is at the
+        origin and looks up.
     stereo_configs : tuple(dict, dict), optional
         (left_cam_cfg, right_cam_cfg) for stereo. Must have 'intrinsic_matrix',
         'distortion_coeffs', 'translation', 'rotation', etc.
@@ -701,7 +703,7 @@ class Vision:
         # OpenGL cameras have +Y up and look along -Z; PyBullet wants the
         # world-to-camera matrix column by column.
         world_to_camera = np.linalg.inv(cfg["extrinsic_matrix"].astype(np.float64))
-        view_matrix = (np.diag([1.0, -1.0, -1.0, 1.0]) @ world_to_camera).ravel("F")
+        view_matrix = np.diag([1.0, -1.0, -1.0, 1.0]) @ world_to_camera
         proj_matrix = pb.computeProjectionMatrixFOV(
             fov=cfg["fov"],
             aspect=width / float(height),
@@ -713,7 +715,7 @@ class Vision:
         _, _, rgba, depth_buf, _ = pb.getCameraImage(
             width,
             height,
-            viewMatrix=view_matrix.tolist(),
+            viewMatrix=view_matrix.ravel("F").tolist(),
             projectionMatrix=proj_matrix,
             **client,
         )

@@ -83,8 +83,10 @@ frame is OpenCV's: +X right in the image, +Y down, +Z forward. ``rotation`` is
 
 - ``[180, 0, 0]`` looks straight down, ``[0, 0, 0]`` straight up.
 - Without ``rotation``, the camera looks at ``[0, 0, 0.5]``. Directly above or
-  below that point, the top of the image points to world +Y.
+  below that point, the right of the image points to world +X.
 - Without any configuration, the camera is 2 m above the origin and looks down.
+  A configuration with neither ``translation`` nor ``rotation`` is at the origin
+  and looks up.
 
 ``extrinsic_matrix`` is the same pose as a 4x4 matrix, and ``capture_image``
 renders from it.
@@ -145,7 +147,7 @@ The Vision module integrates YOLOv8 for robust object detection:
    for i, (pos, orientation) in enumerate(zip(obstacle_positions, orientations)):
        print(f"Obstacle {i+1}:")
        print(f"  📍 Position: [{pos[0]:.2f}, {pos[1]:.2f}, {pos[2]:.2f}] meters")
-       print(f"  🧭 Orientation: {orientation:.1f} degrees")
+       print(f"  🧭 Angle in the camera's XY plane: {orientation:.1f} degrees")
 
 The object detection pipeline:
 
@@ -545,7 +547,7 @@ Pick and Place Operations
        target_orientation = orientations[closest_idx]
 
        print(f"🎯 Targeting object at: {target_object}")
-       print(f"🧭 Object orientation: {target_orientation:.1f}°")
+       print(f"🧭 Angle in the camera's XY plane: {target_orientation:.1f}°")
 
        # Plan approach trajectory
        # ... (integrate with kinematics and planning)
