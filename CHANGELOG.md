@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Torque limits from the URDF.** `URDFToSerialManipulator.get_torque_limits()` returns
+  `(-effort, effort)` for each joint of the chain, for example for
+  `MPCController(torque_limits=...)`. An unknown effort (missing, zero, negative or not
+  finite) raises `ValueError`. Controllers do not use the limits unless you pass them.
+- **URDF validation warns about implausible models:** `suspicious_units`,
+  `suspicious_mesh_scale`, `com_outside_geometry`, `inertia_too_large`,
+  `inertia_too_small` and `home_pose_collision`. They are warnings, so `valid` and strict
+  mode do not change, but `--fail-on-warning` can now fail. Mesh sizes and the home pose
+  are checked only with `load_collision_meshes=True`. With it, links 2 and 7 of both
+  iiwa 14 files get a warning for their published inertia.
+
+### Changed
+- **An invalid trajectory duration raises `ValueError`**, on CPU and CUDA. `Tf` must be
+  finite and greater than zero in `joint_trajectory`, `batch_joint_trajectory`,
+  `cartesian_trajectory`, `CubicTimeScaling`, `QuinticTimeScaling` and the
+  `optimized_*trajectory_generation*` functions. Before, zero, negative or NaN durations
+  could silently return the goal. `trajectory_cpu_fallback` no longer returns the start
+  configuration for `Tf <= 0`. A traced duration, inside `jax.jit` or `torch.func`, is
+  not checked.
+- **KUKA iiwa torque limits are the values KUKA publishes.** `iiwa7.urdf` and
+  `iiwa14.urdf` had 300 Nm on every joint, `lbr_iiwa_14_r820.urdf` had 0. The iiwa 7 has
+  176, 176, 110, 110, 110, 40 and 40 Nm, the iiwa 14 has 320, 320, 176, 176, 110, 40 and
+  40 Nm. `Simulation` clips motor torques to them.
+- **Cameras without an `intrinsic_matrix` get one that matches `fov`** and the 640x480
+  frame. The default camera used fx = fy = 500 instead of 415.7, and a custom
+  configuration got the identity matrix, so the x and y of obstacles were wrong. A
+  matrix you supply is kept; one that disagrees with `fov` logs a warning.
+
+### Fixed
+- **`Vision.capture_image` returns depth in metres.** With near 0.1 m and far 5 m, an
+  object at 1 m read 4.6 m. Obstacle positions and clusters change, so check every
+  `depth_threshold` and clustering `eps` that you tuned on the old values.
+- **`Vision.detect_obstacles` ignores background**, which `capture_image` reports as
+  exactly the camera's `far`. Depth beyond `far` in your own images is kept.
+- **`Vision` uses the `physics_client` it was given.** It always used client 0.
+- **Trajectories with `N=1`** return the start at rest. `cartesian_trajectory` raised
+  `ZeroDivisionError`; `joint_trajectory` and `batch_joint_trajectory` returned NaN on
+  the CPU and a non-zero acceleration on CUDA.
+- **`get_serial_manipulator()` and `get_manipulator_dynamics()`** of
+  `URDFToSerialManipulator` use its `tip_link` and `strict`. A Panda loaded with
+  `tip_link="panda_link8"` gave 8 joint columns instead of 7.
+- **URDF validation rejects unexpanded Xacro** in the `http://wiki.ros.org/xacro` namespace.
+- **Motion planner:** a `max_joint_step`, velocity limit or acceleration limit too small to
+  compute with, or a `sample_period` below 1e-12 s, raises `ValueError` instead of
+  `OverflowError`. Joints that hardly move along a path keep their acceleration limit.
+- **URDF files load while the CuPy backend is active.** They raised `TypeError`. URDF data
+  stays NumPy under every backend.
+- **A planner for fewer joints than the URDF has**, such as a Panda without its fingers,
+  plans without a collision check and logs that it is off. It raised `ValueError`.
+- **`CollisionModel` loads every bundled robot of a clone** with NumPy and SciPy alone. The
+  Kinova Jaco arms and the Robotiq 2F-85 needed trimesh and pycollada; their collision
+  meshes are now STL files with the same triangles.
+- **`CollisionChecker` raises `ValueError`** for mesh vertices that are not a finite (N, 3)
+  array, and `OptimizedTrajectoryPlanning` passes the error on instead of planning without
+  collision checks.
+- **Simulation sliders keep finite joint limits beyond 2 pi.** A prismatic joint with limits
+  [10, 20] m had a slider fixed at 6.28.
+
+### Documentation
+- `paper.md` and the docs no longer claim a 40x or 3600x GPU speedup. They give the times
+  measured in `docs/benchmarks/`.
+- `control_basic_demo.py` reports the settling time after which a joint stays in the 2 %
+  band, not the first time it enters it.
+- The PyBullet viewer of `ManipulaPy.urdf` was never implemented; messages and docs say so.
+- Corrected camera, dynamics, CUDA guide and URDF examples.
+
+### CI
+- A GitHub-hosted job runs the PyBullet, trimesh, OpenCV and scikit-learn tests.
+- `draft-pdf.yml` runs when a release is published and no longer replaces its note.
+
 ## [1.5.2] — 2026-12-29
 
 **Dynamics results change for 16 bundled robot files**, because their masses and
