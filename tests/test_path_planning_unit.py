@@ -300,13 +300,14 @@ def test_collision_avoidance_cpu_hook_runs() -> None:
     planner.potential_field = StubPotentialField()
 
     traj = np.array([[0.2, -0.2]], dtype=np.float32)
-    adjusted = planner._apply_collision_avoidance_cpu(
-        traj.copy(), np.array([0.0, 0.0], dtype=np.float32)
+    rates = np.zeros_like(traj)
+    adjusted, _, _ = planner._apply_collision_avoidance_cpu(
+        traj.copy(), rates, rates, 1.0
     )
 
-    # Collision hook was invoked and output shape preserved
-    assert planner.collision_checker.calls >= 1
-    assert adjusted.shape == traj.shape
+    # The one sample is the start: a colliding start is not moved.
+    assert planner.collision_checker.calls == 1
+    np.testing.assert_array_equal(adjusted, traj)
 
 
 def test_joint_trajectory_collision_hook_runs() -> None:
@@ -349,8 +350,9 @@ def test_joint_trajectory_collision_hook_runs() -> None:
         N=3,
         method=3,
     )
-    assert planner.collision_checker.calls >= 1
-    assert res["positions"].shape == (3, 2)
+    # Only the start collides, so the requested path is returned.
+    assert planner.collision_checker.calls == 3
+    np.testing.assert_allclose(res["positions"], [[0, 0], [0.25, -0.25], [0.5, -0.5]])
 
 
 def _single_sample_results(planner, method):

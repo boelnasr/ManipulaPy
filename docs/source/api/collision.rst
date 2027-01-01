@@ -20,9 +20,14 @@ Behaviour
   the URDF root link. ``q`` follows the order of ``joint_names``. Every other
   moving joint needs a value in ``fixed_positions``; mimic joints follow their
   driver.
-- Only ``<collision>`` geometry is used. A mesh is replaced by its convex hull;
+- Only ``<collision>`` geometry is used. A mesh is replaced by convex hulls;
   boxes, spheres and cylinders keep their exact shape. ``<collision><origin>``,
   mesh scale and several elements per link are honoured.
+- A mesh with hollows is cut by planes along its axes, into at most four parts
+  with one hull each. The parts hold the whole surface of the mesh, and the
+  inside of a closed mesh. A mesh that nearly fills its hull keeps one hull, and
+  so does a mesh whose faces do not use exactly its vertices. Obstacles always
+  use one hull.
 - A distance of at most ``margin`` is a collision, for self pairs and obstacles
   alike. Touching at ``margin=0`` is a collision. Distances are resolved to
   about 1 nm.
@@ -61,18 +66,17 @@ Limitations
 -----------
 
 - **Links without a** ``<collision>`` **element are not checked.**
-- A convex hull fills concave parts, so it reports contact too early near them.
-  On the bundled xArm with gripper, four finger-knuckle pairs collide in every
-  pose tried; list such pairs in ``allowed_pairs``. Otherwise ``plan_motion``
-  reports ``start_invalid``. The same holds for the inner finger and the inner
-  knuckle on each side of the bundled Robotiq 2F-85.
-- The hulls can also block whole ranges of a joint. On the bundled UR3 and UR5
-  the base and the upper arm collide while the arm points straight down past the
-  base, although 23 mm and 5 mm are left between the real surfaces; on the UR5e
-  the meshes do touch there. Goals on the two sides of such a range may be
-  unreachable from each other, and ``plan_motion`` then runs until ``timeout``.
-  Give it the joint range that the task needs, for example the shoulder lift
-  above the table only.
+- The hulls can still fill part of a hollow, so contact can be reported too early
+  near one.
+  On the bundled xArm with gripper, the finger and the inner knuckle on each side
+  collide in every pose tried; list such pairs in ``allowed_pairs``. Otherwise
+  ``plan_motion`` reports ``start_invalid``. The same holds for the inner finger
+  and the inner knuckle on each side of the bundled Robotiq 2F-85.
+- Contact, real or from a hull, can block a whole range of a joint. On the bundled
+  UR5e the base and upper arm meshes touch while the arm points straight down past
+  the base. Goals on the two sides of such a range may be unreachable from each
+  other, and ``plan_motion`` then runs until ``timeout``. Give it the joint range
+  that the task needs, for example the shoulder lift above the table only.
 - Each configuration is checked on its own, not the motion between two of them.
   A thin obstacle can slip between two path samples, so use a margin.
 - The check is only as good as the collision meshes of the URDF. A collision

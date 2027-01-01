@@ -1109,7 +1109,7 @@ If a pose is blocked that you expect to be free, ``colliding_pairs(q)`` names
 the pairs. Pairs that are meant to touch, or that only the convex hulls make
 touch, go into ``allowed_pairs``. Read the limitations in
 :doc:`the API reference <../api/collision>`: links without collision geometry
-are not checked, and convex hulls fill concave parts.
+are not checked, and convex hulls can still fill part of a hollow.
 
 Multi-Robot Trajectory Coordination
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

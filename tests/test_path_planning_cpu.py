@@ -98,7 +98,7 @@ def _make_planner(cuda_available: bool) -> OptimizedTrajectoryPlanning:
 
 
 def test_gpu_collision_avoidance_handles_joint_space_and_matches_cpu() -> None:
-    """The CUDA-dispatched collision avoidance works on N-DOF joint data.
+    """The CUDA-dispatched collision step works on N-DOF joint data.
 
     Regression: the GPU path previously fed joint-space configurations to the
     3-D Cartesian ``optimized_potential_field`` kernel, producing a wrong
@@ -106,19 +106,18 @@ def test_gpu_collision_avoidance_handles_joint_space_and_matches_cpu() -> None:
     It must now handle a 6-DOF trajectory without error and agree with the
     joint-space CPU routine.
     """
-    thetaend = np.zeros(6, dtype=float)
-    # Joint 0 starts at 1.0 (> 0.5 -> colliding) and is pulled toward the goal.
+    # Joint 0 starts at 1.0 (> 0.5 -> colliding); no sample is moved.
     traj = np.tile(np.linspace(1.0, 0.0, 5)[:, None], (1, 6)).astype(float)
 
-    gpu_result = _make_planner(True)._apply_collision_avoidance_gpu(
-        traj.copy(), thetaend
+    rates = np.zeros_like(traj)
+    gpu_result, _, _ = _make_planner(True)._apply_collision_avoidance_gpu(
+        traj.copy(), rates, rates, 1.0
     )
-    cpu_result = _make_planner(False)._apply_collision_avoidance_cpu(
-        traj.copy(), thetaend
+    cpu_result, _, _ = _make_planner(False)._apply_collision_avoidance_cpu(
+        traj.copy(), rates, rates, 1.0
     )
 
     assert gpu_result.shape == traj.shape
     # GPU dispatch now uses the joint-space routine, so results are identical.
     assert np.allclose(gpu_result, cpu_result)
-    # Every adjusted configuration is nudged out of collision.
-    assert not any(_CollideIfFirstJointLarge().check_collision(q) for q in gpu_result)
+    np.testing.assert_array_equal(gpu_result, traj)

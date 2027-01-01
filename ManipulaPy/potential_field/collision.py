@@ -4,6 +4,7 @@
 
 import itertools
 import logging
+from pathlib import Path
 from typing import Any, Dict
 
 import numpy as np
@@ -11,7 +12,9 @@ from numpy.typing import NDArray
 from scipy.spatial import ConvexHull
 
 from ..backend import get_backend
+from ..collision import CollisionModel, _CannotModel
 from ..urdf import URDF
+from ..urdf.core import URDF as _NativeURDF
 from .adjacency import build_link_adjacency
 
 _logger = logging.getLogger("ManipulaPy.potential_field.fields")
@@ -25,12 +28,74 @@ def _to_host_numpy(backend: Any, value: Any) -> NDArray[Any]:
 
 
 class _UnusableCollisionMesh(ValueError):
-    """A collision mesh that would make the collision check silently wrong."""
+    """Broken collision data that would make the check silently wrong."""
+
+
+class _MissingCollisionGeometry(ValueError):
+    """Collision geometry that is absent or cannot be loaded."""
+
+
+_SAMPLES = 200  # configurations in which an allowed pair has to overlap
+
+
+def _build_model(robot: Any, urdf: Any, urdf_path: str) -> CollisionModel:
+    """CollisionModel of ``urdf``, with ``q`` in ``robot``'s actuated joint order.
+
+    Link pairs that overlap in every sampled configuration overlap by design and
+    are allowed. One pose is not enough: a pair may also collide there by chance.
+    """
+    names = robot.actuated_joint_names
+    limits = np.array(robot.joint_limits, dtype=float).reshape(-1, 2)
+    # One turn (or +-pi m) for a joint without finite limits.
+    limits[~np.isfinite(limits).all(axis=1)] = (-np.pi, np.pi)
+    try:
+        model = CollisionModel(urdf, names)
+        always = set(model.colliding_pairs(limits.mean(axis=1)))
+        rng = np.random.default_rng(0)  # the same answer for every checker
+        for _ in range(_SAMPLES):
+            if not always:
+                return model
+            always &= set(model.colliding_pairs(rng.uniform(*limits.T)))
+        if not always:
+            return model
+        _logger.info(
+            "%s: link pairs not checked, they overlap in every sampled "
+            "configuration: %s",
+            urdf_path,
+            sorted(always),
+        )
+        return CollisionModel(urdf, names, allowed_pairs=always)
+    except _CannotModel as error:
+        raise _MissingCollisionGeometry(
+            f"{urdf_path}: cannot check for collisions: {error}. If mesh files are "
+            "missing, use a repository clone, or "
+            "ManipulaPy.collision.CollisionModel with mesh_dir; DAE meshes also "
+            "need trimesh and pycollada."
+        ) from error
+    except ValueError as error:
+        # The data is there and broken: the planner must not carry on.
+        raise _UnusableCollisionMesh(f"{urdf_path}: {error}") from error
+
+
+def _pybullet_file(urdf_path: str) -> str:
+    """The file that the PyBullet parser loads for ``urdf_path``."""
+    import pybullet_data
+
+    from ..urdf._pybullet import find_file
+
+    return str(find_file(urdf_path, pybullet_data.getDataPath()) or urdf_path)
 
 
 class CollisionChecker:
     """
-    Collision checker using URDF visual/collision geometry and convex hulls.
+    Self-collision checker for a URDF robot.
+
+    A URDF file is checked with :class:`ManipulaPy.collision.CollisionModel`:
+    convex hulls of the ``<collision>`` meshes, exact primitives, visual
+    geometry never. Link pairs that overlap in every one of 200 configurations
+    within the joint limits, such as gripper finger linkages, overlap by design
+    and are not checked. Use ``CollisionModel(allowed_pairs=...)`` to choose the
+    pairs yourself.
 
     Supports multiple URDF parser backends:
         - "builtin": Native ManipulaPy parser (NumPy 2.0 compatible, default)
@@ -46,13 +111,29 @@ class CollisionChecker:
         Args:
             urdf_path (str): The path to the URDF file.
             backend (str): Parser backend - "builtin" (default) or "pybullet"
-            load_meshes (bool): Whether to load mesh geometry data (default: True)
+            load_meshes (bool): Whether ``self.robot`` loads mesh data (default:
+                True). The collision check reads the collision meshes either way.
+
+        Raises:
+            ValueError: If there is no collision geometry, or it cannot be loaded.
         """
+        if backend == "builtin":
+            # Absolute, so that the mesh paths the parser resolves are too.
+            urdf_path = str(Path(urdf_path).absolute())
         self.robot = URDF.load(urdf_path, backend=backend, load_meshes=load_meshes)
         # ACM derived from URDF topology to avoid adjacent-link false positives
         self._acm = build_link_adjacency(self.robot, exclude_grandparents=True)
         self._visual_fallback_warned = set()
-        self.convex_hulls = self._create_convex_hulls()
+        # Only a URDF object that is not the native class (a stand-in) has no file
+        # to build a model from; it is checked through its convex hulls.
+        if isinstance(self.robot, _NativeURDF):
+            # The PyBullet parser keeps no collision geometry: read the file.
+            source = self.robot if backend == "builtin" else _pybullet_file(urdf_path)
+            self._model = _build_model(self.robot, source, urdf_path)
+            self.convex_hulls = {}
+        else:
+            self._model = None
+            self.convex_hulls = self._create_convex_hulls()
 
     def _warn_visual_fallback_once(self, link_name: str) -> None:
         """Log one visual-geometry fallback warning per link."""
@@ -200,6 +281,10 @@ class CollisionChecker:
             if isinstance(thetalist, dict)
             else _to_host_numpy(backend, thetalist)
         )
+        if getattr(self, "_model", None) is not None:
+            # As link_fk does: joints a dict omits keep their last value.
+            self.robot.update_cfg(configuration)
+            return not self._model.is_valid(self.robot.cfg)
         fk_results = self.robot.link_fk(cfg=configuration, use_names=True)
 
         hull_names = [n for n in self.convex_hulls if n in fk_results]

@@ -701,11 +701,41 @@ Collision Avoidance
 ``joint_trajectory()`` and ``plan_trajectory()`` interpolate between two joint
 configurations. They do **not** avoid obstacles in the workspace:
 
-- ``joint_trajectory()`` moves a sample only when ``CollisionChecker`` reports a
-  self-collision. In this release the checker loads no shapes from a URDF, so it
-  never does (see :doc:`Collision_Checker`).
+- ``joint_trajectory()`` checks its samples for self-collisions with
+  ``CollisionChecker`` (see :doc:`Collision_Checker`). If none collides, you get
+  the requested trajectory. Otherwise it goes around the collision, see below.
 - ``plan_trajectory()`` takes ``obstacle_points`` as joint configurations (rad),
-  not as points in metres.
+  not as points in metres. A self-collision never moves its first configuration
+  further.
+
+Detour around a self-collision
+""""""""""""""""""""""""""""""
+
+When a sample of the straight path collides, ``joint_trajectory()`` searches for
+another path with :func:`~ManipulaPy.motion_planner.plan_motion`:
+
+- The detour has the same start, goal, ``Tf`` and ``N``, and zero velocity at
+  both ends. Positions, velocities and accelerations are all replaced.
+- It does **not** follow the cubic or quintic profile. Accelerations can jump,
+  also at the start and the end.
+- The way around is usually longer and takes the same ``Tf``, so joints can move
+  faster and accelerate harder than on the requested path.
+  The planner does not know the velocity or acceleration limits of your robot.
+  Check them, and use a longer ``Tf`` if needed.
+- A warning says that the path differs and compares the highest joint speed with
+  that of the requested path.
+- The same call gives the same detour. The search stops after 10 s, and
+  checking the samples comes on top, which grows with ``N``. If that
+  limit cuts it short, for example on a slow machine, results can differ.
+
+The requested trajectory is returned unchanged, and the warning says why, if the
+start or the goal collides, no path is found in time, a joint limit is not
+finite, or ``N`` is too small for a detour. Check for that warning, or check the
+samples yourself, before you send a trajectory to a robot. Only the samples, and
+on a detour the straight lines between them, are checked.
+
+``batch_joint_trajectory()`` and ``cartesian_trajectory()`` do not check for
+collisions.
 
 To move around obstacles, use
 :func:`~ManipulaPy.motion_planner.plan_motion` with your own validity check. See
