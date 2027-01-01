@@ -79,6 +79,75 @@ Set ``check_meshes=False`` to skip file checks. The validator checks file
 existence without loading geometry. A missing collision mesh is a simulation
 error. A missing visual mesh is a warning.
 
+Model self-check
+^^^^^^^^^^^^^^^^
+
+The checks above read only the data in the file. ``check_model=True``, or
+``--check-model`` on the command line, also checks what ManipulaPy computes from
+it.
+
+.. code-block:: python
+
+   report = robot.validate_physics(check_model=True)
+
+It builds the default model and compares it at 10 joint positions: zero and 9
+fixed random ones within the limits. Where a limit is missing or invalid, it
+uses ±π rad or ±0.5 m. The references use only ``link_fk``, central differences
+and the inertials of the URDF; for velocity-dependent forces they use the
+computed mass matrix, which is itself compared. Gravity is ``[0, 0, -9.81]``. Everything runs in
+NumPy float64. The active backend and ``robot.cfg`` do not change.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Comparison
+     - Code of the error
+     - Relative tolerance
+   * - End-effector pose with ``link_fk``
+     - ``model_pose_mismatch``
+     - 1e-9
+   * - Space and body Jacobian with central differences
+     - ``model_jacobian_mismatch``
+     - 1e-6
+   * - Mass matrix with the sum of J\ :sup:`T` G J over the links, and its symmetry
+     - ``model_mass_matrix_mismatch``
+     - 1e-6, symmetry 1e-10
+   * - Mass matrix is positive definite
+     - ``model_mass_matrix_not_positive_definite``
+     -
+   * - Gravity torques with the change of potential energy
+     - ``model_gravity_mismatch``
+     - 1e-6
+   * - Coriolis and centrifugal forces with the change of the mass matrix
+     - ``model_velocity_force_mismatch``
+     - 1e-6
+   * - Forward dynamics returns the accelerations given to inverse dynamics
+     - ``model_dynamics_roundtrip``
+     - 1e-6
+
+Two findings are warnings:
+
+``model_mass_left_out``
+   Links behind other moving joints are not in the model, for example the
+   fingers of a turning gripper. The warning names them and their mass in kg.
+   Torques are too small by what they weigh.
+
+``model_ill_conditioned``
+   The condition number of the mass matrix exceeds 1e8, so forward dynamics is
+   numerically unreliable. The bundled robots stay below 1e5.
+
+``model_check_skipped`` is information. It says which comparison did not run
+and why: for example a robot without mass data gets only the kinematics. If the
+default tip is behind a mimic joint, the motion of that joint is not compared.
+
+What it does not prove:
+
+- It shows that the computation agrees with the URDF. It does not show that the
+  URDF agrees with the real robot.
+- Only the default model is checked, not a model for another ``tip_link``.
+- Tip wrenches are not checked.
+- Only the NumPy backend is checked.
+
 Plausibility warnings
 ^^^^^^^^^^^^^^^^^^^^^
 

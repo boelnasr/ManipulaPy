@@ -1196,8 +1196,9 @@ class URDF:
         check_meshes: bool = True,
         *,
         load_collision_meshes: bool = False,
+        check_model: bool = False,
     ) -> PhysicsValidationResult:
-        """Check the whole robot without constructing a dynamics model.
+        """Check the whole robot. No model is constructed by default.
 
         Args:
             expected_mass: Optional reference mass in kg, including the base
@@ -1207,6 +1208,8 @@ class URDF:
             load_collision_meshes: Also load collision meshes and check
                 their convex hulls, their size against the mass data, and
                 the home pose for collisions. Requires ``check_meshes=True``.
+            check_model: Also compare the default serial model at fixed joint
+                positions with references computed from the URDF alone.
 
         Returns:
             A report with issues and separate readiness checks for
@@ -1218,6 +1221,7 @@ class URDF:
             mass_tolerance=mass_tolerance,
             check_meshes=check_meshes,
             load_collision_meshes=load_collision_meshes,
+            check_model=check_model,
         )
 
     def _check_dynamics(

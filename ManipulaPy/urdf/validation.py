@@ -997,8 +997,11 @@ def validate_physics(
     *,
     load_collision_meshes: bool = False,
     joint_names: Optional[Iterable[str]] = None,
+    check_model: bool = False,
 ) -> PhysicsValidationResult:
-    """Check a parsed robot without modifying it or constructing dynamics.
+    """Check a parsed robot without modifying it.
+
+    No dynamics is constructed unless check_model is set.
 
     Compare the sum of specified link masses, including the base and tools, to
     an optional expected mass in kg. The tolerance is a relative fraction.
@@ -1010,7 +1013,15 @@ def validate_physics(
     Implausible sizes, mass data and mesh scales are warnings. Geometry from
     meshes is judged, and the home pose is checked for collisions, only with
     load_collision_meshes.
+
+    With check_model, the default serial model (forward kinematics, Jacobian,
+    mass matrix, gravity, velocity forces and forward dynamics) is also compared with references
+    computed from the URDF alone. Differences are errors. This shows that the
+    computation agrees with the URDF, not that the URDF agrees with the robot.
+    It needs the whole robot, so joint_names must be None.
     """
+    if check_model and joint_names is not None:
+        raise ValueError("check_model requires joint_names=None")
     if load_collision_meshes and not check_meshes:
         raise ValueError("load_collision_meshes requires check_meshes=True")
     if expected_mass is not None and (
@@ -1179,4 +1190,8 @@ def validate_physics(
                 affects=_DYNAMICS,
                 remediation="Compare base, tool and cable inclusion with the datasheet.",
             )
+    if check_model:
+        from ._model_check import compare_model
+
+        compare_model(robot, report)
     return report
