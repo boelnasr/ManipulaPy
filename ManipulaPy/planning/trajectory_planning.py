@@ -256,6 +256,20 @@ class OptimizedTrajectoryPlanning(
             self.collision_checker = None
             self.potential_field = None
 
+        # A chain that leaves out URDF joints, such as an arm without its gripper:
+        # their positions are unknown here, so a check would only raise.
+        urdf_joints = getattr(
+            getattr(self.collision_checker, "robot", None), "num_actuated_joints", None
+        )
+        if isinstance(urdf_joints, int) and urdf_joints != len(joint_limits):
+            _runtime.logger.warning(
+                "Collision checking is OFF: the planner has %d joints, the URDF has "
+                "%d. ManipulaPy.collision.CollisionModel checks a chosen set of joints.",
+                len(joint_limits),
+                urdf_joints,
+            )
+            self.collision_checker = None
+
         # ------------------------------------------------------------
         # CUDA feature flags
         # ------------------------------------------------------------
