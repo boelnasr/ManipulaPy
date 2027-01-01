@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Robotiq 2F-140 mass data** from Robotiq (CC BY 4.0) for all its links, 0.892 kg
+  instead of the incomplete 0.364 kg; the coupling is not included.
 - **Model self-check.** `robot.validate_physics(check_model=True)` and
   `manipulapy-validate-urdf --check-model` compare the computed pose, Jacobian, mass
   matrix, gravity torques, velocity-dependent forces and forward dynamics of the default model with references
@@ -32,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   iiwa 14 files get a warning for their published inertia.
 
 ### Changed
+- The package contains the licence texts of the vendor files that the robot data comes
+  from. Building it from source needs setuptools 77.0.3 or newer.
 - **numba 0.68 is supported.** The bound is now `numba>=0.60,<0.69`.
 - The self-collision check of a joint trajectory takes all samples together: about 2 to
   19 times faster at 1,000 samples (UR5, iiwa14, Panda, xArm6 on the CPU).

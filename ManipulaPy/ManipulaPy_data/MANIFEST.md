@@ -87,10 +87,11 @@ _source/
 ├── xarm_description/           # xArm6 masses and inertias (BSD-3-Clause)
 ├── kortex_description/         # Gen3 masses and inertias (BSD-3-Clause)
 ├── robotiq_description/        # 2F-85 masses and inertias (BSD-3-Clause)
+├── robotiq_isaacsim_assets/    # 2F-140 masses and inertias (CC BY 4.0)
 └── lbr_iiwa7_r800_description/ # iiwa 7 masses and inertias, CAD estimate by lbr-stack (Apache-2.0)
 ```
 
-The last six hold only the files that the masses and inertias of our URDFs come from, unchanged, with their licences. `tests/test_bundled_robot_data.py` compares the URDFs with them and names the vendor commits.
+The last seven hold only the files that the masses and inertias of our URDFs come from, unchanged, with their licences. `tests/test_bundled_robot_data.py` compares the URDFs with them and names the vendor commits.
 
 **Note:** The `_source/` folder contains ROS packages with xacro files. If you just need to use a robot, use the production URDFs above. If you need to modify or customize robot definitions, these packages provide the source files.
 
@@ -155,16 +156,24 @@ The base, arm, hand and fingers retain their collision meshes.
 
 ### Robotiq (2 models)
 - **robotiq_2f_85** - 2F-85 adaptive gripper, 85 mm stroke
-- **robotiq_2f_140** - 2F-140 adaptive gripper, 140 mm stroke. **Incomplete mass data.** The links total 0.364 kg. Do not use these inertials to compute the load on a robot wrist.
+- **robotiq_2f_140** - 2F-140 adaptive gripper, 140 mm stroke. The links total 0.892 kg **without the coupling**. For the load on a robot wrist, add the weight of the coupling.
 
 The mass tests use the [2019 e-Series manual, section 6.2.3](https://assets.robotiq.com/website-assets/support_documents/document/2F-85_2F-140_Instruction_Manual_e-Series_PDF_20190227.pdf#page=124).
 It gives 0.925 kg for the 2F-85 and 1.025 kg for the 2F-140, each with coupling.
 The [2021 manual](https://assets.robotiq.com/website-assets/support_documents/document/2F-85_2F-140_General_PDF_20210623.pdf#page=82)
 gives 0.921 kg and 1.013 kg respectively. Both editions describe whole assemblies.
-Robotiq's [2F-140 base](https://github.com/robotiq/robotiq-ros/blob/cb741dd/grippers/robotiq_description/urdf/robotiq_2f_140_macro.urdf.xacro)
-and [finger links](https://github.com/robotiq/robotiq-ros/blob/cb741dd/grippers/robotiq_description/urdf/robotiq_2f_140.xacro)
-total 0.715 kg and use different link frames. These sources leave the distribution
-of the remaining mass unresolved. The datasheet check stays open under [issue #149](https://github.com/boelnasr/ManipulaPy/issues/149).
+The masses and inertias of the 2F-140 are Robotiq's own, from its
+[Isaac Sim asset](https://github.com/robotiq/isaacsim_assets/tree/e06a104a4f0f34540ef3bab7e55526d64ac3604c/grippers/Robotiq_2F_140),
+computed from the CAD assembly without the coupling, with the flat overmolded
+fingertips. They are licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (`Copyright (c) 2026,
+ROBOTIQ`, text in `_source/robotiq_isaacsim_assets/LICENSE`), not under ManipulaPy's
+AGPL licence. ManipulaPy moved them from Robotiq's base frame into its own link
+frames, wrote the principal axes as tensors, put the fingertips on the
+`*_inner_finger_pad` links and rounded the numbers. Together they total 0.892 kg,
+13 % below the 1.025 kg of the manual, which includes the coupling. No mass of the
+coupling alone was found, so none is modelled and the datasheet check keeps an
+exception for this file.
 
 ---
 
