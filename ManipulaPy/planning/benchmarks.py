@@ -46,7 +46,9 @@ def create_optimized_planner(
         dynamics: ManipulatorDynamics instance
         joint_limits: Joint limits
         torque_limits: Torque limits (optional)
-        target_speedup: Target speedup over CPU (default: 40x)
+        target_speedup: Goal used in the planner's routing recommendations
+            (default: 40.0). It is a setting, not a measured speedup; see
+            docs/benchmarks/ for measurements.
         gpu_memory_mb: GPU memory pool size in MB (optional)
         enable_profiling: Enable CUDA profiling (optional)
         kernel_type: Kernel selection strategy (optional)
