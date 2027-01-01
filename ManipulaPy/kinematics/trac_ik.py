@@ -36,8 +36,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..backend import get_backend
-from ..backend._platform import _is_jax_on_tpu
-from ..utils.so3 import _log_angle
+from .ik import _geometric_error
 
 ErrorFunction = Callable[
     [NDArray[np.float64], NDArray[np.float64]],
@@ -655,78 +654,9 @@ class TracIKSolver:
             - translation_error: Actual Cartesian position error in meters
         """
         backend = get_backend()
-        T_current = backend.asarray(T_current)
-        T_desired = backend.asarray(T_desired)
-
-        # Position error
-        p_current = T_current[:3, 3]
-        p_desired = T_desired[:3, 3]
-        pos_error = p_desired - p_current
-        trans_err = backend.norm(pos_error)
-
-        # Rotation error using axis-angle
-        R_current = T_current[:3, :3]
-        R_desired = T_desired[:3, :3]
-        R_err = backend.matmul(R_current.T, R_desired)
-
-        trace_val = backend.clip((backend.trace(R_err) - 1) / 2, -1, 1)
-        if _is_jax_on_tpu(backend):
-            # As in ik._geometric_error: TPU FK leaves the trace a few 1e-8 off,
-            # which arccos turns into about 1e-4 rad near the target.
-            angle = _log_angle(backend, R_err, trace_val)
-        else:
-            angle = backend.arccos(trace_val)
-        rot_err = backend.abs(angle)
-
-        # Compute rotation axis
-        if angle < 1e-6:
-            omega_err = (
-                backend.stack(
-                    (
-                        R_err[2, 1] - R_err[1, 2],
-                        R_err[0, 2] - R_err[2, 0],
-                        R_err[1, 0] - R_err[0, 1],
-                    )
-                )
-                / 2
-            )
-        elif abs(angle - np.pi) < 1e-6:  # np.pi: host constant
-            diag = backend.diag(R_err)
-            k = int(backend.argmax(diag))
-            # All three former branches follow one rule: component ``k`` is 1
-            # and every other component ``j`` is R_err[k, j] / (1 + R_err[k, k]),
-            # falling back to 0 when that denominator is degenerate. Assembled
-            # as a sequence because JAX's immutable arrays reject the
-            # element-wise assignment this replaces.
-            denom = 1 + R_err[k, k]
-            usable = bool(backend.abs(denom) > 1e-6)
-            axis = backend.asarray(
-                backend.stack(
-                    tuple(
-                        1.0
-                        if j == k
-                        else (R_err[k, j] / denom if usable else 0.0)
-                        for j in range(3)
-                    )
-                ),
-                dtype=R_err.dtype,
-            )
-            axis = axis / (backend.norm(axis) + 1e-10)
-            omega_err = angle * axis
-        else:
-            axis = backend.stack(
-                (
-                    R_err[2, 1] - R_err[1, 2],
-                    R_err[0, 2] - R_err[2, 0],
-                    R_err[1, 0] - R_err[0, 1],
-                )
-            ) / (2 * backend.sin(angle) + 1e-10)
-            omega_err = angle * axis
-
-        omega_err_space = backend.matmul(R_current, omega_err)
-        V_err = backend.concatenate((omega_err_space, pos_error))
-
-        return V_err, rot_err, trans_err
+        return _geometric_error(
+            backend, backend.asarray(T_current), backend.asarray(T_desired)
+        )
 
 
 def trac_ik_solve(

@@ -703,10 +703,25 @@ class TestDefaultErrorFunc(unittest.TestCase, _RobotFixtureMixin):
         T_curr = np.eye(4)
         T_curr[:2, :2] = [[1, angle], [-angle, 1]]  # cos(angle) = 1 - 1.25e-9
         T_curr[2, 2] -= 2e-8
-        on_tpu = "ManipulaPy.kinematics.trac_ik._is_jax_on_tpu"
-        with patch(on_tpu, return_value=True, create=True):
+        on_tpu = "ManipulaPy.kinematics.ik._is_jax_on_tpu"
+        with patch(on_tpu, return_value=True):
             _, rot_err, _ = self.solver._default_error_func(T_curr, np.eye(4))
         self.assertAlmostEqual(float(rot_err), angle, places=8)
+
+    def test_half_turn_error_points_the_short_way(self) -> None:
+        """Just short of a half turn in -z, the error must not point to +z.
+
+        A joint limited to [-pi, 0] was pushed against its limit.
+        """
+        angle = -np.pi + 5e-7
+        T_des = np.eye(4)
+        T_des[:2, :2] = [
+            [np.cos(angle), -np.sin(angle)],
+            [np.sin(angle), np.cos(angle)],
+        ]
+        V_err, rot_err, _ = self.solver._default_error_func(np.eye(4), T_des)
+        np.testing.assert_allclose(V_err[:3], [0, 0, angle], atol=1e-6)
+        self.assertAlmostEqual(float(rot_err), -angle, places=6)
 
 
 # =====================================================================

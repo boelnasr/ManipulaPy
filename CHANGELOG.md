@@ -129,6 +129,9 @@ update.
   reachable targets for five robots, success rose from 87 % to 93 %.
 - **`trac_ik` on a TPU** could report a failure for a pose it had solved: rounding in the
   rotation error exceeded the default tolerance of 1e-4 rad. CPU and GPU are not affected.
+- **`trac_ik` near a half turn** could turn a joint the wrong way, against its limit. It now
+  uses the same pose error as `iterative_inverse_kinematics`; away from a half turn the
+  results are identical.
 - **URDF files load while the CuPy backend is active.** They raised `TypeError`. URDF data
   stays NumPy under every backend.
 - **A planner for fewer joints than the URDF has** no longer raises `ValueError`. If it
