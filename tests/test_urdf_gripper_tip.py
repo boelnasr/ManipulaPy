@@ -320,3 +320,50 @@ def test_mimic_of_a_mimic_joint_is_part_of_the_gripper():
     dynamics = robot.to_manipulator_dynamics()
     assert robot.end_effector_link.name == "hand"
     assert dynamics.Glist[-1][3, 3] == pytest.approx(4.0)  # kg: hand and 3 parts
+
+
+def _chained_jaws():
+    """grip2 = grip + 0.2 and pad = 2 * grip2 + 0.1, all sliding along y (m)."""
+    joints = [
+        _joint("j1", "base", "hand"),
+        *_jaws(),
+        _joint("pad", "hand", "c_jaw", "prismatic", mimic="grip2"),
+    ]
+    joints[2] = joints[2].replace('"grip"/>', '"grip" offset="0.2"/>')
+    joints[3] = joints[3].replace('"grip2"/>', '"grip2" multiplier="2" offset="0.1"/>')
+    return _robot(*joints)
+
+
+def test_chained_mimic_joints_follow_their_driver():
+    robot = _chained_jaws()
+    q = np.array([[0.0, 0.0], [0.0, 0.3]])  # j1 (rad), grip (m)
+    expected = [0.5, 1.1]  # y of c_jaw, m
+    batch = robot.link_fk_batch(q)["c_jaw"]
+    for i, y in enumerate(expected):
+        assert robot.link_fk(q[i], use_names=True)["c_jaw"][1, 3] == pytest.approx(y)
+        assert batch[i, 1, 3] == pytest.approx(y)
+    assert robot.validate_physics(check_meshes=False).dynamics_valid
+
+
+def test_chained_mimic_joints_place_the_carried_mass():
+    dynamics = _chained_jaws().to_manipulator_dynamics(strict=True)
+    # hand, a_jaw, b_jaw and c_jaw, 1 kg each, at y = 0, 0, 0.2 and 0.5 m
+    assert dynamics.Mlist_per_link[-1][1, 3] == pytest.approx(0.7 / 4)
+
+
+def test_mimic_joints_that_follow_each_other_are_reported():
+    robot = _chained_jaws()
+    robot.joint_map["grip2"].mimic.joint = "pad"
+    report = robot.validate_physics(check_meshes=False)
+    assert {i.element_name for i in report.errors if i.code == "invalid_mimic"} == {
+        "grip2",
+        "pad",
+    }
+    robot.link_fk(np.zeros(2))  # must end
+
+
+def test_joint_of_a_carried_finger_has_to_be_valid():
+    robot = _robot(_joint("j1", "base", "hand"), *_jaws())
+    robot.joint_map["grip2"].origin.xyz = np.array([np.nan, 0.0, 0.0])
+    with pytest.raises(ValueError, match="grip2"):
+        robot.to_manipulator_dynamics()

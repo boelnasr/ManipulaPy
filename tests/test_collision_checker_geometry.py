@@ -671,6 +671,47 @@ def test_another_arm_with_as_many_joints_is_not_checked(caplog):
     assert "Collision checking is OFF" in caplog.text
 
 
+def test_two_grippers_on_one_wrist_are_checked_against_each_other(tmp_path):
+    # Two grippers 0.3 m apart. Each opens by 0.1 m; the facing jaws, 0.05 m
+    # wide, meet only if both are open.
+    names = ["base", "wrist", "a", "a1", "a2", "b", "b1", "b2"]
+    box = '<collision><geometry><box size="0.05 0.05 0.05"/></geometry></collision>'
+
+    def joint(name, kind, parent, child, xyz, axis="0 1 0", extra=""):
+        return (
+            f'<joint name="{name}" type="{kind}"><parent link="{parent}"/>'
+            f'<child link="{child}"/><origin xyz="{xyz}"/><axis xyz="{axis}"/>'
+            f'<limit lower="0" upper="0.1" effort="1" velocity="1"/>{extra}</joint>'
+        )
+
+    path = tmp_path / "two_grippers.urdf"
+    path.write_text(
+        '<robot name="two">'
+        + "".join(
+            f'<link name="{n}">{box if n[-1] in "12" else ""}</link>' for n in names
+        )
+        + joint("j1", "revolute", "base", "wrist", "0 0 0.5", "0 0 1")
+        + joint("fa", "fixed", "wrist", "a", "0 0 0")
+        + joint("fb", "fixed", "wrist", "b", "0 0.3 0")
+        + joint("ga", "prismatic", "a", "a1", "0 0.03 0")
+        + joint(
+            "ma", "prismatic", "a", "a2", "0 -0.03 0", "0 -1 0", '<mimic joint="ga"/>'
+        )
+        + joint("gb", "prismatic", "b", "b1", "0 -0.03 0", "0 -1 0")
+        + joint(
+            "mb", "prismatic", "b", "b2", "0 0.03 0", "0 1 0", '<mimic joint="gb"/>'
+        )
+        + "</robot>"
+    )
+    checker = CollisionChecker(path)
+    assert checker.check_collision(np.array([0.0, 0.1, 0.1])) is True
+    assert checker.check_collision(np.array([0.0, 0.1, 0.0])) is False
+
+    axes = checker.robot.extract_screw_axes("wrist")["S_list"]
+    assert checker._hold_grippers(axes) is True
+    assert checker.check_collision(np.zeros(1)) is True
+
+
 def test_panda_joint_trajectory_goes_around_a_self_collision(panda_arm_planner):
     planner, _ = panda_arm_planner
     start = [0.6, -1.6, 2.4, -3.0, 1.9, 1.8, -0.4]

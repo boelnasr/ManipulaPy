@@ -144,7 +144,7 @@ class CollisionChecker:
         gripper (see ``URDF.end_effector_link``). Then ``check_collision``
         takes the n arm values, and a pose collides if it does with the
         grippers at either end of their range. Positions between the ends are
-        not checked, nor are links that only a gripper moves against each other.
+        not checked, nor are links that only one gripper moves against each other.
 
         Returns:
             Whether that is so. If not, nothing changes.
@@ -181,13 +181,16 @@ class CollisionChecker:
         # are no matter of the arm's pose. Closed fingers touch, for one.
         parents = {j.child: j for j in robot.joints}
         groups = []
-        for base in grippers:
+        for base, own in grippers.items():
+            others = grippers.keys() - {base}
             while base in parents and not parents[base].is_actuated:
                 base = parents[base].parent
             group = {base}
             for joint in robot.kinematic_chain:  # parents come before children
                 if joint.parent in group and (
-                    not joint.is_actuated or joint.name in works
+                    joint.name in own
+                    if joint.is_actuated
+                    else joint.child not in others
                 ):
                     group.add(joint.child)
             groups.append(group)

@@ -16,7 +16,12 @@ from typing import Callable, Dict, List, Optional, Set, Tuple, Union, TYPE_CHECK
 import numpy as np
 
 from .types import Joint, JointType, Link, Material, Transmission
-from .validation import PhysicsValidationResult, _check_link, validate_physics
+from .validation import (
+    PhysicsValidationResult,
+    _check_joint,
+    _check_link,
+    validate_physics,
+)
 
 if TYPE_CHECKING:
     from ..dynamics import ManipulatorDynamics
@@ -804,12 +809,27 @@ class URDF:
             for i, joint in enumerate(self.actuated_joints):
                 self._cfg[joint.name] = cfg_array[i]
 
+    def _driver(self, joint: Joint) -> Tuple[Optional[str], float, float]:
+        """Driver, factor and offset that give a joint's value.
+
+        A mimic joint may follow another one. The driver is None if a chain of
+        them ends nowhere or in a circle.
+        """
+        factor, offset, seen = 1.0, 0.0, set()
+        while joint.mimic:
+            offset += factor * joint.mimic.offset
+            factor *= joint.mimic.multiplier
+            seen.add(joint.name)
+            source = self._joints.get(joint.mimic.joint)
+            if source is None or source.name in seen:
+                return None, factor, offset
+            joint = source
+        return joint.name, factor, offset
+
     def _get_joint_cfg(self, joint: Joint) -> float:
         """Get configuration value for a joint, handling mimic joints."""
-        if joint.mimic:
-            mimic_cfg = self._cfg.get(joint.mimic.joint, 0.0)
-            return mimic_cfg * joint.mimic.multiplier + joint.mimic.offset
-        return self._cfg.get(joint.name, 0.0)
+        driver, factor, offset = self._driver(joint)
+        return self._cfg.get(driver, 0.0) * factor + offset
 
     # ==================== Forward Kinematics ====================
 
@@ -898,13 +918,11 @@ class URDF:
             parent_T = transforms.get(joint.parent, np.tile(np.eye(4), (n_cfgs, 1, 1)))
 
             # Get configuration for this joint
-            if joint.mimic:
-                mimic_idx = joint_idx.get(joint.mimic.joint, 0)
-                q = cfgs[:, mimic_idx] * joint.mimic.multiplier + joint.mimic.offset
-            elif joint.name in joint_idx:
-                q = cfgs[:, joint_idx[joint.name]]
+            driver, factor, offset = self._driver(joint)
+            if driver in joint_idx:
+                q = cfgs[:, joint_idx[driver]] * factor + offset
             else:
-                q = np.zeros(n_cfgs, dtype=np.float64)
+                q = np.full(n_cfgs, offset, dtype=np.float64)
 
             joint_T = joint.get_child_poses_batch(q)
             transforms[joint.child] = np.matmul(parent_T, joint_T)
@@ -1207,9 +1225,11 @@ class URDF:
     ) -> None:
         """Validate only the bodies used by the selected screw-axis chain."""
         report = validate_physics(self, check_meshes=False, joint_names=joint_names)
-        # Like a fixed attachment: its mass data has to be sound, if it has any.
-        for name in carried_links:
-            _check_link(self._links[name], report)
+        # Like a fixed attachment: its place and mass data have to be sound.
+        for joint in self._kinematic_chain:
+            if joint.child in carried_links:
+                _check_joint(joint, self._joints, report)
+                _check_link(self._links[joint.child], report)
         errors = report.dynamics_errors
         if not errors:
             return

@@ -109,6 +109,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   links that only the gripper moves against each other. The planner's
   `collision_checker.check_collision` then takes the arm joints only. Any other partial
   chain plans without a collision check and logs that it is off.
+- **A mimic joint may follow another mimic joint.** `link_fk` and `link_fk_batch` placed
+  the links behind such a joint wrongly, and `validate_physics` reported the joint as an
+  error.
 - **`CollisionModel` loads every bundled robot of a clone** with NumPy and SciPy alone. The
   Kinova Jaco arms and the Robotiq 2F-85 needed trimesh and pycollada; their collision
   meshes are now STL files with the same triangles.

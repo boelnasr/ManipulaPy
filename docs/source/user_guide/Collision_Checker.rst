@@ -152,7 +152,8 @@ a way around it and logs a warning; see
 An arm without its gripper, such as the default Panda with 7 joints, is checked
 with the gripper fully closed and fully open: a pose collides if it does in
 either. **Positions in between are not checked.** Links that only the gripper
-moves against each other are not checked either. The planner's
+moves against each other are not checked either; two grippers on one arm are
+checked against each other. The planner's
 ``collision_checker.check_collision`` then takes the arm joints only.
 
 This needs the planner's ``serial_manipulator`` to have the joint axes of the

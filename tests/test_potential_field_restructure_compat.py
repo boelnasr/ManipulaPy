@@ -76,7 +76,7 @@ _BASE_CALLABLE_HASHES = {
     ),
     # Added after the split, for the planner of an arm with a gripper.
     "CollisionChecker._hold_grippers": (
-        "d949dd34d60be6aeafdc4b72fabffab4293807fcf111a91d6e8fd4ea15cd124c"
+        "a30877f865cc5a5e8910e4a08816e3057218bae8b92f18e41e0984305b78c1b0"
     ),
     "CollisionChecker._points_intersect": (
         "b3c416a92047a6c55db4ce97b2109183d15ae18a24bb7f056431ee5132814e8d"
