@@ -189,12 +189,13 @@ class _DynamicsMixin:
             dthetalist_trajectory,
             ddthetalist_trajectory,
         )
-        together = False
-        if num_points > 1:  # a single sample is faster on its own
-            try:
-                together = _in_one_pass(backend, dynamics, motion, gravity_vector, Ftip)
-            except Exception:
-                pass  # inputs it cannot read: the loop below warns per sample
+        try:
+            # A single sample is faster on its own.
+            together = num_points > 1 and _in_one_pass(
+                backend, dynamics, motion, gravity_vector, Ftip
+            )
+        except Exception:  # inputs it cannot read: the loop below warns per sample
+            together = False
         if together:
             torques_trajectory = np.empty((num_points, num_joints), dtype=np.float32)
             for first in range(0, num_points, rnea._BLOCK):

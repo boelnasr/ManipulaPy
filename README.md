@@ -511,6 +511,28 @@ python Examples/intermediate_examples/simulation_intermediate_demo.py   # [simul
 
 ---
 
+## What's new in v1.5.3
+
+The full release notes are in [CHANGELOG.md](CHANGELOG.md).
+
+**Check these before you update:**
+
+- **Panda with 7 joints** — a Franka Panda loads without its finger joint. Pass 7
+  joint values instead of 8, or load it with `tip_link="panda_leftfinger"`.
+- **Cameras** — `translation` and `rotation` are the camera's pose in the world, and
+  depth is in metres. Check `depth_threshold` and `eps` values that you tuned before.
+- **Self-collisions** — `joint_trajectory` returns a detour if the requested path
+  would collide with the robot itself, and logs a warning.
+
+**New:**
+
+- **Meshes from PyPI** — `pip install "ManipulaPy[meshes]"` installs the mesh files
+  of the bundled robots.
+- **Model self-check** — `robot.validate_physics(check_model=True)` compares the
+  computed kinematics and dynamics with references made from the URDF alone.
+- **Faster long trajectories on the CPU** — inverse dynamics about 95 to 100 times
+  and the self-collision check about 2 to 18 times, at 1,000 samples.
+
 ## What's new in v1.5.2
 
 The full release notes are in [CHANGELOG.md](CHANGELOG.md).
