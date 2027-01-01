@@ -138,8 +138,11 @@ class PerceptionIntermediateDemo:
         """Create the Vision (mono + stereo) and Perception systems."""
         self.logger.info("=== Setting up Vision and Perception ===")
         try:
+            # Must match the rendered view: fov is vertical, images are 640x480 px.
+            fov = 60.0  # deg
+            focal = 240.0 / np.tan(np.radians(fov / 2.0))  # px
             intrinsic = np.array(
-                [[525.0, 0, 320.0], [0, 525.0, 240.0], [0, 0, 1.0]], dtype=np.float32
+                [[focal, 0, 320.0], [0, focal, 240.0], [0, 0, 1.0]], dtype=np.float32
             )
             distortion = np.zeros(5, dtype=np.float32)
 
@@ -148,7 +151,7 @@ class PerceptionIntermediateDemo:
                     "name": name,
                     "translation": translation,
                     "rotation": [0, -90, 0],  # looking straight down
-                    "fov": 60,
+                    "fov": fov,
                     "near": 0.1,
                     "far": 5.0,
                     "intrinsic_matrix": intrinsic,
@@ -221,9 +224,8 @@ class PerceptionIntermediateDemo:
 
         Used as a YOLO-free fallback so the perception pipeline always has data
         to cluster, even without object-detection weights. Foreground (obstacle)
-        pixels are isolated relative to the background plane: PyBullet's depth
-        buffer is non-linear, so a scene-relative percentile cut is far more
-        robust than a fixed metric threshold.
+        pixels are isolated relative to the background plane with a
+        scene-relative percentile cut, so no metric threshold has to be tuned.
         """
         cfg = self.vision.cameras[0]
         K = cfg["intrinsic_matrix"]

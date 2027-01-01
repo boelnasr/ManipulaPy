@@ -89,11 +89,7 @@ For more control, configure your cameras explicitly:
        "fov": 60,                        # Field of view in degrees
        "near": 0.1,                      # Near clipping plane
        "far": 10.0,                      # Far clipping plane
-       "intrinsic_matrix": np.array([
-           [500, 0, 320],    # fx, 0, cx
-           [0, 500, 240],    # 0, fy, cy
-           [0, 0, 1]         # 0, 0, 1
-       ], dtype=np.float32),
+       # "intrinsic_matrix" is derived from "fov" when you leave it out
        "distortion_coeffs": np.zeros(5, dtype=np.float32),  # k1,k2,p1,p2,k3
        "use_opencv": False,              # Use PyBullet cameras
        "device_index": 0                 # Camera device index
@@ -231,7 +227,6 @@ Configure and manage multiple cameras simultaneously:
            "translation": [0, 0, 2.0],
            "rotation": [0, 90, 0],     # Look straight down
            "fov": 80,
-           "intrinsic_matrix": np.array([[400, 0, 320], [0, 400, 240], [0, 0, 1]], dtype=np.float32),
            "distortion_coeffs": np.zeros(5, dtype=np.float32)
        },
        {  # Side view camera
@@ -239,7 +234,6 @@ Configure and manage multiple cameras simultaneously:
            "translation": [1.0, 0, 0.5],
            "rotation": [0, 0, 90],     # Look sideways
            "fov": 60,
-           "intrinsic_matrix": np.array([[500, 0, 320], [0, 500, 240], [0, 0, 1]], dtype=np.float32),
            "distortion_coeffs": np.zeros(5, dtype=np.float32)
        }
    ]
