@@ -3102,13 +3102,11 @@ class TestCodeRabbitRoundTwo(unittest.TestCase):
         self.assertEqual(potential.shape, (4,))
         self.assertEqual(gradient.shape, (4, 3))
 
-    def test_trajectory_cpu_fallback_handles_zero_Tf_without_warnings(self) -> None:
-        """trajectory_cpu_fallback used to emit a numpy RuntimeWarning
-        ("invalid value encountered in divide") when called with Tf=0
-        because of `tau = t / Tf`. The GPU kernels were guarded against
-        N<=1 in earlier commits; the CPU fallback must apply the same
-        guard so that degenerate inputs return a sit-at-start trajectory
-        instead of NaN/Inf + a warning.
+    def test_trajectory_cpu_fallback_handles_single_point_without_warnings(
+        self,
+    ) -> None:
+        """N=1 sits at the start without a divide-by-zero RuntimeWarning.
+        An invalid Tf raises: see tests/test_trajectory_duration.py.
         """
         import warnings
         from ManipulaPy.cuda_kernels import trajectory_cpu_fallback
@@ -3118,16 +3116,6 @@ class TestCodeRabbitRoundTwo(unittest.TestCase):
 
         with warnings.catch_warnings():
             warnings.simplefilter("error", RuntimeWarning)
-            # Tf = 0 — used to divide by zero; must not warn now.
-            pos, vel, acc = trajectory_cpu_fallback(thetastart, thetaend, 0.0, 10, 3)
-            self.assertEqual(pos.shape, (10, 2))
-            np.testing.assert_array_equal(vel, np.zeros((10, 2), dtype=np.float32))
-            np.testing.assert_array_equal(acc, np.zeros((10, 2), dtype=np.float32))
-            # Every sample should sit at the start configuration.
-            for row in range(10):
-                np.testing.assert_allclose(pos[row], thetastart, rtol=1e-5)
-
-            # N = 1 — same degenerate-input handling.
             pos1, vel1, acc1 = trajectory_cpu_fallback(thetastart, thetaend, 1.0, 1, 5)
             self.assertEqual(pos1.shape, (1, 2))
             np.testing.assert_allclose(pos1[0], thetastart, rtol=1e-5)

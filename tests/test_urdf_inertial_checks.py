@@ -239,6 +239,40 @@ def test_simulation_has_the_mass_of_the_file(tmp_path, path):
         assert info[2] == (0, 0, 0)
 
 
+@pytest.mark.parametrize("path", ROBOTS)
+def test_simulation_adds_no_mass_to_fixed_frames(tmp_path, path):
+    """Every bundled frame without mass, such as Gen3's ``EndEffector_Link``."""
+    p = _pybullet()
+    from ManipulaPy.sim import Simulation
+
+    links = URDF.load(DATA / path, load_meshes=False)._links
+    client = p.connect(p.DIRECT)
+    try:
+        sim = Simulation(
+            str(_without_meshes(DATA / path, tmp_path)),
+            [(-1, 1)],
+            physics_client=client,
+        )
+        sim.setup_simulation()
+        ids = range(p.getNumJoints(sim.robot_id))
+        joints = [p.getJointInfo(sim.robot_id, i) for i in ids]
+        masses = {
+            j[12].decode(): p.getDynamicsInfo(sim.robot_id, j[0])[0]
+            for j in joints
+            if j[2] == p.JOINT_FIXED
+        }
+    finally:
+        p.disconnect(client)
+    empty = {
+        name: mass
+        for name, mass in masses.items()
+        if links[name].inertial is None or links[name].inertial.mass == 0
+    }
+    assert empty == dict.fromkeys(empty, 0.0)
+    if path == "kinova/gen3/gen3.urdf":
+        assert "EndEffector_Link" in empty
+
+
 @pytest.mark.parametrize(
     "path",
     [

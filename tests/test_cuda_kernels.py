@@ -817,23 +817,10 @@ class TestErrorHandling:
         thetastart = np.array([0.0, 0.1], dtype=np.float32)
         thetaend = np.array([1.0, 0.9], dtype=np.float32)
 
-        # Zero time creates division by zero, which should be handled
-        # The function might produce NaN or inf values, which is expected behavior
-        traj_pos, traj_vel, traj_acc = trajectory_cpu_fallback(
-            thetastart, thetaend, 0.0, 10, 3
-        )
+        with pytest.raises(ValueError, match="Tf must be a finite number > 0"):
+            trajectory_cpu_fallback(thetastart, thetaend, 0.0, 10, 3)
 
-        # With zero time, the results may contain NaN due to division by zero
-        # This is acceptable behavior - the function shouldn't crash
-        assert traj_pos.shape == (10, 2)
-        assert traj_vel.shape == (10, 2)
-        assert traj_acc.shape == (10, 2)
-
-        # The first position should still be the start position
-        if np.all(np.isfinite(traj_pos[0])):
-            np.testing.assert_allclose(traj_pos[0], thetastart, rtol=1e-5)
-
-        # Test with a very small but non-zero time instead
+        # A very small but non-zero time is valid
         traj_pos_small, traj_vel_small, traj_acc_small = trajectory_cpu_fallback(
             thetastart, thetaend, 1e-6, 10, 3
         )

@@ -118,7 +118,7 @@ PyBullet Integration
 
 .. automethod:: Vision.capture_image
 
-   Captures RGB and depth images from PyBullet cameras with automatic depth scaling.
+   Captures RGB and depth images from PyBullet cameras. Depth is in metres along the optical axis.
 
    **Parameters:**
    
@@ -136,7 +136,7 @@ PyBullet Integration
    3. Builds projection matrix from camera parameters
    4. Calls pb.getCameraImage() with computed matrices
    5. Processes RGBA to RGB conversion
-   6. Applies depth scaling: depth = near + (far - near) × normalized_depth
+   6. Linearizes the depth buffer: depth = far × near / (far - (far - near) × buffer); background reads ``far``
 
 ---
 
@@ -160,7 +160,7 @@ YOLO Integration
 
    2. **Bounding Box Extraction**: box.xyxy[0].tolist() coordinates
 
-   3. **Depth Analysis**: Median depth within bounding box region
+   3. **Depth Analysis**: Median depth within bounding box region, ignoring background (depth equal to the camera's ``far``)
 
    4. **3D Reprojection**: Camera intrinsics-based coordinate transformation
 
@@ -448,8 +448,8 @@ When no camera_configs provided, uses:
        "fov": 60,
        "near": 0.1,
        "far": 5.0,
-       "intrinsic_matrix": [[500, 0, 320],
-                           [0, 500, 240],
+       "intrinsic_matrix": [[415.69, 0, 320],  # derived from "fov"
+                           [0, 415.69, 240],
                            [0, 0, 1]],
        "distortion_coeffs": [0, 0, 0, 0, 0],
        "use_opencv": False,

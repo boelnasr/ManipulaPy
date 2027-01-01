@@ -167,7 +167,11 @@ class URDFParser:
             raise ValueError(f"Expected <robot> root element, got <{root.tag}>")
         if expanded_only and any(
             element.tag.startswith(
-                ("{http://www.ros.org/wiki/xacro}", "{http://ros.org/wiki/xacro}")
+                (
+                    "{http://www.ros.org/wiki/xacro}",
+                    "{http://ros.org/wiki/xacro}",
+                    "{http://wiki.ros.org/xacro}",
+                )
             )
             for element in root.iter()
         ):
