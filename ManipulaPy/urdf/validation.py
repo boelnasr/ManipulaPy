@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Set, Tuple
 
 import numpy as np
 
+from .resolver import MESH_HINT
+
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
@@ -953,7 +955,10 @@ def _check_meshes(
                 link.name,
                 code=f"missing_{kind}_mesh",
                 affects=_SIMULATION,
-                remediation="Check the filename, mesh directory and package mapping.",
+                remediation=(
+                    "Check the filename, mesh directory and package mapping. "
+                    f"{MESH_HINT}"
+                ),
             )
     return loaded
 

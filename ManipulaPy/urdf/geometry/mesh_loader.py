@@ -16,6 +16,8 @@ from typing import Optional, Tuple
 
 import numpy as np
 
+from ..resolver import MESH_HINT
+
 logger = logging.getLogger(__name__)
 
 
@@ -45,7 +47,7 @@ def load_mesh(filename: str, scale: Optional[np.ndarray] = None) -> Optional[Mes
     path = Path(filename)
 
     if not path.exists():
-        logger.warning(f"Mesh file not found: {filename}")
+        logger.warning(f"Mesh file not found: {filename}. {MESH_HINT}")
         return None
 
     suffix = path.suffix.lower()

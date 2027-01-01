@@ -1,0 +1,29 @@
+# The data package manipulapy-meshes. scripts/build_mesh_wheel.py copies this
+# folder and the mesh files into a temporary folder and builds the wheel there.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "manipulapy-meshes"
+version = "1.0.0"
+description = "Meshes of the robots that ManipulaPy bundles"
+readme = "README.md"
+license = "Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND Zlib"
+license-files = ["ManipulaPy/**/LICENSE*", "ManipulaPy/**/NOTICE*"]
+authors = [{ name = "Mohamed Aboelnasr" }]
+
+[project.urls]
+Repository = "https://github.com/boelnasr/ManipulaPy"
+"Licences and sources" = "https://github.com/boelnasr/ManipulaPy/blob/main/ManipulaPy/ManipulaPy_data/MANIFEST.md"
+
+[tool.setuptools]
+include-package-data = false
+
+# No __init__.py: the files join the ManipulaPy package that is installed.
+[tool.setuptools.packages.find]
+include = ["ManipulaPy*"]
+namespaces = true
+
+[tool.setuptools.package-data]
+"*" = ["*"]

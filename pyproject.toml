@@ -92,6 +92,9 @@ minimal = [
 # the NumPy 2.x runtime range used by ManipulaPy.
 simulation = ["pybullet>=3.2.5,<4.0"]
 urdf = ["trimesh>=3.9.14"]
+# The mesh files of the bundled robots, a data package of its own (about 55 MB),
+# so not in `all`. Built by scripts/build_mesh_wheel.py.
+meshes = ["manipulapy-meshes>=1.0,<2"]
 vision = [
     "opencv-python>=4.8.1.78",
     "ultralytics>=8.4.0",

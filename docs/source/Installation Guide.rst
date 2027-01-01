@@ -59,6 +59,9 @@ Optional extras
    * - ``[urdf]``
      - ``trimesh`` mesh loading for the native URDF backend
      - ``pip install "ManipulaPy[urdf]"``
+   * - ``[meshes]``
+     - Mesh files of the bundled robots (about 55 MB, licences differ per robot); without them, or a repository clone, no bundled robot can be shown, checked for collisions or simulated. Install them into the same environment as ManipulaPy itself: a ``--user`` install next to a system-wide ManipulaPy is not found
+     - ``pip install "ManipulaPy[meshes]"``
    * - ``[vision]``
      - OpenCV, Ultralytics (YOLO), and PyTorch
      - ``pip install "ManipulaPy[vision]"``
@@ -96,7 +99,7 @@ Optional extras
      - JAX compute backend, TPU build (Linux, Python 3.12+ only)
      - ``pip install "ManipulaPy[jax-tpu]"``
    * - ``[all]``
-     - All runtime extras, including CPU JAX
+     - All runtime extras, including CPU JAX; not the meshes
      - ``pip install "ManipulaPy[all]"``
    * - ``[minimal]``
      - Backwards-compatible pre-1.3.2 set (core + PyBullet)

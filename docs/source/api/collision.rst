@@ -82,9 +82,10 @@ Limitations
 - The check is only as good as the collision meshes of the URDF. A collision
   ``<origin>`` that the parser cannot read is replaced by the identity, with a
   logged warning. A cut-off OBJ file cannot be told from a complete one.
-- The PyPI package contains no meshes, so supply them yourself. In a source
-  checkout, all bundled robots load as they are; their collision meshes are STL
-  files, which need neither ``trimesh`` nor ``pycollada``.
+- The ManipulaPy package on PyPI contains no meshes. Install them with
+  ``pip install "ManipulaPy[meshes]"``. With them, or in a source checkout, all
+  bundled robots load as they are; their collision meshes are STL or OBJ files,
+  which need neither ``trimesh`` nor ``pycollada``.
 
 Reference
 ---------

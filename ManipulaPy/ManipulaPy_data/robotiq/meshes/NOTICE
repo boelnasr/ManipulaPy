@@ -1,0 +1,4 @@
+Converted by ManipulaPy: the files collision/robotiq_arg2f_85_*.stl are derived
+from the vendor's .dae files of the same name, as binary STL with every triangle,
+not simplified. The licence of this folder applies to them too. The .dae files are
+in the ManipulaPy repository.

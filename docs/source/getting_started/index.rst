@@ -73,6 +73,8 @@ If you want to contribute or modify the library:
 
      - ``[simulation]`` — PyBullet physics simulation
      - ``[urdf]`` — trimesh-based URDF mesh loading
+     - ``[meshes]`` — mesh files of the bundled robots, needed to simulate them
+       or check them for collisions without a repository clone
      - ``[vision]`` — OpenCV, Ultralytics/YOLO, PyTorch
      - ``[ml]`` — PyTorch + scikit-learn for learning-based components
      - ``[cuda]`` — CuPy 13.x (CUDA 12.x) for GPU acceleration

@@ -421,6 +421,7 @@ jobs:
               tests/test_bundled_robot_data.py tests/test_collision_model.py
               tests/test_collision_checker_geometry.py
               tests/test_strict_collision_model.py tests/test_urdf_inertial_checks.py
+              tests/test_mesh_messages.py
           - name: urdf-vision
             files: >-
               tests/test_urdf_accuracy.py tests/test_urdf_comparison.py
@@ -542,6 +543,18 @@ jobs:
           python scripts/check_sdist_tracked.py dist/*.tar.gz
           python -m pip install --no-deps dist/*.whl
           python -c "import ManipulaPy; print(ManipulaPy.__version__)"
+      - name: Build the mesh wheel and check both wheels in a clean environment
+        run: |
+          python scripts/build_mesh_wheel.py "$RUNNER_TEMP/meshes"
+          python -m venv "$RUNNER_TEMP/venv"
+          run="$RUNNER_TEMP/venv/bin/python"
+          "$run" -m pip install --require-hashes -r .github/requirements/build-check.txt
+          "$run" -m pip install --no-deps dist/*.whl
+          # From outside the checkout, which has the meshes.
+          cd "$RUNNER_TEMP"
+          "$run" "$GITHUB_WORKSPACE/scripts/check_mesh_install.py" --without
+          "$run" -m pip install --no-deps "$RUNNER_TEMP"/meshes/*.whl
+          "$run" "$GITHUB_WORKSPACE/scripts/check_mesh_install.py"
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

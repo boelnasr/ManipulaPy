@@ -12,6 +12,7 @@ These helpers put the data of the URDF file back and find the meshes.
 Copyright (c) 2025 Mohamed Aboelnasr
 """
 
+import logging
 import tempfile
 import xml.etree.ElementTree as ET  # nosec B405  # types only, never parses
 from pathlib import Path
@@ -20,8 +21,10 @@ from typing import Any, Dict, Optional, Union
 import numpy as np
 
 from .parser import URDFParser
-from .resolver import PackageResolver
+from .resolver import MESH_HINT, PackageResolver
 from .types import Inertial, JointMimic
+
+logger = logging.getLogger(__name__)
 
 
 def find_file(
@@ -61,6 +64,19 @@ def load_urdf(p: Any, filename: Union[str, Path], *args: Any, **kwargs: Any) -> 
     Returns:
         Body id of the loaded robot.
     """
+    try:
+        return _load_urdf(p, filename, *args, **kwargs)
+    except Exception:
+        # PyBullet only says "Cannot load URDF file."
+        logger.warning(
+            "PyBullet could not load %r. If mesh files are missing: %s",
+            str(filename),
+            MESH_HINT,
+        )
+        raise
+
+
+def _load_urdf(p: Any, filename: Union[str, Path], *args: Any, **kwargs: Any) -> int:
     path = Path(filename).resolve()
     root = _read(path, path.parent)
     meshes = [] if root is None else root.findall(".//mesh")
