@@ -5,7 +5,9 @@
 import time
 from typing import Any, Callable, Optional, Tuple
 
+from ..collision import _BLOCK
 from ..motion_planner import MotionPlan, PlanningError, plan_motion
+from ..potential_field.collision import _checks_together
 from . import _kernels as _runtime
 from ._host import host_compute
 from ._kernels import List, np
@@ -47,6 +49,25 @@ def _resample(plan: MotionPlan, N: int, Tf: float) -> _Motion:
     accelerations = (2 * c2 + 6 * c3 * u) / h
     rate = times[-1] / Tf
     return positions, velocities * rate, accelerations * rate**2
+
+
+def _colliding_samples(checker: Any, positions: np.ndarray) -> List[int]:
+    """Indices of the (N, n) ``positions`` that ``checker`` reports."""
+    if _checks_together(checker):
+        return np.flatnonzero(checker._colliding(positions)).tolist()
+    return [i for i, step in enumerate(positions) if checker.check_collision(step)]
+
+
+def _all_free(checker: Any, positions: np.ndarray) -> bool:
+    """Whether ``checker`` reports none of the (N, n) ``positions``."""
+    if _checks_together(checker):
+        # In blocks: a rejected detour needs no further samples.
+        return not any(
+            checker._colliding(positions[start : start + _BLOCK]).any()
+            for start in range(0, len(positions), _BLOCK)
+        )
+    # One at a time, up to the first that collides.
+    return not any(checker.check_collision(q) for q in positions)
 
 
 def _chords_are_free(
@@ -106,7 +127,7 @@ def _find_detour(
         np.clip(positions, *limits.T.astype(np.float32), out=positions)
         positions[[0, -1]] = requested[[0, -1]]
         # The planner has checked its own samples, not these.
-        if all(map(is_free, positions)) and _chords_are_free(is_free, positions):
+        if _all_free(checker, positions) and _chords_are_free(is_free, positions):
             return (positions, velocities, accelerations), ""
     return None, f"no detour stayed free with {N} samples"
 
@@ -156,11 +177,7 @@ class _CollisionMixin:
         # The checker and the planner are host NumPy code: cross over once.
         positions = backend.to_numpy(traj_pos)
         with host_compute(backend):
-            colliding = [
-                i
-                for i, step in enumerate(positions)
-                if self.collision_checker.check_collision(step)
-            ]
+            colliding = _colliding_samples(self.collision_checker, positions)
             if not colliding:
                 return traj_pos, traj_vel, traj_acc
             start = colliding[0] == 0

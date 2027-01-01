@@ -55,6 +55,7 @@ __all__ = ["Box", "CollisionModel", "ConvexMesh", "Cylinder", "Sphere"]
 
 _TOLERANCE = 1e-9  # m: closer to the margin than this counts as collision
 _MAX_ITERATIONS = 100  # of GJK; reaching it counts as collision
+_BLOCK = 256  # configurations placed at once, which bounds the memory
 _RIGID_TOLERANCE = 1e-6  # largest error of a rotation matrix
 _CORNERS = np.array(list(itertools.product((-0.5, 0.5), repeat=3)))
 # Directions and angles that turn a sphere or a cylinder into corner points.
@@ -486,32 +487,49 @@ class CollisionModel:
         return [self._pair_names[index] for index in self._collisions(q)]
 
     def _link_frames(self, q: np.ndarray) -> dict:
-        """Pose of every link in the root link frame at ``q``."""
-        values = dict(zip(self._moving, self._A @ q + self._b))
+        """Pose of every link in the root link frame at ``q``, (n,) or (N, n).
+
+        A pose is (4, 4), or (N, 4, 4) for a link that the N configurations move.
+        """
+        values = dict(zip(self._moving, (q @ self._A.T + self._b).T))
         links = {root: np.eye(4) for root in self._roots}
         for joint in self._chain:  # our own FK: URDF.link_fk stores q
-            pose = joint.get_child_pose(values.get(joint.name))
+            if q.ndim == 2 and joint.is_actuated:
+                pose = joint.get_child_poses_batch(values[joint.name])
+            else:
+                pose = joint.get_child_pose(values.get(joint.name))
             links[joint.child] = links[joint.parent] @ pose
         return links
 
-    def _collisions(self, q: np.ndarray) -> Iterator[int]:
-        """Indices of the colliding pairs, each once, found one at a time."""
-        q = np.asarray(q, dtype=np.float64)
-        if q.shape != (self._n,) or not np.isfinite(q).all():
-            raise ValueError(f"q must be {self._n} finite values, got {q}")
-        links = self._link_frames(q)
-        frames = np.stack([np.eye(4)] + [links[name] for name in self._frames[1:]])
-        world = frames[self._frame_of] @ self._local
-        centers = np.einsum("nij,nj->ni", world[:, :3, :3], self._centers)
-        centers += world[:, :3, 3]
-        first, second = self._pairs[:, 0], self._pairs[:, 1]
-        apart = np.linalg.norm(centers[first] - centers[second], axis=1)
-        reach = self._radii[first] + self._radii[second] + self._margin + _TOLERANCE
+    def _place(self, q: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The shapes at ``q``, and which pairs their bounding spheres leave.
 
+        For q (..., n): poses (..., shapes, 4, 4), sphere centres
+        (..., shapes, 3) and a (..., pairs) mask of the pairs for GJK.
+        """
+        links = self._link_frames(q)
+        frames = [np.eye(4)] + [links[name] for name in self._frames[1:]]
+        if q.ndim == 2:  # not for one q: it would slow down every single check
+            frames = [np.broadcast_to(T, (len(q), 4, 4)) for T in frames]
+        frames = np.stack(frames, axis=-3)
+        world = frames[..., self._frame_of, :, :] @ self._local
+        centers = np.einsum("...nij,nj->...ni", world[..., :3, :3], self._centers)
+        centers += world[..., :3, 3]
+        first, second = self._pairs[:, 0], self._pairs[:, 1]
+        apart = np.linalg.norm(
+            centers[..., first, :] - centers[..., second, :], axis=-1
+        )
+        reach = self._radii[first] + self._radii[second] + self._margin + _TOLERANCE
+        # "not apart > reach" keeps a NaN distance for GJK to block.
+        return world, centers, ~(apart > reach)
+
+    def _narrow(
+        self, world: np.ndarray, centers: np.ndarray, near: np.ndarray
+    ) -> Iterator[int]:
+        """The exact check of one configuration's remaining pairs, see _place."""
         supports: dict = {}
         found = set()
-        # "not apart > reach" keeps a NaN distance for GJK to block.
-        for i, j, pair in self._pairs[~(apart > reach)].tolist():
+        for i, j, pair in self._pairs[near].tolist():
             if pair in found:
                 continue
             for index in (i, j):
@@ -522,6 +540,38 @@ class CollisionModel:
             if not _separated(supports[i], supports[j], start, gap):
                 found.add(pair)
                 yield pair
+
+    def _checked(self, q: np.ndarray) -> np.ndarray:
+        """``q`` as float64, if it is one configuration of finite values."""
+        q = np.asarray(q, dtype=np.float64)
+        if q.shape != (self._n,) or not np.isfinite(q).all():
+            raise ValueError(f"q must be {self._n} finite values, got {q}")
+        return q
+
+    def _collisions(self, q: np.ndarray) -> Iterator[int]:
+        """Indices of the colliding pairs, each once, found one at a time."""
+        yield from self._narrow(*self._place(self._checked(q)))
+
+    def _blocked(self, configurations: np.ndarray) -> np.ndarray:
+        """``not is_valid(q)`` for each row of the (N, n) ``configurations``.
+
+        Raises:
+            ValueError: As ``is_valid``, for the first row that it would reject.
+        """
+        q = np.asarray(configurations)
+        if q.ndim != 2 or q.shape[1] != self._n:
+            raise ValueError(f"q must be (N, {self._n}) values, got shape {q.shape}")
+        finite = np.isfinite(q).all(axis=1)
+        if not finite.all():
+            self._checked(q[np.argmin(finite)])
+        blocked = np.zeros(len(q), dtype=bool)
+        for start in range(0, len(q), _BLOCK):
+            block = q[start : start + _BLOCK].astype(np.float64, copy=False)
+            world, centers, near = self._place(block)
+            for row in np.flatnonzero(near.any(axis=1)):
+                pairs = self._narrow(world[row], centers[row], near[row])
+                blocked[start + row] = next(pairs, None) is not None
+        return blocked
 
 
 class _LoadedModel(CollisionModel):

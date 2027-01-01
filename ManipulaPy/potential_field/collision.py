@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 from scipy.spatial import ConvexHull
 
 from ..backend import get_backend
-from ..collision import CollisionModel, _CannotModel
+from ..collision import _BLOCK, CollisionModel, _CannotModel
 from ..urdf import URDF
 from ..urdf.core import URDF as _NativeURDF
 from .adjacency import build_link_adjacency
@@ -404,6 +404,43 @@ class CollisionChecker:
                 return True
         return False
 
+    def _colliding(self, configurations: Any) -> NDArray[np.bool_]:
+        """``check_collision`` of each row of ``configurations`` (N, n), at once.
+
+        ``self.robot`` is left as that loop over the rows would leave it.
+        """
+        configurations = _to_host_numpy(get_backend(), configurations)
+        held = getattr(self, "_held", None)
+        model, states, columns = held or (getattr(self, "_model", None), None, None)
+        # The loop also raises what the check raises, at the sample that does.
+        if (
+            model is None
+            or configurations.dtype.kind not in "fiu"
+            or configurations.ndim != 2
+            or configurations.shape[1]
+            != (self.robot.num_actuated_joints if held is None else len(columns))
+            or not np.isfinite(configurations).all()
+        ):
+            return np.array(
+                [self.check_collision(q) for q in configurations], dtype=bool
+            )
+        if held is None:
+            blocked = model._blocked(configurations)
+            if len(configurations):
+                self.robot.update_cfg(configurations[-1])
+            return blocked
+        blocked = np.zeros(len(configurations), dtype=bool)
+        for start in range(0, len(configurations), _BLOCK):
+            rows = np.arange(start, min(start + _BLOCK, len(configurations)))
+            # As all() does there: a blocked pose needs no further state.
+            for state in states:
+                full = np.tile(state, (len(rows), 1))
+                full[:, columns] = configurations[rows]
+                hits = model._blocked(full)
+                blocked[rows[hits]] = True
+                rows = rows[~hits]
+        return blocked
+
     def _points_intersect(
         self, pts_a: NDArray[np.float64], pts_b: NDArray[np.float64]
     ) -> bool:
@@ -445,3 +482,19 @@ class CollisionChecker:
             bool: True if hulls potentially intersect
         """
         return self._points_intersect(hull1.points, hull2.points)
+
+
+_CHECK_COLLISION = CollisionChecker.check_collision
+
+
+def _checks_together(checker: Any) -> bool:
+    """Whether ``checker._colliding`` gives the answers of its check_collision.
+
+    Not for a subclass, a stand-in or a replaced method: those are asked one
+    sample at a time. So is a checker without a model, which gains nothing.
+    """
+    return (
+        type(checker) is CollisionChecker
+        and checker.check_collision == _CHECK_COLLISION.__get__(checker)
+        and getattr(checker, "_model", None) is not None
+    )
