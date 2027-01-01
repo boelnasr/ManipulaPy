@@ -100,7 +100,8 @@ _BASE_MOVED_METHOD_HASHES = {
     "inverse_dynamics_trajectory": "4eb8bc6e1fa3b7a7226df1ccf2d6f9b65babcc9a061a26d2dfaaca9f5f2aced0",
     # Changed after the split: replaces a colliding trajectory by a detour,
     # called from joint_trajectory and no longer from its CPU and GPU paths.
-    "_apply_collision_avoidance_cpu": "874c3dde89ed5b1350199167ba5e6daa151801f18babfe2cc0d77779ee8d5c81",
+    # The samples of a plain CollisionChecker are now checked together.
+    "_apply_collision_avoidance_cpu": "65cfa66bebb0f769bf012af8b8a83eea322358bd1288588c236cc55213ba1252",
     "_apply_collision_avoidance_gpu": "62a926e8549b3ecd262619e967d58fed7e26ab62b9188bbdcb9f604b8cc19020",
     # Changed after the split: one nudge step without a collision checker and for
     # the start.

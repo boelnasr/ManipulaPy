@@ -78,6 +78,10 @@ _BASE_CALLABLE_HASHES = {
     "CollisionChecker._hold_grippers": (
         "8df2abb061f27a92703c2e26a74de469cfc507c13bc599f95b7fdf04ab0ebb84"
     ),
+    # Added after the split: check_collision for all samples of a trajectory.
+    "CollisionChecker._colliding": (
+        "4f2c282f6b9ac34b769145f2cef4ec728e08bc6b3a0f5338e1d73b9256122bd1"
+    ),
     "CollisionChecker._points_intersect": (
         "b3c416a92047a6c55db4ce97b2109183d15ae18a24bb7f056431ee5132814e8d"
     ),
@@ -138,6 +142,7 @@ def test_s7_preserves_namespace_and_descriptor_surfaces():
         "compute_repulsive_potential",
     }
     assert {name for name in vars(CollisionChecker) if not name.startswith("__")} == {
+        "_colliding",
         "_create_convex_hulls",
         "_hold_grippers",
         "_hulls_intersect",

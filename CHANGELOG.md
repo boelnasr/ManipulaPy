@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **numba 0.68 is supported.** The bound is now `numba>=0.60,<0.69`.
+- The self-collision check of a joint trajectory takes all samples together: 2 to 19
+  times faster at 1,000 samples (UR5, iiwa14, Panda, xArm6 on the CPU).
 - **A Franka Panda loads with 7 joints, not 8.** The default tip is now `panda_hand`
   instead of `panda_leftfinger`: the chain stops where a gripper begins. Scripts that pass
   8 joint values, limits or gains to a default Panda model must pass 7. Grippers on
