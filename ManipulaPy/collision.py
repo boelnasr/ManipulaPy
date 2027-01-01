@@ -49,6 +49,7 @@ from scipy.spatial import ConvexHull, QhullError
 from .urdf import URDF
 from .urdf import types as urdf_types
 from .urdf.geometry.mesh_loader import load_mesh
+from .urdf.resolver import MESH_HINT
 
 __all__ = ["Box", "CollisionModel", "ConvexMesh", "Cylinder", "Sphere"]
 
@@ -765,16 +766,16 @@ def _mesh_points(
     if mesh.filename.startswith("package://"):
         raise _CannotModel(
             f"{what}: unresolved package path; give URDF.load, or CollisionModel "
-            "with a URDF path, the mesh_dir that holds the package"
+            f"with a URDF path, the mesh_dir that holds the package. {MESH_HINT}"
         )
     # The parser leaves a name it cannot find as it is; never read it from the CWD.
     if mesh.filename and not path.is_absolute():
         raise _CannotModel(
             f"{what}: relative path: not found from the URDF folder, leaves it "
-            "with '..', or the URDF was loaded with a relative mesh_dir"
+            f"with '..', or the URDF was loaded with a relative mesh_dir. {MESH_HINT}"
         )
     if not mesh.filename or not path.is_file():
-        raise _CannotModel(f"{what}: file not found")
+        raise _CannotModel(f"{what}: file not found. {MESH_HINT}")
     if path.suffix.lower() == ".stl":
         # load_mesh returns part of a cut-off ASCII file without complaint.
         data = path.read_bytes()

@@ -62,6 +62,9 @@ setup(
         'urdf': [
             'trimesh>=3.9.14',
         ],
+        'meshes': [
+            'manipulapy-meshes>=1.0,<2',
+        ],
         'vision': [
             'opencv-python>=4.8.1.78',
             'ultralytics>=8.4.0',

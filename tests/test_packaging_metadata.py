@@ -41,6 +41,19 @@ def test_accelerators_remain_optional_and_only_jax_tpu_installs_tpu_jax() -> Non
     )
 
 
+def test_meshes_are_an_extra_of_their_own() -> None:
+    """About 55 MB: only who asks for the meshes gets them."""
+    extras = _project_metadata()["optional-dependencies"]
+
+    assert extras["meshes"] == ["manipulapy-meshes>=1.0,<2"]
+    assert all(
+        "manipulapy-meshes" not in dependency.lower()
+        for name, requirements in extras.items()
+        if name != "meshes"
+        for dependency in requirements
+    )
+
+
 # Oldest Python each JAX floor used in the extras supports (its requires-python).
 # A new JAX floor must be recorded here before the test below accepts it.
 _JAX_FLOOR_MIN_PYTHON = {"0.6.0": 10, "0.11.2": 12}

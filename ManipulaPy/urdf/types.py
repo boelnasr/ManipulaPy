@@ -17,6 +17,8 @@ from typing import List, Optional, Tuple, Union
 import numpy as np
 import logging
 
+from .resolver import MESH_HINT
+
 logger = logging.getLogger(__name__)
 
 
@@ -391,11 +393,12 @@ class Mesh:
         if self.filename.startswith("package://"):
             logger.warning(
                 f"Mesh has unresolved package URI: {self.filename!r}. "
-                "Configure PackageResolver.add_package(name, path) before loading meshes."
+                "Configure PackageResolver.add_package(name, path) before loading meshes. "
+                f"{MESH_HINT}"
             )
             return
         if not Path(self.filename).is_file():
-            logger.warning(f"Mesh file not found: {self.filename!r}")
+            logger.warning(f"Mesh file not found: {self.filename!r}. {MESH_HINT}")
             return
         try:
             import trimesh
