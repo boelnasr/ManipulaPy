@@ -101,7 +101,7 @@ def test_time_scaling_stays_jax_traceable(scaling):
 @pytest.mark.parametrize("scaling", [CubicTimeScaling, QuinticTimeScaling])
 def test_time_scaling_stays_torch_differentiable(scaling, recwarn):
     torch = pytest.importorskip("torch")
-    if not isinstance(getattr(torch, "Tensor", None), type):
+    if isinstance(getattr(torch, "_name", None), str):
         pytest.skip("torch is a conftest stand-in")
     Tf = torch.tensor(2.0, requires_grad=True)
     scaling(Tf, torch.tensor(1.0)).backward()
