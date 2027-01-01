@@ -419,6 +419,7 @@ jobs:
           - name: robot-models
             files: >-
               tests/test_bundled_robot_data.py tests/test_collision_model.py
+              tests/test_collision_checker_geometry.py
               tests/test_strict_collision_model.py tests/test_urdf_inertial_checks.py
           - name: urdf-vision
             files: >-
