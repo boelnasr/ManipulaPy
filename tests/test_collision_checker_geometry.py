@@ -648,11 +648,25 @@ def test_other_partial_chains_are_not_checked(name, tip, caplog):
     assert "Collision checking is OFF" in caplog.text
 
 
-def test_other_limits_than_the_default_chain_are_not_checked(caplog):
+def test_narrowed_joint_limits_keep_the_check():
     _, limits = _arm_planner("panda")
-    narrowed = limits.copy()
-    narrowed[0] = (-1.0, 1.0)
-    planner, _ = _arm_planner("panda", limits=narrowed)
+    planner, _ = _arm_planner("panda", limits=limits * 0.9)
+    assert planner.collision_checker.check_collision(OPEN_FINGERS_HIT) is True
+
+
+def test_another_arm_with_as_many_joints_is_not_checked(caplog):
+    from ManipulaPy.path_planning import OptimizedTrajectoryPlanning
+    from ManipulaPy.urdf_processor import URDFToSerialManipulator
+
+    other = URDFToSerialManipulator(get_robot_urdf("iiwa14"))
+    _, limits = _arm_planner("panda")
+    planner = OptimizedTrajectoryPlanning(
+        other.serial_manipulator,
+        get_robot_urdf("panda"),
+        other.dynamics,
+        limits,
+        use_cuda=False,
+    )
     assert planner.collision_checker is None
     assert "Collision checking is OFF" in caplog.text
 

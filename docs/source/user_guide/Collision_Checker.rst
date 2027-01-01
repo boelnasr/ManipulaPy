@@ -155,10 +155,10 @@ either. **Positions in between are not checked.** Links that only the gripper
 moves against each other are not checked either. The planner's
 ``collision_checker.check_collision`` then takes the arm joints only.
 
-This needs the planner's ``joint_limits`` to be the URDF's limits of those
-joints, and only gripper joints to be left out (see
-:attr:`~ManipulaPy.urdf.URDF.end_effector_link`). With narrowed limits, or any
-other partial chain, collision checking is OFF and the planner logs a warning.
+This needs the planner's ``serial_manipulator`` to have the joint axes of the
+URDF's default chain, and only gripper joints to be left out (see
+:attr:`~ManipulaPy.urdf.URDF.end_effector_link`). For any other partial chain
+collision checking is OFF and the planner logs a warning.
 
 Custom mesh precision
 ~~~~~~~~~~~~~~~~~~~~~

@@ -265,13 +265,15 @@ class OptimizedTrajectoryPlanning(
         if (
             isinstance(urdf_joints, int)
             and urdf_joints != len(joint_limits)
-            and not self.collision_checker._hold_grippers(self.joint_limits)
+            and not self.collision_checker._hold_grippers(
+                getattr(serial_manipulator, "S_list", None)
+            )
         ):
             _runtime.logger.warning(
                 "Collision checking is OFF: the planner has %d joints, the URDF has "
                 "%d. ManipulaPy.collision.CollisionModel checks a chosen set of joints. "
-                "An arm without its gripper is checked only if the joint limits are "
-                "those of the URDF.",
+                "An arm without its gripper is checked only if it is the default "
+                "chain of the URDF.",
                 len(joint_limits),
                 urdf_joints,
             )

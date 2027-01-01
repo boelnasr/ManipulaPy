@@ -136,11 +136,11 @@ class CollisionChecker:
             self._model = None
             self.convex_hulls = self._create_convex_hulls()
 
-    def _hold_grippers(self, joint_limits: NDArray[np.float64]) -> bool:
+    def _hold_grippers(self, screw_axes: Any) -> bool:
         """Check the arm alone from now on, with its grippers closed and open.
 
-        This needs ``joint_limits`` (n, 2), rad or m, to be those of the joints
-        on the URDF's default chain, and every other actuated joint to work a
+        This needs ``screw_axes`` (6, n), in the base frame, to be those of the
+        URDF's default chain, and every other actuated joint to work a
         gripper (see ``URDF.end_effector_link``). Then ``check_collision``
         takes the n arm values, and a pose collides if it does with the
         grippers at either end of their range. Positions between the ends are
@@ -150,16 +150,18 @@ class CollisionChecker:
             Whether that is so. If not, nothing changes.
         """
         robot = self.robot
-        if self._model is None:
+        if self._model is None or screw_axes is None:
             return False
         try:
             tip = robot._default_end_effector(warn=False).name
-            arm = robot._actuated_chain(tip, allow_mimic=True)
+            arm = robot._actuated_chain(tip)
+            own = robot.extract_screw_axes(tip)["S_list"]
         except ValueError:
             return False
-        limits = np.array([robot._joint_limit(joint) for joint in arm])
-        if limits.shape != joint_limits.shape or not np.allclose(
-            limits, joint_limits, rtol=0, atol=1e-6
+        # The axes tell which arm it is. Its limits do not: users narrow them.
+        screw_axes = _to_host_numpy(get_backend(), screw_axes)
+        if own.shape != screw_axes.shape or not np.allclose(
+            own, screw_axes, rtol=0, atol=1e-5
         ):
             return False
         names = robot.actuated_joint_names
