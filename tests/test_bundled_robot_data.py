@@ -54,6 +54,15 @@ JACO_EFFORT_NM = {
     "kinova/jaco/jaco_7dof.urdf": [40, 80, 40, 40, 20, 20, 20],
 }
 
+# Maximum joint torques in Nm, KUKA LBR iiwa brochure (see MANIFEST.md).
+IIWA7_EFFORT_NM = [176, 176, 110, 110, 110, 40, 40]
+IIWA14_EFFORT_NM = [320, 320, 176, 176, 110, 40, 40]
+IIWA_EFFORT_NM = {
+    "kuka_iiwa/iiwa7/iiwa7.urdf": IIWA7_EFFORT_NM,
+    "kuka_iiwa/iiwa14/iiwa14.urdf": IIWA14_EFFORT_NM,
+    "kuka_iiwa/iiwa14/lbr_iiwa_14_r820.urdf": IIWA14_EFFORT_NM,
+}
+
 ROBOTS = sorted(
     p.relative_to(DATA).as_posix()
     for p in DATA.rglob("*.urdf")
@@ -288,6 +297,12 @@ def test_joint_limits_match_vendor(path):
 def test_jaco_effort_limits_match_kinova(path):
     got = [float(j.find("limit").get("effort")) for j in _moving_joints(path)]
     assert got == JACO_EFFORT_NM[path]
+
+
+@pytest.mark.parametrize("path", sorted(IIWA_EFFORT_NM))
+def test_iiwa_effort_limits_match_kuka(path):
+    got = [float(j.find("limit").get("effort")) for j in _moving_joints(path)]
+    assert got == IIWA_EFFORT_NM[path]
 
 
 @pytest.mark.parametrize("path", sorted(JACO_EFFORT_NM))
