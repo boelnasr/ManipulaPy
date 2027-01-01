@@ -37,10 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The package contains the licence texts of the vendor files that the robot data comes
   from. Building it from source needs setuptools 77.0.3 or newer.
 - **numba 0.68 is supported.** The bound is now `numba>=0.60,<0.69`.
-- The self-collision check of a joint trajectory takes all samples together: about 2 to
-  19 times faster at 1,000 samples (UR5, iiwa14, Panda, xArm6 on the CPU).
-- `inverse_dynamics_trajectory` computes a `ManipulatorDynamics` in blocks on NumPy
-  (also under CuPy): about 95 to 100 times faster at 1,000 samples (same robots).
+- **Long trajectories are faster on the CPU** (measured with 1,000 samples on UR5,
+  iiwa14, Panda and xArm6): `inverse_dynamics_trajectory` about 95 to 100 times on the
+  NumPy and CuPy backends, and the self-collision check in `joint_trajectory` about 2 to
+  18 times. The results are the same.
 - **A Franka Panda loads with 7 joints, not 8.** The default tip is now `panda_hand`
   instead of `panda_leftfinger`: the chain stops where a gripper begins. Scripts that pass
   8 joint values, limits or gains to a default Panda model must pass 7. Grippers on
