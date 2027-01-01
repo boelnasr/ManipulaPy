@@ -1,5 +1,6 @@
 """CollisionChecker must see the collision geometry of a real URDF."""
 
+import importlib
 import logging
 import shutil
 import struct
@@ -10,6 +11,8 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
+from ManipulaPy import cuda_kernels
+from ManipulaPy.backend import use_backend
 from ManipulaPy.collision import CollisionModel
 from ManipulaPy.ManipulaPy_data import get_robot_urdf
 from ManipulaPy.potential_field import CollisionChecker
@@ -266,8 +269,201 @@ def ur5_planner():
     )
 
 
+# UR5 configurations (rad) that are free, with a straight path that collides.
+FREE_START = [-0.1, -1.3, 2.0, 2.2, -2.1, 0.1]
+FREE_GOAL = [-1.6, -0.5, 1.2, 1.1, -1.6, -0.8]
+KEYS = ("positions", "velocities", "accelerations")
+# Not an attribute of ManipulaPy.planning: the package drops its submodules.
+HOST = importlib.import_module("ManipulaPy.planning.collision_host")
+
+
+def _warnings(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def _without_check(planner, *args):
+    """The requested trajectory, which the planner returns without a checker."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(planner, "collision_checker", None)
+        return planner.joint_trajectory(*args)
+
+
+def _collides(planner, positions):
+    return any(planner.collision_checker.check_collision(q) for q in positions)
+
+
+def _assert_same(result, expected):
+    for key in KEYS:
+        np.testing.assert_array_equal(result[key], expected[key])
+
+
+def _assert_detour(planner, result, requested, Tf):
+    """A free motion between the same ends, at rest there and consistent."""
+    positions, velocities, accelerations = (np.asarray(result[k]) for k in KEYS)
+    for key, value in zip(KEYS, (positions, velocities, accelerations)):
+        assert value.shape == requested[key].shape and value.dtype == np.float32
+    assert not _collides(planner, positions)
+    np.testing.assert_array_equal(positions[[0, -1]], requested["positions"][[0, -1]])
+    np.testing.assert_array_equal(velocities[[0, -1]], 0.0)
+
+    dt = Tf / (len(positions) - 1)
+    speed = np.abs(velocities).max()
+    np.testing.assert_allclose(
+        np.gradient(positions.astype(float), dt, axis=0),
+        velocities,
+        atol=0.03 * speed,
+    )
+    # Accelerations jump, so compare their integral with the velocities.
+    gained = np.cumsum((accelerations[1:] + accelerations[:-1]) * dt / 2, axis=0)
+    np.testing.assert_allclose(gained, velocities[1:], atol=0.03 * speed)
+
+
+@pytest.mark.parametrize("method", [3, 5])
+def test_joint_trajectory_goes_around_a_self_collision(ur5_planner, caplog, method):
+    args = (FREE_START, FREE_GOAL, 4.0, 1000, method)
+    requested = _without_check(ur5_planner, *args)
+    assert _collides(ur5_planner, requested["positions"])
+
+    with caplog.at_level(logging.WARNING):
+        result = ur5_planner.joint_trajectory(*args)
+
+    _assert_detour(ur5_planner, result, requested, 4.0)
+    (warning,) = _warnings(caplog)
+    fastest = [np.abs(r["velocities"]).max() for r in (result, requested)]
+    for part in ("detour", *(f"{speed:.3g} rad/s" for speed in fastest)):
+        assert part in warning
+    _assert_same(ur5_planner.joint_trajectory(*args), result)
+
+
+def test_free_path_is_returned_without_a_search(ur5_planner, monkeypatch, caplog):
+    args = (FREE_START, np.add(FREE_START, 0.1), 2.0, 50, 5)
+    requested = _without_check(ur5_planner, *args)
+    monkeypatch.setattr(
+        HOST,
+        "plan_motion",
+        MagicMock(side_effect=AssertionError("searched")),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        result = ur5_planner.joint_trajectory(*args)
+
+    _assert_same(result, requested)
+    assert not _warnings(caplog)
+
+
+@pytest.mark.parametrize("N", [1, 2])
+@pytest.mark.parametrize("start", [FREE_START, COLLIDING["ur5"]])
+def test_one_or_two_samples_are_returned_as_requested(ur5_planner, N, start):
+    args = (start, FREE_GOAL, 2.0, N, 5)
+    requested = _without_check(ur5_planner, *args)
+
+    _assert_same(ur5_planner.joint_trajectory(*args), requested)
+
+
+def _assert_unchanged(planner, caplog, reason, N=50):
+    args = (FREE_START, FREE_GOAL, 4.0, N, 5)
+    requested = _without_check(planner, *args)
+    with caplog.at_level(logging.WARNING):
+        result = planner.joint_trajectory(*args)
+
+    _assert_same(result, requested)
+    (warning,) = _warnings(caplog)
+    assert "returned unchanged" in warning and reason in warning
+
+
+def test_too_few_samples_for_a_detour(ur5_planner, caplog):
+    _assert_unchanged(ur5_planner, caplog, "3 samples", N=3)
+
+
+def test_no_path_within_the_time_limit(ur5_planner, monkeypatch, caplog):
+    monkeypatch.setattr(HOST, "_REPAIR_TIMEOUT", 1e-9)
+
+    _assert_unchanged(ur5_planner, caplog, "timeout")
+
+
+def test_joint_limits_that_are_not_finite(ur5_planner, monkeypatch, caplog):
+    monkeypatch.setattr(ur5_planner, "joint_limits", np.array([[-np.inf, np.inf]] * 6))
+
+    _assert_unchanged(ur5_planner, caplog, "joint limits are not finite")
+
+
+def _breaks_after(planner, calls):
+    """A checker that works for ``calls`` calls and then raises."""
+    real = planner.collision_checker
+    checker = MagicMock()
+    checker.check_collision.side_effect = [
+        real.check_collision(q)
+        for q in _without_check(planner, FREE_START, FREE_GOAL, 4.0, calls, 5)[
+            "positions"
+        ]
+    ] + [RuntimeError("broken checker")]
+    return checker
+
+
+def test_checker_exception_in_the_search_is_raised(ur5_planner, monkeypatch):
+    monkeypatch.setattr(
+        ur5_planner, "collision_checker", _breaks_after(ur5_planner, 50)
+    )
+
+    with pytest.raises(RuntimeError, match="broken checker"):
+        ur5_planner.joint_trajectory(FREE_START, FREE_GOAL, 4.0, 50, 5)
+
+
+def _is_installed(name):
+    try:
+        return isinstance(__import__(name), types.ModuleType)
+    except ImportError:
+        return False
+
+
+# Only the installed ones: hosted CI fails a skip for a missing dependency.
+@pytest.mark.parametrize(
+    "name", ["numpy", *filter(_is_installed, ["torch", "jax", "cupy"])]
+)
+def test_detour_is_the_same_on_every_backend(ur5_planner, name):
+    args = (FREE_START, FREE_GOAL, 4.0, 200, 5)
+    expected = ur5_planner.joint_trajectory(*args)
+
+    with use_backend(name) as backend:
+        requested = _without_check(ur5_planner, *args)
+        result = ur5_planner.joint_trajectory(*args)
+        for key in KEYS:
+            assert type(result[key]) is type(requested[key])
+            assert result[key].dtype == requested[key].dtype
+        host = {key: backend.to_numpy(result[key]) for key in KEYS}
+
+    _assert_same(host, expected)
+
+
+@pytest.mark.skipif(
+    not (cuda_kernels.CUDA_AVAILABLE and _is_installed("cupy")),
+    reason="needs a CUDA GPU with CuPy",
+)
+def test_detour_on_the_cuda_path(ur5_planner, monkeypatch):
+    args = (FREE_START, FREE_GOAL, 4.0, 1000, 5)
+    with use_backend("cupy") as backend:
+        monkeypatch.setattr(ur5_planner, "_forced_cpu", False)
+        monkeypatch.setattr(ur5_planner, "_should_use_gpu", lambda *_: True)
+        cpu = MagicMock(side_effect=AssertionError("CPU fallback"))
+        monkeypatch.setattr(ur5_planner, "_joint_trajectory_cpu", cpu)
+        requested = _without_check(ur5_planner, *args)
+        result = ur5_planner.joint_trajectory(*args)
+        host = [
+            {key: backend.to_numpy(value[key]) for key in KEYS}
+            for value in (result, requested)
+        ]
+        _assert_detour(ur5_planner, *host, 4.0)
+
+        # A broken checker must not send the call to the CPU for a second search.
+        monkeypatch.setattr(
+            ur5_planner, "collision_checker", _breaks_after(ur5_planner, 1000)
+        )
+        with pytest.raises(RuntimeError, match="broken checker"):
+            ur5_planner.joint_trajectory(*args)
+
+
 @pytest.mark.parametrize("reverse", [False, True])
-def test_joint_trajectory_reports_collisions_and_moves_nothing(
+def test_blocked_start_or_goal_returns_the_requested_path(
     ur5_planner, monkeypatch, caplog, reverse
 ):
     checker = ur5_planner.collision_checker
@@ -286,16 +482,15 @@ def test_joint_trajectory_reports_collisions_and_moves_nothing(
 
     for key in ("positions", "velocities", "accelerations"):
         np.testing.assert_array_equal(result[key], requested[key])
-    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
-    assert len(warnings) == 1, warnings
+    (warning,) = _warnings(caplog)
     for part in (
         f"{len(hits)} of 50",
         f"index {hits[0]}",
         f"start collides: {reverse}",
         f"goal collides: {not reverse}",
-        "ManipulaPy.motion_planner.plan_motion",
+        "returned unchanged",
     ):
-        assert part in warnings[0]
+        assert part in warning
 
 
 def test_plan_trajectory_does_not_move_a_colliding_start_further(

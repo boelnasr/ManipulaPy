@@ -159,6 +159,14 @@ class _GenerationMixin:
         Returns:
             dict: A dictionary containing positions, velocities, and accelerations.
 
+            If a sample of the requested straight joint path collides with the
+            robot itself, all three describe a detour instead, with the same
+            start, goal, ``N`` and ``Tf`` and at rest at both ends. It does not
+            follow the cubic or quintic profile, and its joints can move faster:
+            check them against the robot's velocity and acceleration limits. If
+            there is no detour, the requested trajectory is returned.
+            A warning is logged in both cases. A search takes up to 10 s.
+
         Raises:
             ValueError: For nonfinite or out-of-range start or end angles, or a
                 ``Tf`` that is not a finite number greater than zero.
@@ -201,11 +209,23 @@ class _GenerationMixin:
         use_gpu = N > 1 and self._should_use_gpu(N, num_joints)
 
         if use_gpu:
-            return self._joint_trajectory_gpu(
+            result = self._joint_trajectory_gpu(
                 thetastart, thetaend, Tf, N, method, kernel_type, enable_monitoring
             )
         else:
-            return self._joint_trajectory_cpu(thetastart, thetaend, Tf, N, method)
+            result = self._joint_trajectory_cpu(thetastart, thetaend, Tf, N, method)
+
+        # Here, not in the two paths: an error must not make the CUDA path fall
+        # back to the CPU and search a second time.
+        if self.collision_checker and self.potential_field:
+            avoid = (
+                self._apply_collision_avoidance_gpu
+                if use_gpu
+                else self._apply_collision_avoidance_cpu
+            )
+            keys = ("positions", "velocities", "accelerations")
+            result = dict(zip(keys, avoid(*(result[key] for key in keys), Tf)))
+        return result
 
     def _joint_trajectory_gpu(
         self, thetastart, thetaend, Tf, N, method, kernel_type, enable_monitoring
@@ -213,8 +233,8 @@ class _GenerationMixin:
         """GPU joint trajectory generation with optimal kernel selection.
 
         Runs the monitored GPU trajectory generator, clips positions to the
-        configured joint limits, optionally reports self-collisions,
-        updates performance stats, and falls back to the CPU path on any error.
+        configured joint limits, updates performance stats, and falls back to the
+        CPU path on any error.
 
         Args:
             thetastart: (num_joints,) ndarray of starting joint angles (rad).
@@ -255,12 +275,6 @@ class _GenerationMixin:
                     traj_pos_host[:, i],
                     self.joint_limits[i, 0],
                     self.joint_limits[i, 1],
-                )
-
-            # Report self-collisions; no sample is moved
-            if self.collision_checker and self.potential_field:
-                traj_pos_host = self._apply_collision_avoidance_gpu(
-                    traj_pos_host, thetaend
                 )
 
             # Calculate achieved speedup
@@ -317,8 +331,8 @@ class _GenerationMixin:
         """CPU joint trajectory generation with performance tracking.
 
         Generates the trajectory via the Numba CPU kernel, clips positions to
-        the configured joint limits, optionally reports self-collisions, and
-        records the elapsed time as the CPU baseline used for speedup reporting.
+        the configured joint limits, and records the elapsed time as the CPU
+        baseline used for speedup reporting.
 
         Args:
             thetastart: (num_joints,) ndarray of starting joint angles (rad).
@@ -354,10 +368,6 @@ class _GenerationMixin:
         traj_pos = backend.asarray(traj_pos)
         traj_vel = backend.asarray(traj_vel)
         traj_acc = backend.asarray(traj_acc)
-
-        # Report self-collisions; no sample is moved
-        if self.collision_checker and self.potential_field:
-            traj_pos = self._apply_collision_avoidance_cpu(traj_pos, thetaend)
 
         # Store CPU time for speedup calculations
         elapsed = _runtime.time.time() - start_time

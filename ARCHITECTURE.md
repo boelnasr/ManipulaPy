@@ -129,6 +129,10 @@ sampled configurations. The convex-hull/bounding-box path (`build_link_adjacency
 `_create_convex_hulls`, `_points_intersect`) remains only for stand-in robot
 objects without a file.
 
+`joint_trajectory` checks its samples with it. If one collides,
+`planning/collision_host.py` searches for a detour with
+`motion_planner.plan_motion` and returns it at the same `Tf` and `N`.
+
 ## Code Conventions
 
 - **Formatting**: black + isort, both line-length 88, isort profile "black". All configs in `pyproject.toml`.

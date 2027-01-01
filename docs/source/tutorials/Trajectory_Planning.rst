@@ -14,7 +14,7 @@ The TrajectoryPlanning class provides comprehensive trajectory generation and ex
 - Cartesian-space trajectory planning for end-effector paths
 - CUDA-accelerated computations for real-time performance
 - Integrated dynamics analysis (forward/inverse dynamics)
-- Self-collision warnings
+- Detours around self-collisions
 - Support for various trajectory optimization objectives
 
 Basic Usage
@@ -541,16 +541,19 @@ Advanced Features
 Collision Avoidance
 ~~~~~~~~~~~~~~~~~~~
 
-``joint_trajectory`` returns the requested trajectory. If it finds a
-self-collision it logs a warning and moves no sample; use
-:func:`~ManipulaPy.motion_planner.plan_motion` to plan around it:
+If a sample of its straight joint path collides with the robot itself,
+``joint_trajectory`` returns a detour with the same start, goal, ``Tf`` and
+``N`` and logs a warning. The detour does not follow the cubic or quintic
+profile and can move faster. If there is no detour, the requested trajectory
+is returned and the warning says why. To plan around obstacles, use
+:func:`~ManipulaPy.motion_planner.plan_motion`.
 
 .. code-block:: python
 
    import numpy as np
 
    def collision_avoidance_example():
-       """Demonstrate the self-collision report of a trajectory."""
+       """Generate a trajectory that is checked for self-collisions."""
        
        # Generate trajectory that might have collisions
        theta_start = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
@@ -562,7 +565,7 @@ self-collision it logs a warning and moves no sample; use
        
        print("Trajectory generated:")
        print(f"- Points: {trajectory['positions'].shape[0]}")
-       print("- Self-collisions are reported as a warning in the log")
+       print("- A self-collision on the way is reported as a warning in the log")
        
        # Analyze trajectory smoothness
        positions = trajectory['positions']
@@ -1462,7 +1465,7 @@ The ManipulaPy Trajectory Planning module provides comprehensive trajectory gene
 
 - **Dynamics integration** for torque analysis and simulation
 
-- **Self-collision warnings** for joint trajectories
+- **Detours around self-collisions** for joint trajectories
 
 **Key Classes and Methods:**
 

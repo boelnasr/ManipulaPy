@@ -143,9 +143,9 @@ a dict omits keeps its value from the previous call (0 at the start).
 In trajectory planning
 ~~~~~~~~~~~~~~~~~~~~~~
 
-``joint_trajectory()`` only warns about self-colliding samples and returns them
-unchanged. To plan around a collision use
-:func:`~ManipulaPy.motion_planner.plan_motion`.
+If a sample of its straight joint path collides, ``joint_trajectory()`` returns
+a way around it and logs a warning; see
+:ref:`trajectory-collision-avoidance`.
 
 Custom mesh precision
 ~~~~~~~~~~~~~~~~~~~~~

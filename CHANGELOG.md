@@ -35,6 +35,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frame. The default camera used fx = fy = 500 instead of 415.7, and a custom
   configuration got the identity matrix, so the x and y of obstacles were wrong. A
   matrix you supply is kept; one that disagrees with `fov` logs a warning.
+- **`CollisionChecker` checks the collision geometry of the URDF** with `CollisionModel`,
+  not bounding boxes: convex hulls of `<collision>` meshes and exact primitives. Link
+  pairs that overlap in all 200 sampled configurations are not checked. Without collision
+  geometry it raises `ValueError`, and the planner logs that collision checking is OFF.
+- **`joint_trajectory` goes around self-collisions.** It used to move single samples, so
+  positions no longer matched velocities and accelerations. Now, if a sample collides, it
+  returns a detour found by `plan_motion`, with the same start, goal, `Tf` and `N`, at
+  rest at both ends, and logs a warning. The detour does not follow the cubic or quintic
+  profile and can move faster, so check your velocity and acceleration limits. If the
+  start or goal collides, no path is found within 10 s, or `N` is too small for the
+  detour, the requested trajectory is returned and the warning says why.
 
 ### Fixed
 - **`Vision.capture_image` returns depth in metres.** With near 0.1 m and far 5 m, an

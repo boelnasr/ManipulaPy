@@ -3666,15 +3666,14 @@ class _RecordingCollideOnceChecker:
 
 
 def test_collision_avoidance_cpu_default_backend_parity():
-    """A colliding sample is not moved; shape and float32 dtype are kept."""
+    """A colliding start is not moved; shape and float32 dtype are kept."""
     planner = _cpu_trajectory_planner()
     planner.collision_checker = _CollideOnceChecker()
     planner.potential_field = _ConstantGradientField()
     traj_pos = np.array([[0.0, 0.0], [1.0, 1.0]], dtype=np.float32)
 
-    result = planner._apply_collision_avoidance_cpu(
-        traj_pos, np.array([0.0, 0.0], dtype=np.float32)
-    )
+    rates = np.zeros_like(traj_pos)
+    result, _, _ = planner._apply_collision_avoidance_cpu(traj_pos, rates, rates, 1.0)
 
     expected = np.array([[0.0, 0.0], [1.0, 1.0]], dtype=np.float32)
     np.testing.assert_array_equal(result, expected)
@@ -3697,9 +3696,7 @@ def test_collision_avoidance_cpu_dispatches_through_active_backend(monkeypatch):
     spy = _PathPlanningSpyBackend()
     monkeypatch.setattr(be, "_active", spy)
 
-    planner._apply_collision_avoidance_cpu(
-        traj_pos, np.array([0.0, 0.0], dtype=np.float32)
-    )
+    planner._apply_collision_avoidance_cpu(traj_pos, traj_pos, traj_pos, 1.0)
 
     # The trajectory crosses the host boundary via to_numpy.
     assert "to_numpy" in spy.calls
@@ -3707,6 +3704,32 @@ def test_collision_avoidance_cpu_dispatches_through_active_backend(monkeypatch):
     assert not field.arg_types
     # The collision checker only ever sees NumPy rows.
     assert checker.arg_types and all(t is np.ndarray for t in checker.arg_types)
+
+
+def test_collision_avoidance_cpu_searches_on_the_host(monkeypatch):
+    """The search for a detour hands the checker NumPy arrays only."""
+
+    class BlockedMiddle(_RecordingCollideOnceChecker):
+        def check_collision(self, q):
+            super().check_collision(q)
+            return bool(np.linalg.norm(q - 0.5) < 0.1)
+
+    planner = _cpu_trajectory_planner()
+    planner.joint_limits = np.array([[-2.0, 2.0]] * 2, dtype=np.float32)
+    checker = planner.collision_checker = BlockedMiddle()
+    planner.potential_field = _RecordingGradientField()
+    traj_pos = np.linspace([0.0, 0.0], [1.0, 1.0], 51, dtype=np.float32)
+    rates = np.zeros_like(traj_pos)
+    monkeypatch.setattr(be, "_active", _PathPlanningSpyBackend())
+
+    positions, _, _ = planner._apply_collision_avoidance_cpu(
+        traj_pos, rates, rates, 1.0
+    )
+
+    assert positions.dtype == np.float32 and positions.shape == traj_pos.shape
+    assert np.linalg.norm(positions - 0.5, axis=1).min() >= 0.1
+    assert all(t is np.ndarray for t in checker.arg_types)
+    assert not planner.potential_field.arg_types
 
 
 def test_collision_avoidance_cpu_empty_trajectory_returns_empty():
@@ -3720,8 +3743,8 @@ def test_collision_avoidance_cpu_empty_trajectory_returns_empty():
     planner.potential_field = _ConstantGradientField()
     traj_pos = np.zeros((0, 2), dtype=np.float32)
 
-    result = planner._apply_collision_avoidance_cpu(
-        traj_pos, np.array([0.0, 0.0], dtype=np.float32)
+    result, _, _ = planner._apply_collision_avoidance_cpu(
+        traj_pos, traj_pos, traj_pos, 1.0
     )
 
     assert result.shape == (0, 2)
