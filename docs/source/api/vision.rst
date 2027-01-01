@@ -448,8 +448,8 @@ When no camera_configs provided, uses:
        "fov": 60,
        "near": 0.1,
        "far": 5.0,
-       "intrinsic_matrix": [[500, 0, 320],
-                           [0, 500, 240],
+       "intrinsic_matrix": [[415.69, 0, 320],  # derived from "fov"
+                           [0, 415.69, 240],
                            [0, 0, 1]],
        "distortion_coeffs": [0, 0, 0, 0, 0],
        "use_opencv": False,

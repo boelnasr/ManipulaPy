@@ -72,6 +72,23 @@ except ImportError:
         ImportWarning,
     )
 
+# Size of the frames capture_image renders, in pixels.
+_IMAGE_WIDTH, _IMAGE_HEIGHT = 640, 480
+
+
+def _intrinsics_from_fov(fov: float) -> np.ndarray:
+    """
+    Intrinsic matrix (pixels) of the rendered view with vertical ``fov`` in degrees.
+
+    PyBullet's projection has square pixels and a centred principal point.
+    """
+    focal = _IMAGE_HEIGHT / (2.0 * np.tan(np.radians(fov) / 2.0))
+    return np.array(
+        [[focal, 0, _IMAGE_WIDTH / 2], [0, focal, _IMAGE_HEIGHT / 2], [0, 0, 1]],
+        dtype=np.float32,
+    )
+
+
 # Global model cache to avoid reinstantiation
 _YOLO_MODEL_CACHE: Dict[str, Any] = {}
 
@@ -242,7 +259,7 @@ class Vision:
             - "fov" (float)
             - "near" (float)
             - "far" (float)
-            - "intrinsic_matrix" (3x3 np.array)
+            - "intrinsic_matrix" (3x3 np.array); derived from "fov" if omitted
             - "distortion_coeffs" (1D np.array of length=5)
             - "use_opencv" (bool)
             - "device_index" (int) => for OpenCV
@@ -307,9 +324,6 @@ class Vision:
                     "fov": 60,
                     "near": 0.1,
                     "far": 5.0,
-                    "intrinsic_matrix": np.array(
-                        [[500, 0, 320], [0, 500, 240], [0, 0, 1]], dtype=np.float32
-                    ),
                     "distortion_coeffs": np.zeros(5, dtype=np.float32),
                     "use_opencv": False,
                     "device_index": 0,
@@ -392,10 +406,24 @@ class Vision:
         fov = cfg.get("fov", 60)
         near_val = cfg.get("near", 0.1)
         far_val = cfg.get("far", 5.0)
-        intrinsic = cfg.get("intrinsic_matrix", np.eye(3, dtype=np.float32))
+        intrinsic = cfg.get("intrinsic_matrix")
         distortion = cfg.get("distortion_coeffs", np.zeros(5, dtype=np.float32))
         use_opencv = cfg.get("use_opencv", False)
         device_index = cfg.get("device_index", idx)
+
+        expected = _intrinsics_from_fov(fov)
+        if intrinsic is None:
+            intrinsic = expected
+        elif not use_opencv:
+            # A real device is described by its calibration, not by "fov".
+            focal = np.diag(np.asarray(intrinsic))[:2]
+            if not np.allclose(focal, np.diag(expected)[:2], rtol=0.05):
+                self.logger.warning(
+                    f"{name}: intrinsic_matrix has fx={focal[0]:.1f}, "
+                    f"fy={focal[1]:.1f}, but fov={fov} renders with "
+                    f"fx=fy={expected[0, 0]:.1f}; obstacle x and y from rendered "
+                    "images will be scaled wrongly."
+                )
 
         # Build extrinsic from translation + Euler angles
         extrinsic = self._make_extrinsic_matrix(translation, rotation_deg)
@@ -638,7 +666,7 @@ class Vision:
             return None, None
 
         cfg = self.cameras[camera_index]
-        width, height = 640, 480
+        width, height = _IMAGE_WIDTH, _IMAGE_HEIGHT
 
         target = [0, 0, 0.5]
         up_vector = [0, 0, 1]
