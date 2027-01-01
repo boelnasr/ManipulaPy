@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   detour, the requested trajectory is returned and the warning says why.
 
 ### Fixed
+- **Fewer false self-collisions.** `CollisionModel` used one convex hull per mesh, which
+  filled the hollows of arm links. A mesh with hollows now gets up to four hulls, which
+  still hold its surface, and the inside of a closed mesh. This also changes
+  `CollisionChecker` and plans that use `is_valid`: some poses that were blocked are now
+  free. Hulls can still fill part of a hollow. Loading takes longer.
 - **`Vision.capture_image` returns depth in metres.** With near 0.1 m and far 5 m, an
   object at 1 m read 4.6 m. Obstacle positions and clusters change, so check every
   `depth_threshold` and clustering `eps` that you tuned on the old values.

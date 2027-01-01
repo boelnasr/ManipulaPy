@@ -270,8 +270,8 @@ def ur5_planner():
 
 
 # UR5 configurations (rad) that are free, with a straight path that collides.
-FREE_START = [-0.1, -1.3, 2.0, 2.2, -2.1, 0.1]
-FREE_GOAL = [-1.6, -0.5, 1.2, 1.1, -1.6, -0.8]
+FREE_START = [1.1, -0.4, 1.8, 0.1, -0.2, -1.2]
+FREE_GOAL = [-0.8, -1.6, -0.1, 2.3, 1.5, 0.9]
 KEYS = ("positions", "velocities", "accelerations")
 # Not an attribute of ManipulaPy.planning: the package drops its submodules.
 HOST = importlib.import_module("ManipulaPy.planning.collision_host")

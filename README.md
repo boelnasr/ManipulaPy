@@ -261,7 +261,7 @@ plan = plan_motion(
 print(f"{plan.times[-1]:.2f} s, {len(plan.times)} samples")
 ```
 
-Meshes are replaced by their convex hulls, links without collision geometry are not checked, and jerk is not limited. Read the [limitations](https://manipulapy.readthedocs.io/en/latest/api/collision.html) before you use a plan on a real robot.
+Meshes are replaced by convex hulls, links without collision geometry are not checked, and jerk is not limited. Read the [limitations](https://manipulapy.readthedocs.io/en/latest/api/collision.html) before you use a plan on a real robot.
 
 ### Simulation — PyBullet, with or without GUI
 
@@ -536,7 +536,7 @@ The full release notes are in [CHANGELOG.md](CHANGELOG.md).
   acceleration limits. Jerk is not limited.
 - **Collision check** — `ManipulaPy.collision.CollisionModel` checks a robot
   against itself and against box, sphere, cylinder and convex-mesh obstacles.
-  Give its `is_valid` to the planner. Meshes are replaced by their convex hulls;
+  Give its `is_valid` to the planner. Meshes are replaced by convex hulls;
   a real robot needs a safety margin.
 - **Corrected robot data** — the FANUC CRX models had wrong geometry and inertial
   data, and several KUKA and Kinova models had wrong joint limits. Recompute

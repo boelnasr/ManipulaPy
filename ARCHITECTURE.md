@@ -123,8 +123,8 @@ queried without a per-joint filter so base-link (index −1) contacts are
 included.
 
 `potential_field.CollisionChecker` answers self-collision for a URDF through
-`ManipulaPy.collision.CollisionModel` (hulls of `<collision>` meshes, exact
-primitives, GJK). It allows only link pairs that overlap in every one of 200
+`ManipulaPy.collision.CollisionModel` (hulls of `<collision>` meshes, several
+per mesh where one would fill a hollow, exact primitives, GJK). It allows only link pairs that overlap in every one of 200
 sampled configurations. The convex-hull/bounding-box path (`build_link_adjacency`,
 `_create_convex_hulls`, `_points_intersect`) remains only for stand-in robot
 objects without a file.

@@ -10,9 +10,10 @@ given to :func:`~ManipulaPy.motion_planner.plan_motion`.
 All lengths are in m and all angles in rad. Poses and obstacles are in the
 frame of the URDF root link.
 
-Every ``<collision>`` mesh is replaced by its convex hull; boxes, spheres and
-cylinders keep their exact shape. Visual geometry is never used, and a link
-without collision geometry is not checked. Two shapes collide when their
+Every ``<collision>`` mesh is replaced by its convex hull, or by up to four hulls
+of its parts where one hull would fill a hollow; boxes, spheres and cylinders
+keep their exact shape. Visual geometry is never used, and a link without
+collision geometry is not checked. Two shapes collide when their
 distance is at most ``margin``. They count as free only if a plane separating
 them by more than that was found, so a computation that does not converge ends
 as a collision.
@@ -27,7 +28,7 @@ Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-
 import copy
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import (
     Callable,
@@ -63,6 +64,9 @@ _RING = np.linspace(0, 2 * np.pi, 32, endpoint=False)
 # fraction of the thinner shape's inner radius fits into both shapes.
 _DEEP_OVERLAP = 0.8
 _HOME_SAMPLES = 100  # a pair that overlaps in all of them is built that way
+_PARTS = 4  # hulls per mesh, at most
+_MIN_GAIN = 0.03  # of the one hull's volume: a smaller gain is not worth a part
+_CUTS = (0.2, 0.4, 0.6, 0.8)  # cut positions, as fractions of the extent
 
 
 @dataclass(frozen=True)
@@ -133,6 +137,8 @@ class _Shape:
     points: Optional[np.ndarray]  # (k, 3) whose hull is the shape, else cylinder
     radius: float = 0.0  # m added around the hull, for spheres
     cylinder: Tuple[float, float] = (0.0, 0.0)  # radius, half length, m
+    # Hulls that together replace ``points`` in the check, see _split.
+    parts: Tuple[np.ndarray, ...] = ()
 
     def bounding_sphere(self) -> Tuple[np.ndarray, float]:
         """Local centre and radius in metres after applying the shape pose."""
@@ -423,7 +429,11 @@ class CollisionModel:
             if joint.is_actuated
         }
 
-        self._shapes = shapes + obstacles
+        self._shapes = [
+            replace(shape, points=part, parts=())
+            for shape in shapes
+            for part in shape.parts or (shape.points,)
+        ] + obstacles
         by_owner: dict = {}
         for index, shape in enumerate(self._shapes):
             by_owner.setdefault(shape.owner, []).append(index)
@@ -655,7 +665,99 @@ def _hull(points: ArrayLike, what: str) -> np.ndarray:
         raise ValueError(f"{what}: is flat, it has no 3-D hull") from error
 
 
-def _mesh_points(mesh: urdf_types.Mesh, what: str) -> np.ndarray:
+def _clip(triangles: np.ndarray, height: np.ndarray) -> np.ndarray:
+    """The pieces of (n, 3, 3) triangles where ``height`` (n, 3) is not negative."""
+    keep = (height >= 0).all(axis=1)
+    cut = ~keep & (height > 0).any(axis=1)
+    inside = height[cut] >= 0
+    one = inside.sum(axis=1) == 1
+    # Start each cut triangle at the corner that is alone on its side.
+    first = (inside == one[:, None]).argmax(axis=1)
+    order = (first[:, None] + np.arange(3)) % 3
+    corners = np.take_along_axis(triangles[cut], order[:, :, None], axis=1)
+    a, b, c = corners.transpose(1, 0, 2)
+    ha, hb, hc = np.take_along_axis(height[cut], order, axis=1).T
+    p = a + (b - a) * (ha / (ha - hb))[:, None]
+    q = a + (c - a) * (ha / (ha - hc))[:, None]
+    return np.concatenate(
+        [
+            triangles[keep],
+            np.stack([a, p, q], axis=1)[one],
+            np.stack([p, b, c], axis=1)[~one],
+            np.stack([p, c, q], axis=1)[~one],
+        ]
+    )
+
+
+def _volume(triangles: np.ndarray, cell: float) -> float:
+    """Hull volume of the corners, one per grid cell: enough to compare cuts."""
+    points = triangles.reshape(-1, 3)
+    keys = ((points - points.min(axis=0)) / cell).astype(np.int64) @ (1, 1000, 1000000)
+    try:
+        return ConvexHull(points[np.unique(keys, return_index=True)[1]]).volume
+    except QhullError:
+        return math.inf  # flat: such a cut is never taken
+
+
+def _best_cut(triangles: np.ndarray, axes: frozenset, cell: float) -> tuple:
+    """(summed volume, axis, sides, volumes) of the best cut by an axis plane."""
+    low, high = triangles.min(axis=(0, 1)), triangles.max(axis=(0, 1))
+    cuts = []
+    # Never all three axes in one line of descent: a corner where three cuts
+    # meet can lie inside the solid, outside every hull of the surface pieces.
+    for axis in axes if len(axes) == 2 else range(3):
+        for fraction in _CUTS:
+            at = low[axis] + fraction * (high[axis] - low[axis])
+            height = triangles[:, :, axis] - at
+            sides = [_clip(triangles, height), _clip(triangles, -height)]
+            volumes = [_volume(side, cell) for side in sides]
+            cuts.append((sum(volumes), axis, sides, volumes))
+    return min(cuts, key=lambda cut: cut[0])
+
+
+def _split(
+    vertices: np.ndarray, faces: np.ndarray, whole: np.ndarray
+) -> Tuple[np.ndarray, ...]:
+    """Corners of hulls that together cover the mesh more tightly than ``whole``.
+
+    Each point of each triangle, and the inside of a closed mesh, lies in one of
+    them. Empty if one hull is as good, or the faces cannot be trusted to be the
+    surface: the loader may misread indices, which then miss some vertices.
+    """
+    if faces.ndim != 2 or faces.shape[1] != 3:
+        return ()
+    if not np.array_equal(np.unique(faces), np.arange(len(vertices))):
+        return ()
+    triangles = vertices[faces]
+    volume = ConvexHull(whole).volume
+    # The parts hold the solid, so a mesh that nearly fills its hull gains nothing.
+    solid = abs(np.linalg.det(triangles - vertices[0]).sum()) / 6
+    if solid >= (1 - _MIN_GAIN) * volume:
+        return ()
+    cell = np.ptp(whole, axis=0).max() / 32
+    parts = [[triangles, _volume(triangles, cell), frozenset(), None]]
+    while len(parts) < _PARTS:
+        for part in parts:
+            part[3] = part[3] or _best_cut(part[0], part[2], cell)
+        gains = [part[1] - part[3][0] for part in parts]
+        best = int(np.argmax(gains))
+        if not gains[best] >= _MIN_GAIN * volume:
+            break
+        _, _, axes, (_, axis, sides, volumes) = parts.pop(best)
+        parts += [[side, v, axes | {axis}, None] for side, v in zip(sides, volumes)]
+    if len(parts) == 1:
+        return ()
+    try:
+        points = [part[0].reshape(-1, 3) for part in parts]
+        return tuple(p[ConvexHull(p).vertices] for p in points)
+    except QhullError:
+        return ()
+
+
+def _mesh_points(
+    mesh: urdf_types.Mesh, what: str
+) -> Tuple[np.ndarray, Tuple[np.ndarray, ...]]:
+    """Corners of the mesh's hull, and of the tighter parts if there are any."""
     path = Path(mesh.filename)
     what = f"{what}, mesh {mesh.filename!r}"
     if mesh.filename.startswith("package://"):
@@ -694,7 +796,8 @@ def _mesh_points(mesh: urdf_types.Mesh, what: str) -> np.ndarray:
                     hint += " and pycollada"
         error = _CannotModel if hint else ValueError  # a loader is missing, or data
         raise error(f"{what}: unreadable, truncated or empty{hint}")
-    return _hull(loaded.vertices, what)
+    whole = _hull(loaded.vertices, what)
+    return whole, _split(loaded.vertices, loaded.faces, whole)
 
 
 def _link_shape(link: str, element: urdf_types.Collision) -> _Shape:
@@ -702,7 +805,8 @@ def _link_shape(link: str, element: urdf_types.Collision) -> _Shape:
     pose = _rigid(element.origin.matrix, what)
     geometry = element.geometry
     if isinstance(geometry, urdf_types.Mesh):
-        return _Shape(link, pose, _mesh_points(geometry, what))
+        points, parts = _mesh_points(geometry, what)
+        return _Shape(link, pose, points, parts=parts)
     if isinstance(geometry, urdf_types.Box):
         return _Shape(
             link, pose, _CORNERS * _positive(geometry.size, (3,), f"{what}: size")

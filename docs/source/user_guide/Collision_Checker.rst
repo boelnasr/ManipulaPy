@@ -33,7 +33,8 @@ Introduction
 ------------
 
 Collision checking is essential for safe motion planning. The
-``CollisionChecker`` replaces each ``<collision>`` mesh by its convex hull, keeps
+``CollisionChecker`` replaces each ``<collision>`` mesh by one or a few convex
+hulls, keeps
 boxes, spheres and cylinders exact, and tests the shapes for overlap at a given
 robot configuration. Visual geometry is not used, and a link without collision
 geometry is not checked.
@@ -41,7 +42,8 @@ geometry is not checked.
 Key features
 ~~~~~~~~~~~~
 
-- **Convex hulls** of the URDF collision meshes, with their ``scale`` and origin
+- **Convex hulls** of the URDF collision meshes, with their ``scale`` and origin;
+  a mesh with hollows gets several, see :doc:`the API reference <../api/collision>`
 - **Exact convex distance test** (GJK) between shapes
 - **Self-collision detection** between links, by the rule below
 - **No silent pass**: the constructor raises ``ValueError`` if there is no
@@ -166,8 +168,8 @@ collision checking is OFF.
 False negatives/positives
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Convex hulls approximate concave geometry. For high precision, refine meshes or
-augment with additional proxy geometry.
+Convex hulls approximate concave geometry. Several hulls per mesh narrow the
+hollows but can still fill part of them.
 
 Performance bottlenecks
 ~~~~~~~~~~~~~~~~~~~~~~~
