@@ -113,7 +113,8 @@ class TracIKSolver:
         the other, each for at most ``0.8 * timeout / (n - 1)`` of ``n``
         guesses, and for 80 % of ``timeout`` together. SQP then starts from the
         best DLS result with the time that is left. Unless a guess gives up
-        early, the last guess is therefore not tried.
+        early, the last guess is therefore not tried. Up to 75 ms, 20 % is too
+        short for SQP, so DLS gets the whole ``timeout``.
 
         Parallel mode: DLS on all guesses in 3 worker threads, each guess with
         its own limit of ``0.8 * timeout``, then SQP if time is left. The
@@ -238,7 +239,8 @@ class TracIKSolver:
             # DLS also self-terminates after max_perturbations stall cycles.
             n_guesses = len(initial_guesses)
             max_per_guess = timeout * 0.8 / max(n_guesses - 1, 1)
-            sqp_reserve = timeout * 0.2
+            # SQP needs more than 10 ms, and DLS overruns by up to one iteration.
+            sqp_reserve = timeout * 0.2 if timeout * 0.2 > 0.015 else 0.0
 
             # Phase 1: Try DLS on each guess
             for guess in initial_guesses:
@@ -307,8 +309,9 @@ class TracIKSolver:
             guesses.append(self._random_guess())
 
         # Symmetric joint limits put 2-4 on the same point, and a repeated start
-        # repeats the same search.
-        for i in range(1, len(guesses)):
+        # repeats the same search. An infinite range has no random configuration.
+        finite = np.all(np.isfinite(np.asarray(self.joint_limits, dtype=float)))
+        for i in range(1, len(guesses) if finite else 0):
             guess = backend.to_numpy(guesses[i])
             if any(np.allclose(guess, backend.to_numpy(g)) for g in guesses[:i]):
                 guesses[i] = self._random_guess()

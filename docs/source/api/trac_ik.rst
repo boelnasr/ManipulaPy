@@ -36,6 +36,7 @@ kinematics, Jacobian or error function.
    ``timeout`` is 0.2 s by default. By default the DLS starts run one after the
    other and share 80 % of it, and SQP gets the rest. The share of each start
    is chosen so that the last start is tried only if an earlier one gave up.
+   Up to 75 ms, the rest is too short for SQP and DLS gets the whole time.
    With ``use_parallel=True`` the DLS starts run in threads, a solve can take
    longer than ``timeout``, and SQP is skipped when no time is left. Use the
    NumPy backend: under JAX the solver is much slower and often does not converge

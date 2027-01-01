@@ -232,6 +232,18 @@ class TestInitialGuesses(unittest.TestCase, _RobotFixtureMixin):
             for other in guesses[:i]:
                 self.assertFalse(np.allclose(guess, other), f"guess {i} repeats")
 
+    def test_repeated_guess_stays_with_infinite_limits(self) -> None:
+        """No random configuration can be drawn from an infinite range."""
+        solver = TracIKSolver(
+            fk_func=lambda q: np.eye(4),
+            jacobian_func=lambda q: np.zeros((6, 1)),
+            joint_limits=[(-np.inf, np.inf)],
+            n_joints=1,
+        )
+        theta, success, _ = solver.solve(np.eye(4), np.zeros(1), num_restarts=1)
+        self.assertTrue(success)
+        np.testing.assert_array_equal(theta, [0.0])
+
 
 # =====================================================================
 # SVD-robust Jacobian solve (tested via _dls_solver internals)
@@ -554,6 +566,30 @@ class TestTimeSplit(unittest.TestCase, _RobotFixtureMixin):
         self.assertEqual(len(sqp_budgets), 1)
         self.assertGreater(sqp_budgets[0], 0.19)
         self.assertLessEqual(sum(dls_budgets), 0.8)
+
+    def test_short_timeout_goes_to_dls(self) -> None:
+        """A share too short for SQP must not be taken from DLS."""
+        solver = self._make_solver()
+        T_desired, _ = self._reachable_target()
+        for timeout in (0.01, 0.04, 0.05, 0.06):
+            clock = [0.0]
+
+            def dls(T, guess, eomg, ev, budget, stop_event, max_perturbations=3):
+                clock[0] += budget + 1e-4
+                return guess, False, 1.0
+
+            with (
+                patch(
+                    "ManipulaPy.kinematics.trac_ik.time.perf_counter",
+                    lambda: clock[0],
+                ),
+                patch.object(solver, "_dls_solver", dls),
+                patch.object(solver, "_sqp_solver") as sqp,
+            ):
+                solver.solve(T_desired, timeout=timeout)
+
+            sqp.assert_not_called()
+            self.assertGreater(clock[0], min(0.9 * timeout, timeout - 0.0051))
 
     def test_scipy_is_loaded_before_the_clock_starts(self) -> None:
         """The first SQP call must not spend the timeout on importing SciPy."""
