@@ -7,7 +7,8 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main ]
+    # v*.*.* are release branches.
+    branches: [ main, "v*.*.*" ]
   schedule:
     - cron: "41 4 * * 3"  # weekly, Wednesday 04:41 UTC
 
