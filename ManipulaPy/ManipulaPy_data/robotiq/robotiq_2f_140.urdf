@@ -6,8 +6,8 @@
 <robot name="robotiq_arg2f_140_model">
   <!-- Masses and inertias: Robotiq, grippers/Robotiq_2F_140 of
        https://github.com/robotiq/isaacsim_assets at e06a104, from its CAD
-       assembly, licensed CC BY 4.0 (robotiq_2f_140.CC-BY-4.0.md,
-       https://creativecommons.org/licenses/by/4.0/). Provided without warranty.
+       assembly, licensed CC BY 4.0
+       (https://creativecommons.org/licenses/by/4.0/). Provided without warranty.
        Changed by ManipulaPy: moved from Robotiq's base frame into our link
        frames, principal axes written as tensors, fingertips (Flat_Overmolded)
        on the *_inner_finger_pad links, numbers rounded.

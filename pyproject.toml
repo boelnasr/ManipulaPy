@@ -3,7 +3,7 @@
 # ──────────────────────────────────────────────────────────────
 
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]  # 77: SPDX licence, license-files
 build-backend = "setuptools.build_meta"
 
 # ------------------------------------------------------------------
@@ -15,7 +15,13 @@ authors = [
 ]
 description = "Differentiable, GPU-accelerated robotic manipulator analysis and control — kinematics, dynamics, planning and control on NumPy, CuPy, PyTorch, or JAX"
 readme = "README.md"
-license = {text = "AGPL-3.0-or-later"}
+license = "AGPL-3.0-or-later"
+# With the licences of the vendor files that the robot data comes from.
+license-files = [
+    "LICENSE.md",
+    "ManipulaPy/ManipulaPy_data/**/LICENSE*",
+    "ManipulaPy/ManipulaPy_data/**/NOTICE*",
+]
 requires-python = ">=3.11"
 
 classifiers = [
@@ -26,7 +32,6 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Scientific/Engineering :: Physics",
     "Topic :: Scientific/Engineering :: Mathematics",
@@ -245,7 +250,7 @@ include-package-data = true
 "ManipulaPy.ManipulaPy_data.kuka_iiwa" = ["*.urdf"]
 "ManipulaPy.ManipulaPy_data.kuka_iiwa.iiwa7" = ["*.urdf"]
 "ManipulaPy.ManipulaPy_data.kuka_iiwa.iiwa14" = ["*.urdf"]
-"ManipulaPy.ManipulaPy_data.robotiq" = ["*.urdf", "*.md"]
+"ManipulaPy.ManipulaPy_data.robotiq" = ["*.urdf"]
 "ManipulaPy.ManipulaPy_data.universal_robots" = ["*.urdf"]
 "ManipulaPy.ManipulaPy_data.universal_robots.ur3" = ["*.urdf"]
 "ManipulaPy.ManipulaPy_data.universal_robots.ur5" = ["*.urdf"]

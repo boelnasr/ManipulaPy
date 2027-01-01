@@ -119,12 +119,26 @@ def test_legacy_setup_py_matches_pyproject() -> None:
     assert setup["version"] == project["version"]
     assert setup["description"] == project["description"]
     assert setup["python_requires"] == project["requires-python"]
-    assert setup["license"] == project["license"]["text"]
+    assert setup["license"] == project["license"]
     assert setup["install_requires"] == project["dependencies"]
     assert setup["extras_require"] == project["optional-dependencies"]
     assert setup["keywords"] == project["keywords"]
     assert sorted(setup["classifiers"]) == sorted(project["classifiers"])
     assert setup["project_urls"] == project["urls"]
+
+
+def test_package_carries_the_licences_of_the_robot_data() -> None:
+    """The URDFs hold vendor data, so the vendors' licence texts ship with them."""
+    root = PYPROJECT.parent
+    project = _project_metadata()
+    shipped = {p for pattern in project["license-files"] for p in root.glob(pattern)}
+    data = root / "ManipulaPy" / "ManipulaPy_data"
+    texts = {p for p in data.rglob("*") if p.name.startswith(("LICENSE", "NOTICE"))}
+    assert root / "LICENSE.md" in shipped
+    assert texts and texts <= shipped
+    # setuptools stops building packages with licence classifiers or a licence table.
+    assert isinstance(project["license"], str)
+    assert not [c for c in project["classifiers"] if c.startswith("License ::")]
 
 
 def test_requirements_txt_lists_every_runtime_dependency() -> None:

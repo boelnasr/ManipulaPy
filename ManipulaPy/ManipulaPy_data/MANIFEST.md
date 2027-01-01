@@ -167,7 +167,7 @@ The masses and inertias of the 2F-140 are Robotiq's own, from its
 computed from the CAD assembly without the coupling, with the flat overmolded
 fingertips. They are licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (`Copyright (c) 2026,
-ROBOTIQ`, text in `robotiq/robotiq_2f_140.CC-BY-4.0.md`), not under ManipulaPy's
+ROBOTIQ`, text in `_source/robotiq_isaacsim_assets/LICENSE`), not under ManipulaPy's
 AGPL licence. ManipulaPy moved them from Robotiq's base frame into its own link
 frames, wrote the principal axes as tensors, put the fingertips on the
 `*_inner_finger_pad` links and rounded the numbers. Together they total 0.892 kg,

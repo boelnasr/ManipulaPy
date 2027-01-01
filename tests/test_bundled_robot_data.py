@@ -5,7 +5,6 @@
 import math
 import re
 import sys
-import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -141,6 +140,8 @@ IMPOSSIBLE_AT_VENDOR = {
 #   lbr_iiwa7_r800_description:  lbr-stack/lbr_iiwa7_r800_description 88bd934,
 #                         a CAD estimate; no measured data was found
 SOURCE = DATA / "_source"
+# The sdist has the licences of these files, but not the files.
+HAS_SOURCE = (SOURCE / "ur_description" / "config").is_dir()
 
 
 def test_bundled_mesh_lookup_stays_inside_data_directory(monkeypatch):
@@ -820,7 +821,7 @@ VENDOR_INERTIALS = {
 }
 
 
-@pytest.mark.skipif(not SOURCE.is_dir(), reason="vendor sources are not in the sdist")
+@pytest.mark.skipif(not HAS_SOURCE, reason="vendor sources are not in the sdist")
 @pytest.mark.parametrize("path", sorted(VENDOR_INERTIALS))
 def test_inertials_match_vendor(path):
     want = VENDOR_INERTIALS[path]()
@@ -836,25 +837,15 @@ def test_inertials_match_vendor(path):
             )
 
 
-def test_robotiq_140_data_ships_with_its_licence():
+def test_robotiq_140_data_names_its_licence():
     """CC BY 4.0: credit, a link to the licence and what was changed."""
-    folder = DATA / "robotiq"
-    urdf = (folder / "robotiq_2f_140.urdf").read_text(encoding="utf-8")
+    urdf = (DATA / "robotiq/robotiq_2f_140.urdf").read_text(encoding="utf-8")
     assert "https://github.com/robotiq/isaacsim_assets" in urdf
     assert "https://creativecommons.org/licenses/by/4.0/" in urdf
     assert "Changed by ManipulaPy" in urdf
-    licence = folder / "robotiq_2f_140.CC-BY-4.0.md"
-    assert "Attribution 4.0 International" in licence.read_text(encoding="utf-8")
-    project = DATA.parents[1] / "pyproject.toml"
-    shipped = tomllib.loads(project.read_text(encoding="utf-8"))["tool"]["setuptools"]
-    patterns = shipped["package-data"]["ManipulaPy.ManipulaPy_data.robotiq"]
-    assert any(licence.match(pattern) for pattern in patterns)
-    if SOURCE.is_dir():
-        vendor = SOURCE / "robotiq_isaacsim_assets" / "LICENSE"
-        assert licence.read_bytes() == vendor.read_bytes()
 
 
-@pytest.mark.skipif(not SOURCE.is_dir(), reason="vendor sources are not in the sdist")
+@pytest.mark.skipif(not HAS_SOURCE, reason="vendor sources are not in the sdist")
 def test_robotiq_140_joints_match_the_source():
     """The data can only be moved into our frames if both grippers are the same."""
     text = (SOURCE / f"{ISAACSIM}_kinematics_physics.usda").read_text("utf-8")
@@ -887,7 +878,7 @@ def test_robotiq_140_joints_match_the_source():
             assert factor * turned @ axis == pytest.approx(1), name
 
 
-@pytest.mark.skipif(not SOURCE.is_dir(), reason="vendor sources are not in the sdist")
+@pytest.mark.skipif(not HAS_SOURCE, reason="vendor sources are not in the sdist")
 @pytest.mark.parametrize("path", sorted(IIWA))
 def test_iiwa_frames_move_with_the_source(path):
     """The data can only be moved at zero if both frames sit on the same link."""
@@ -900,7 +891,7 @@ def test_iiwa_frames_move_with_the_source(path):
         np.testing.assert_allclose(offset, offsets[0], atol=tolerance)
 
 
-@pytest.mark.skipif(not SOURCE.is_dir(), reason="vendor sources are not in the sdist")
+@pytest.mark.skipif(not HAS_SOURCE, reason="vendor sources are not in the sdist")
 @pytest.mark.parametrize("path", sorted(IIWA))
 def test_iiwa_gravity_matches_the_source(path):
     """Gravity torque in Nm, computed in the source's own frames without our code."""
