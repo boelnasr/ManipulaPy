@@ -91,7 +91,11 @@ frame is OpenCV's: +X right in the image, +Y down, +Z forward. ``rotation`` is
 ``extrinsic_matrix`` is the same pose as a 4x4 matrix. To move a camera later, change
 ``vision.cameras[i]["translation"]`` or ``["rotation"]``; the next ``capture_image``
 uses them and updates the matrix. A moved camera does not turn back to
-``[0, 0, 0.5]`` by itself.
+``[0, 0, 0.5]`` by itself; set its ``rotation`` to ``None`` for that.
+
+Stereo rectification has its own poses, those in ``stereo_configs``. Moving a camera
+does not change them, so create a new ``Vision`` if the two cameras of a pair move
+relative to each other.
 
 Custom Camera Configuration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -95,6 +95,23 @@ def test_camera_moved_after_construction(client):
     np.testing.assert_allclose(_centroid(rgb), _predicted_pixel(camera, point), atol=1)
 
 
+@pytest.mark.parametrize("without", [{}, {"rotation": None}])
+def test_stored_camera_without_rotation_looks_at_the_default_point(client, without):
+    _add_ball(client, [0.0, 0.0, 0.5])
+    vision = _vision(client, translation=[0, 0, 2], rotation=[0, 0, 0])
+    vision.cameras[0] = {
+        "translation": [1.2, -0.7, 0.9],
+        "fov": 60,
+        "near": 0.1,
+        "far": 5.0,
+        **without,
+    }
+
+    rgb, _ = vision.capture_image()
+
+    np.testing.assert_allclose(_centroid(rgb), [320, 240], atol=1)
+
+
 POSES = [
     ([0.0, 0.0, 0.0], [0, 0, 0]),  # straight up
     ([0.3, -0.2, 2.0], [180, 0, 0]),  # straight down

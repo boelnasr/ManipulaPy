@@ -690,7 +690,8 @@ class Vision:
         Captures an RGB and depth image from PyBullet cameras.
 
         The view is rendered from the camera's ``translation`` and ``rotation`` in
-        ``self.cameras``; its ``extrinsic_matrix`` is updated to match.
+        ``self.cameras``; its ``extrinsic_matrix`` is updated to match. Without a
+        ``rotation`` it looks at [0, 0, 0.5].
         Depth is in metres along the optical axis; background reads ``far``.
         """
         if camera_index not in self.cameras:
@@ -701,8 +702,11 @@ class Vision:
         width, height = _IMAGE_WIDTH, _IMAGE_HEIGHT
 
         # From the stored pose, so that a camera can be moved after construction.
+        rotation = cfg.get("rotation")
+        if rotation is None:
+            rotation = _look_at_rotation(cfg["translation"])
         cfg["extrinsic_matrix"] = self._make_extrinsic_matrix(
-            cfg["translation"], cfg["rotation"]
+            cfg["translation"], rotation
         )
 
         client = _client_kwargs(self.physics_client)
