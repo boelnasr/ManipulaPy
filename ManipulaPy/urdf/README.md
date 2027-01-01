@@ -7,7 +7,7 @@ A modern, NumPy 2.0+ compatible URDF parser built specifically for ManipulaPy ro
 - **Zero external URDF dependencies** - Only NumPy required for core functionality
 - **NumPy 2.0+ compatible** - Works with latest NumPy versions
 - **Direct ManipulaPy integration** - Convert to `SerialManipulator` and `ManipulatorDynamics`
-- **Optional visualization** - Lazy-loaded trimesh/pybullet backends
+- **Optional visualization** - Lazy-loaded trimesh viewer
 - **Xacro support** - Macro expansion for parameterized URDFs
 - **Multi-robot scenes** - Manage multiple robots with world-frame kinematics
 - **URDF modification** - Programmatic calibration and payload simulation
@@ -354,6 +354,11 @@ export MANIPULAPY_PACKAGE_MAP="/path/to/package_map.json"
 
 ## Visualization
 
+The viewer is trimesh's window, which needs `pyglet<2`:
+`pip install trimesh "pyglet<2"`. There is no PyBullet viewer: without trimesh
+and pyglet, `show()` and `animate()` raise `NotImplementedError` if PyBullet is
+installed and `ImportError` if it is not.
+
 ```python
 from ManipulaPy.urdf import URDF
 
@@ -363,7 +368,7 @@ robot = URDF.load("robot.urdf", load_meshes=True)
 robot.show()
 
 # Show at specific configuration
-robot.show(config=np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
+robot.show(cfg=np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
 ```
 
 ## API Reference
@@ -431,6 +436,7 @@ loader behavior.
 
 **Optional:**
 - `trimesh` - Mesh loading and visualization
-- `pybullet` - Alternative backend and visualization
+- `pyglet<2` - The trimesh viewer window
+- `pybullet` - Alternative parser backend
 - `scipy` - Joint calibration offsets
 - `pyyaml` - YAML calibration files

@@ -11,7 +11,7 @@ This directory contains URDF models for 25+ robot manipulators from 7 manufactur
 > emit a "Mesh file not found" warning when called from a PyPI install
 > rather than failing silently.
 
-**Repository size (with meshes):** ~164 MB
+**Repository size (with meshes):** ~177 MB
 **Wheel size (URDF only):** ~240 KB
 **Last Updated:** 2026-05-10
 
@@ -42,7 +42,7 @@ ManipulaPy_data/
 ├── franka_panda/        # Franka Emika Panda (11 MB)
 │   ├── panda.urdf
 │   └── meshes/
-├── kinova/              # Kinova Gen3 and Jaco (13 MB)
+├── kinova/              # Kinova Gen3 and Jaco (18 MB)
 │   ├── gen3/, jaco/
 │   └── gen3/meshes/, jaco/meshes/
 ├── kuka_iiwa/           # KUKA LBR iiwa robots (28 MB)
@@ -242,8 +242,8 @@ print_robot_catalog()
 
 ### Mesh Sources
 
-These meshes are unchanged vendor files, except for one KUKA file (see below).
-Each folder holds the licence.
+These meshes are unchanged vendor files, except for one KUKA file and the
+derived STL collision meshes (see below). Each folder holds the licence.
 
 | Folder | Source | Licence |
 |---|---|---|
@@ -257,6 +257,18 @@ Each folder holds the licence.
 
 - `lbr_iiwa_14_r820/visual/base_link.dae` had null bytes and leftover text after
   its end, so no XML parser could read it. They were cut off.
+- The STL files in `kinova/jaco/meshes/collision/` and the four
+  `robotiq/meshes/collision/robotiq_arg2f_85_*.stl` files are derived from the
+  `.dae` files of the same name, so that `CollisionModel` needs no `pycollada`.
+  The vendors' licences apply to them too. Only the `<collision>` entries of the
+  URDFs use them; the `.dae` files are kept.
+  - Binary STL with every triangle, not simplified, the vertices bit for bit as
+    float32. Face normals are computed from the triangles.
+  - The node transforms (all identity) and the units (1, so the 2F-85 files stay
+    in millimetres, with `scale="0.001"` in the URDF) are applied.
+  - `<up_axis>` is not applied, although four Jaco files and the four 2F-85
+    files declare `Y_UP`. Their coordinates are already in the link frames: they
+    end at the next joint, and match the `Z_UP` visual meshes of the 2F-85.
 - `gen3_v12.urdf` shares six meshes with `gen3.urdf`. They match Kinova's own
   files for this version to about 1 mm.
 
@@ -366,7 +378,7 @@ for robot in ROBOT_DATABASE:
 | **Manufacturers** | 7 | - |
 | **Robot Models** | 25 | - |
 | **URDF Files** | 69 | - |
-| **Total Size** | ~164 MB | - |
+| **Total Size** | ~177 MB | - |
 
 ### Breakdown by Manufacturer
 
@@ -377,7 +389,7 @@ for robot in ROBOT_DATABASE:
 | KUKA | 2 | 28 MB |
 | Franka Emika | 1 | 11 MB |
 | UFactory | 2 | 5.2 MB |
-| Kinova | 3 | 13 MB |
+| Kinova | 3 | 18 MB |
 | Robotiq | 2 | 4.5 MB |
 | ABB | 1 | 1.1 MB |
 

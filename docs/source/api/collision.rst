@@ -64,7 +64,8 @@ Limitations
 - A convex hull fills concave parts, so it reports contact too early near them.
   On the bundled xArm with gripper, four finger-knuckle pairs collide in every
   pose tried; list such pairs in ``allowed_pairs``. Otherwise ``plan_motion``
-  reports ``start_invalid``.
+  reports ``start_invalid``. The same holds for the inner finger and the inner
+  knuckle on each side of the bundled Robotiq 2F-85.
 - The hulls can also block whole ranges of a joint. On the bundled UR3 and UR5
   the base and the upper arm collide while the arm points straight down past the
   base, although 23 mm and 5 mm are left between the real surfaces; on the UR5e
@@ -77,11 +78,9 @@ Limitations
 - The check is only as good as the collision meshes of the URDF. A collision
   ``<origin>`` that the parser cannot read is replaced by the identity, with a
   logged warning. A cut-off OBJ file cannot be told from a complete one.
-- The PyPI package contains no meshes, so supply them yourself. Of the bundled
-  robots in a source checkout, all load as they are except three. The Robotiq
-  2F-85 needs ``pip install pycollada`` for its ``.dae`` collision meshes. The two
-  Kinova Jaco models do not load, because their empty ``root`` link has a box of
-  size zero.
+- The PyPI package contains no meshes, so supply them yourself. In a source
+  checkout, all bundled robots load as they are; their collision meshes are STL
+  files, which need neither ``trimesh`` nor ``pycollada``.
 
 Reference
 ---------

@@ -116,6 +116,10 @@ URDFToSerialManipulator Class
 
       **Purpose:** Inspect joint structure without console output.
 
+   .. rubric:: Actuator Limits
+
+   .. automethod:: get_torque_limits
+
    .. rubric:: Static Utility Methods
 
    .. automethod:: transform_to_xyz

@@ -286,6 +286,9 @@ Static Methods
 Visualization Methods
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
+Both methods draw in trimesh's window, which needs trimesh and ``pyglet<2``
+(``pip install trimesh "pyglet<2"``). There is no PyBullet viewer.
+
 .. code-block:: python
 
    import numpy as np

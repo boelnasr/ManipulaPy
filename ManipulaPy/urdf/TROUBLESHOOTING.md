@@ -38,8 +38,8 @@ print(np.__version__)
 
 **Solution:**
 ```bash
-# For visualization
-pip install trimesh
+# For visualization (the viewer window needs pyglet 1.x)
+pip install trimesh "pyglet<2"
 
 # For mesh loading (DAE files)
 pip install trimesh[easy]
@@ -135,35 +135,39 @@ robot = URDF.load("robot.urdf", mesh_dir="/path/to/meshes")
 # Option 2: Disable mesh loading
 robot = URDF.load("robot.urdf", load_meshes=False)
 
-# Option 3: Use package resolver
-from ManipulaPy.urdf import PackageResolver
+# Option 3: Tell the loader where a package:// package is
+import json
+import os
 
-resolver = PackageResolver(
-    package_map={"my_robot": "/path/to/my_robot_package"}
+os.environ["MANIPULAPY_PACKAGE_MAP"] = json.dumps(
+    {"my_robot": "/path/to/my_robot_package"}
 )
-robot = URDF.load("robot.urdf", package_resolver=resolver)
+robot = URDF.load("robot.urdf")
 ```
 
 ### package:// URI Resolution
 
 **Symptom:** `Could not resolve package://...`
 
-**Solution:**
+**Solution:** `URDF.load` takes no resolver argument. Set an environment variable
+before you load.
 ```python
-from ManipulaPy.urdf import URDF, PackageResolver
+import json
+import os
+from ManipulaPy.urdf import URDF
 
 # Manual package mapping
-resolver = PackageResolver(
-    package_map={
+os.environ["MANIPULAPY_PACKAGE_MAP"] = json.dumps(
+    {
         "ur_description": "/opt/ros/noetic/share/ur_description",
         "my_robot": "/home/user/catkin_ws/src/my_robot",
     }
 )
-robot = URDF.load("robot.urdf", package_resolver=resolver)
 
 # Or set ROS package path
-import os
 os.environ["ROS_PACKAGE_PATH"] = "/opt/ros/noetic/share:/home/user/catkin_ws/src"
+
+robot = URDF.load("robot.urdf")
 ```
 
 ---

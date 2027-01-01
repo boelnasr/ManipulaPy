@@ -11,7 +11,9 @@ from ManipulaPy.urdf import URDF, validate_physics
 
 BALL = '<collision><geometry><sphere radius="0.1"/></geometry></collision>'
 VISUAL = '<visual><geometry><sphere radius="0.1"/></geometry></visual>'
-INERTIAL = '<inertial><mass value="1"/><inertia ixx="1" iyy="1" izz="2"/></inertial>'
+INERTIAL = (
+    '<inertial><mass value="1"/><inertia ixx="0.02" iyy="0.02" izz="0.02"/></inertial>'
+)
 
 
 def _arm(arm="", tool=""):

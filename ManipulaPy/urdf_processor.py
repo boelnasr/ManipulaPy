@@ -629,6 +629,37 @@ class URDFToSerialManipulator:
         """
         return np.array(self.robot_data["joint_limits"])
 
+    def get_torque_limits(self) -> np.ndarray:
+        """
+        Symmetric actuator limits from the URDF ``<limit effort>`` values.
+
+        Opt-in: pass the result as ``torque_limits`` to a controller such as
+        ``MPCController``. Nothing applies it by default.
+
+        Returns:
+            (num_dofs, 2) array of (-effort, effort) pairs in joint_names
+            order, in N m for revolute and continuous joints and N for
+            prismatic joints.
+
+        Raises:
+            ValueError: A chain joint has no effort rating: no ``<limit>``, or
+                an effort that is zero, negative or not finite.
+        """
+        efforts, unknown = [], []
+        for name in self.joint_names:
+            limit = self.robot.get_joint(name).limit
+            effort = None if limit is None else limit.effort
+            if effort is None or not np.isfinite(effort) or effort <= 0:
+                unknown.append(name)
+            else:
+                efforts.append(effort)
+        if unknown:
+            raise ValueError(
+                "Unknown URDF effort limit for joint(s) "
+                f"{', '.join(map(repr, unknown))}. Supply torque limits by hand."
+            )
+        return np.array([(-e, e) for e in efforts], dtype=np.float64)
+
     def get_transform(
         self,
         frame_to: str,

@@ -55,6 +55,14 @@ _TOLERANCE = 1e-9  # m: closer to the margin than this counts as collision
 _MAX_ITERATIONS = 100  # of GJK; reaching it counts as collision
 _RIGID_TOLERANCE = 1e-6  # largest error of a rotation matrix
 _CORNERS = np.array(list(itertools.product((-0.5, 0.5), repeat=3)))
+# Directions and angles that turn a sphere or a cylinder into corner points.
+_DIRECTIONS = np.array([d for d in itertools.product((-1, 0, 1), repeat=3) if any(d)])
+_DIRECTIONS = _DIRECTIONS / np.linalg.norm(_DIRECTIONS, axis=1, keepdims=True)
+_RING = np.linspace(0, 2 * np.pi, 32, endpoint=False)
+# For URDF validation: a home pose overlap is reported if a ball of this
+# fraction of the thinner shape's inner radius fits into both shapes.
+_DEEP_OVERLAP = 0.8
+_HOME_SAMPLES = 100  # a pair that overlaps in all of them is built that way
 
 
 @dataclass(frozen=True)
@@ -466,17 +474,21 @@ class CollisionModel:
         """
         return [self._pair_names[index] for index in self._collisions(q)]
 
-    def _collisions(self, q: np.ndarray) -> Iterator[int]:
-        """Indices of the colliding pairs, each once, found one at a time."""
-        q = np.asarray(q, dtype=np.float64)
-        if q.shape != (self._n,) or not np.isfinite(q).all():
-            raise ValueError(f"q must be {self._n} finite values, got {q}")
+    def _link_frames(self, q: np.ndarray) -> dict:
+        """Pose of every link in the root link frame at ``q``."""
         values = dict(zip(self._moving, self._A @ q + self._b))
         links = {root: np.eye(4) for root in self._roots}
         for joint in self._chain:  # our own FK: URDF.link_fk stores q
             pose = joint.get_child_pose(values.get(joint.name))
             links[joint.child] = links[joint.parent] @ pose
+        return links
 
+    def _collisions(self, q: np.ndarray) -> Iterator[int]:
+        """Indices of the colliding pairs, each once, found one at a time."""
+        q = np.asarray(q, dtype=np.float64)
+        if q.shape != (self._n,) or not np.isfinite(q).all():
+            raise ValueError(f"q must be {self._n} finite values, got {q}")
+        links = self._link_frames(q)
         frames = np.stack([np.eye(4)] + [links[name] for name in self._frames[1:]])
         world = frames[self._frame_of] @ self._local
         centers = np.einsum("nij,nj->ni", world[:, :3, :3], self._centers)
@@ -499,6 +511,115 @@ class CollisionModel:
             if not _separated(supports[i], supports[j], start, gap):
                 found.add(pair)
                 yield pair
+
+
+class _LoadedModel(CollisionModel):
+    """A ``CollisionModel`` of link shapes that are loaded already."""
+
+    def __init__(
+        self, urdf: URDF, joint_names: List[str], shapes: List[_Shape]
+    ) -> None:
+        self._loaded = shapes
+        super().__init__(urdf, joint_names)
+
+    def _link_shapes(self, urdf: URDF) -> List[_Shape]:
+        return self._loaded
+
+
+def _solid(shape: _Shape) -> np.ndarray:
+    """(k, 3) corner points of a shape in its owner's frame, m."""
+    if shape.points is None:
+        radius, half = shape.cylinder
+        ring = np.stack([radius * np.cos(_RING), radius * np.sin(_RING)], axis=1)
+        points = np.vstack([np.c_[ring, np.full(len(ring), z)] for z in (-half, half)])
+    elif shape.radius:
+        points = shape.points + shape.radius * _DIRECTIONS
+    else:
+        points = shape.points
+    return points @ shape.pose[:3, :3].T + shape.pose[:3, 3]
+
+
+def _inner_radius(*hulls: ConvexHull) -> float:
+    """Radius of the largest ball that lies inside every one of the hulls, m."""
+    from scipy.optimize import linprog  # slow to import, and only used here
+
+    planes = np.vstack([hull.equations for hull in hulls])
+    result = linprog(
+        [0, 0, 0, -1],  # maximise the radius
+        A_ub=np.c_[planes[:, :3], np.ones(len(planes))],
+        b_ub=-planes[:, 3],
+        bounds=[(None, None)] * 4,
+    )
+    return float(result.x[3]) if result.success else 0.0
+
+
+def _blocked_home_pairs(
+    urdf: URDF, shapes: List[_Shape]
+) -> List[Tuple[str, str, float]]:
+    """Link pairs that overlap deeply at home but not in every configuration.
+
+    Home sets each joint to 0, or to the limit nearest to it. Hulls cover the
+    hollows of a part, so shallow overlaps are common on sound robots and are
+    left out.
+
+    Returns:
+        (link, link, radius in m of the largest ball inside both) per pair.
+
+    Raises:
+        ValueError: The robot has a joint that CollisionModel does not support,
+            or no configuration satisfies all joint limits.
+        QhullError: A shape is too flat or too small for a hull.
+    """
+    joints = [j for j in urdf.kinematic_chain if j.is_actuated and not j.is_mimic]
+    model = _LoadedModel(urdf, [j.name for j in joints], shapes)
+    low, high = np.full(len(joints), -np.pi), np.full(len(joints), np.pi)
+    limits = {
+        j.name: (j.limit.lower, j.limit.upper)
+        for j in urdf.kinematic_chain
+        if j.joint_type.name != "CONTINUOUS" and j.limit is not None
+    }
+    for k, joint in enumerate(joints):
+        lower, upper = limits.get(joint.name, (0, 0))
+        if 0 < upper - lower < math.inf:
+            low[k], high[k] = lower, upper
+    # A mimic joint's limits also bound the joint that it follows.
+    for name, factors, offset in zip(model._moving, model._A, model._b):
+        lower, upper = limits.get(name, (0, 0))
+        if 0 < upper - lower < math.inf and factors.any():
+            k = int(np.flatnonzero(factors)[0])
+            ends = sorted(
+                ((lower - offset) / factors[k], (upper - offset) / factors[k])
+            )
+            low[k], high[k] = max(low[k], ends[0]), min(high[k], ends[1])
+    if np.any(low > high):
+        raise ValueError("no configuration satisfies all joint limits")
+    home = np.clip(0.0, low, high)
+    frames = model._link_frames(home)
+
+    def hull(shape: _Shape) -> ConvexHull:
+        T = frames[shape.owner]
+        return ConvexHull(_solid(shape) @ T[:3, :3].T + T[:3, 3])
+
+    deep = {}  # index into _pair_names -> radius, m
+    for index in model._collisions(home):
+        first, second = model._pair_names[index]
+        for a, b in itertools.product(
+            [hull(s) for s in shapes if s.owner == first],
+            [hull(s) for s in shapes if s.owner == second],
+        ):
+            radius = _inner_radius(a, b)
+            if radius >= _DEEP_OVERLAP * min(_inner_radius(a), _inner_radius(b)):
+                deep[index] = max(radius, deep.get(index, 0.0))
+
+    # Sample only those pairs, until each has been seen apart.
+    always = set(deep)
+    model._pairs = model._pairs[np.isin(model._pairs[:, 2], list(always))]
+    rng = np.random.default_rng(0)
+    for q in rng.uniform(low, high, (_HOME_SAMPLES, len(joints))):
+        if not always:
+            break
+        always &= set(model._collisions(q))
+    return [(*model._pair_names[i], deep[i]) for i in sorted(deep) if i not in always]
 
 
 def _positive(value: ArrayLike, shape: tuple, what: str) -> np.ndarray:
