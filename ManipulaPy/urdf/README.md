@@ -363,7 +363,7 @@ robot = URDF.load("robot.urdf", load_meshes=True)
 robot.show()
 
 # Show at specific configuration
-robot.show(config=np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
+robot.show(cfg=np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
 ```
 
 ## API Reference
