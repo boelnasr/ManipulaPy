@@ -173,7 +173,27 @@ class CollisionChecker:
             return False
 
         joints = robot.actuated_joints
-        ends = [robot._joint_limit(joints[i]) for i in left_out]
+        ends = []
+        for i in left_out:
+            low, high = robot._joint_limit(joints[i])
+            # A mimic joint's limits also bound the joint that it follows.
+            for joint in robot.kinematic_chain:
+                driver, factor, offset = robot._driver(joint)
+                limit = joint.limit
+                if (
+                    joint.is_mimic
+                    and driver == names[i]
+                    and factor != 0
+                    and joint.joint_type.name != "CONTINUOUS"
+                    and limit is not None
+                    and limit.lower < limit.upper  # else: no limits given
+                ):
+                    span = np.array([limit.lower, limit.upper])
+                    first, last = sorted((span - offset) / factor)
+                    low, high = max(low, first), min(high, last)
+            if not low <= high:
+                return False
+            ends.append((low, high))
         states = np.zeros((2 ** len(left_out), len(names)))
         states[:, left_out] = list(itertools.product(*ends))
 

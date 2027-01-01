@@ -367,3 +367,20 @@ def test_joint_of_a_carried_finger_has_to_be_valid():
     robot.joint_map["grip2"].origin.xyz = np.array([np.nan, 0.0, 0.0])
     with pytest.raises(ValueError, match="grip2"):
         robot.to_manipulator_dynamics()
+
+
+def test_every_mimic_joint_on_the_way_to_the_driver_has_to_be_valid():
+    # grip2 follows a lever elsewhere on the robot, which follows grip.
+    relay = _joint("relay", "base", "lever", "prismatic", mimic="grip")
+    grip, grip2 = _jaws()
+    robot = _robot(
+        _joint("j1", "base", "hand"),
+        relay,
+        grip,
+        grip2.replace('"grip"/>', '"relay"/>'),
+    )
+    assert robot.end_effector_link.name == "hand"
+    robot.to_manipulator_dynamics(strict=True)
+    robot.joint_map["relay"].mimic.offset = np.nan
+    with pytest.raises(ValueError, match="grip2"):
+        robot.to_manipulator_dynamics(strict=True)

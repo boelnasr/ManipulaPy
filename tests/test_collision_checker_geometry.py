@@ -712,6 +712,51 @@ def test_two_grippers_on_one_wrist_are_checked_against_each_other(tmp_path):
     assert checker.check_collision(np.zeros(1)) is True
 
 
+def _gripper_past_a_post(path, post, mimic_limits):
+    """Jaw sliding along y by [0, 1] m past a post at y = ``post`` on the base."""
+    box = '<geometry><box size="0.05 0.05 0.05"/></geometry></collision></link>'
+    lower, upper = mimic_limits
+    path.write_text(f"""<robot name="r">
+        <link name="base"><collision><origin xyz="0 {post} 0"/>{box}
+        <link name="wrist"/>
+        <link name="jaw"><collision>{box}
+        <link name="jaw2"><collision>{box}
+        <joint name="j1" type="revolute"><parent link="base"/><child link="wrist"/>
+          <axis xyz="0 0 1"/><limit lower="-3" upper="3" effort="1" velocity="1"/></joint>
+        <joint name="g" type="prismatic"><parent link="wrist"/><child link="jaw"/>
+          <axis xyz="0 1 0"/><limit lower="0" upper="1" effort="1" velocity="1"/></joint>
+        <joint name="m" type="prismatic"><parent link="wrist"/><child link="jaw2"/>
+          <axis xyz="0 1 0"/><mimic joint="g" multiplier="-1"/>
+          <limit lower="{lower}" upper="{upper}" effort="1" velocity="1"/></joint>
+        </robot>""")
+    return path
+
+
+@pytest.mark.parametrize("post, hit", [(0.25, True), (0.75, True), (1.0, False)])
+def test_limits_of_mimic_joints_bound_the_gripper(tmp_path, post, hit):
+    path = _gripper_past_a_post(tmp_path / "r.urdf", post, (-0.75, -0.25))
+    checker = CollisionChecker(path)
+    assert checker.check_collision(np.array([0.0, post])) is True
+    assert checker._hold_grippers(checker.robot.extract_screw_axes()["S_list"])
+    assert checker.check_collision(np.zeros(1)) is hit
+
+
+def test_continuous_mimic_joint_does_not_bound_the_gripper(tmp_path):
+    path = _gripper_past_a_post(tmp_path / "r.urdf", 1.0, (0, 0))
+    text = path.read_text().replace('"m" type="prismatic"', '"m" type="continuous"')
+    path.write_text(text.replace('multiplier="-1"', 'multiplier="10"'))
+    checker = CollisionChecker(path)
+    assert checker._hold_grippers(checker.robot.extract_screw_axes()["S_list"])
+    assert checker.check_collision(np.zeros(1)) is True
+
+
+def test_gripper_without_a_possible_position_is_not_checked(tmp_path):
+    path = _gripper_past_a_post(tmp_path / "r.urdf", 0.5, (0.25, 0.75))
+    checker = CollisionChecker(path)
+    axes = checker.robot.extract_screw_axes()["S_list"]
+    assert checker._hold_grippers(axes) is False
+
+
 def test_panda_joint_trajectory_goes_around_a_self_collision(panda_arm_planner):
     planner, _ = panda_arm_planner
     start = [0.6, -1.6, 2.4, -3.0, 1.9, 1.8, -0.4]

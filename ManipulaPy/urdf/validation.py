@@ -674,14 +674,16 @@ def _check_joint(
     if mimic:
         # The source may be a mimic joint itself, if an independent joint drives it.
         source, seen = joints.get(mimic.joint), {joint.name}
+        values = [mimic.multiplier, mimic.offset]
         while source is not None and source.is_mimic and source.name not in seen:
             seen.add(source.name)
+            values += [source.mimic.multiplier, source.mimic.offset]
             source = joints.get(source.mimic.joint)
         if (
             source is None
             or not source.is_actuated
             or source.is_mimic
-            or not np.isfinite([mimic.multiplier, mimic.offset]).all()
+            or not np.isfinite(values).all()
         ):
             report.add_issue(
                 ValidationSeverity.ERROR,
