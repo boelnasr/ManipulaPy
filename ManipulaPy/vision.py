@@ -36,6 +36,7 @@ along with ManipulaPy. If not, see <https://www.gnu.org/licenses/>.
 import logging
 import os
 import warnings
+from functools import partial
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import cv2
@@ -70,6 +71,23 @@ except ImportError:
         "Install with: pip install opencv-python",
         ImportWarning,
     )
+
+# Size of the frames capture_image renders, in pixels.
+_IMAGE_WIDTH, _IMAGE_HEIGHT = 640, 480
+
+
+def _intrinsics_from_fov(fov: float) -> np.ndarray:
+    """
+    Intrinsic matrix (pixels) of the rendered view with vertical ``fov`` in degrees.
+
+    PyBullet's projection has square pixels and a centred principal point.
+    """
+    focal = _IMAGE_HEIGHT / (2.0 * np.tan(np.radians(fov) / 2.0))
+    return np.array(
+        [[focal, 0, _IMAGE_WIDTH / 2], [0, focal, _IMAGE_HEIGHT / 2], [0, 0, 1]],
+        dtype=np.float32,
+    )
+
 
 # Global model cache to avoid reinstantiation
 _YOLO_MODEL_CACHE: Dict[str, Any] = {}
@@ -201,13 +219,22 @@ __all__ = [
 ]
 
 
-def read_debug_parameters(dbg_params: Dict[str, int]) -> Dict[str, float]:
+def _client_kwargs(physics_client: Optional[int]) -> Dict[str, int]:
+    """PyBullet keyword arguments selecting ``physics_client``; none for None."""
+    return {} if physics_client is None else {"physicsClientId": physics_client}
+
+
+def read_debug_parameters(
+    dbg_params: Dict[str, int], physics_client: Optional[int] = None
+) -> Dict[str, float]:
     """
     Utility to read current slider values from PyBullet debug interface.
     """
     values = {}
     for name, param_id in dbg_params.items():
-        values[name] = pb.readUserDebugParameter(param_id)
+        values[name] = pb.readUserDebugParameter(
+            param_id, **_client_kwargs(physics_client)
+        )
     return values
 
 
@@ -232,7 +259,7 @@ class Vision:
             - "fov" (float)
             - "near" (float)
             - "far" (float)
-            - "intrinsic_matrix" (3x3 np.array)
+            - "intrinsic_matrix" (3x3 np.array); derived from "fov" if omitted
             - "distortion_coeffs" (1D np.array of length=5)
             - "use_opencv" (bool)
             - "device_index" (int) => for OpenCV
@@ -297,9 +324,6 @@ class Vision:
                     "fov": 60,
                     "near": 0.1,
                     "far": 5.0,
-                    "intrinsic_matrix": np.array(
-                        [[500, 0, 320], [0, 500, 240], [0, 0, 1]], dtype=np.float32
-                    ),
                     "distortion_coeffs": np.zeros(5, dtype=np.float32),
                     "use_opencv": False,
                     "device_index": 0,
@@ -382,10 +406,24 @@ class Vision:
         fov = cfg.get("fov", 60)
         near_val = cfg.get("near", 0.1)
         far_val = cfg.get("far", 5.0)
-        intrinsic = cfg.get("intrinsic_matrix", np.eye(3, dtype=np.float32))
+        intrinsic = cfg.get("intrinsic_matrix")
         distortion = cfg.get("distortion_coeffs", np.zeros(5, dtype=np.float32))
         use_opencv = cfg.get("use_opencv", False)
         device_index = cfg.get("device_index", idx)
+
+        expected = _intrinsics_from_fov(fov)
+        if intrinsic is None:
+            intrinsic = expected
+        elif not use_opencv:
+            # A real device is described by its calibration, not by "fov".
+            focal = np.diag(np.asarray(intrinsic))[:2]
+            if not np.allclose(focal, np.diag(expected)[:2], rtol=0.05):
+                self.logger.warning(
+                    f"{name}: intrinsic_matrix has fx={focal[0]:.1f}, "
+                    f"fy={focal[1]:.1f}, but fov={fov} renders with "
+                    f"fx=fy={expected[0, 0]:.1f}; obstacle x and y from rendered "
+                    "images will be scaled wrongly."
+                )
 
         # Build extrinsic from translation + Euler angles
         extrinsic = self._make_extrinsic_matrix(translation, rotation_deg)
@@ -493,36 +531,36 @@ class Vision:
         Creates PyBullet debug sliders for a single 'virtual' camera.
         """
         self.dbg_params = {}
-        # View matrix sliders
-        self.dbg_params["target_x"] = pb.addUserDebugParameter("target_x", -1, 1, 0)
-        self.dbg_params["target_y"] = pb.addUserDebugParameter("target_y", -1, 1, 0)
-        self.dbg_params["target_z"] = pb.addUserDebugParameter("target_z", -1, 1, 0)
-        self.dbg_params["distance"] = pb.addUserDebugParameter("distance", 0, 10, 2)
-        self.dbg_params["yaw"] = pb.addUserDebugParameter("yaw", -180, 180, 0)
-        self.dbg_params["pitch"] = pb.addUserDebugParameter("pitch", -180, 180, -40)
-        self.dbg_params["roll"] = pb.addUserDebugParameter("roll", -180, 180, 0)
-        self.dbg_params["upAxisIndex"] = pb.addUserDebugParameter(
-            "upAxisIndex", 0, 1, 1
+        add_slider = partial(
+            pb.addUserDebugParameter, **_client_kwargs(self.physics_client)
         )
+        # View matrix sliders
+        self.dbg_params["target_x"] = add_slider("target_x", -1, 1, 0)
+        self.dbg_params["target_y"] = add_slider("target_y", -1, 1, 0)
+        self.dbg_params["target_z"] = add_slider("target_z", -1, 1, 0)
+        self.dbg_params["distance"] = add_slider("distance", 0, 10, 2)
+        self.dbg_params["yaw"] = add_slider("yaw", -180, 180, 0)
+        self.dbg_params["pitch"] = add_slider("pitch", -180, 180, -40)
+        self.dbg_params["roll"] = add_slider("roll", -180, 180, 0)
+        self.dbg_params["upAxisIndex"] = add_slider("upAxisIndex", 0, 1, 1)
 
         # Projection matrix sliders
-        self.dbg_params["width"] = pb.addUserDebugParameter("width", 100, 1000, 320)
-        self.dbg_params["height"] = pb.addUserDebugParameter("height", 100, 1000, 240)
-        self.dbg_params["fov"] = pb.addUserDebugParameter("fov", 1, 180, 60)
-        self.dbg_params["near_val"] = pb.addUserDebugParameter(
-            "near_val", 1e-3, 1.0, 0.1
-        )
-        self.dbg_params["far_val"] = pb.addUserDebugParameter("far_val", 1.0, 50.0, 5.0)
+        self.dbg_params["width"] = add_slider("width", 100, 1000, 320)
+        self.dbg_params["height"] = add_slider("height", 100, 1000, 240)
+        self.dbg_params["fov"] = add_slider("fov", 1, 180, 60)
+        self.dbg_params["near_val"] = add_slider("near_val", 1e-3, 1.0, 0.1)
+        self.dbg_params["far_val"] = add_slider("far_val", 1.0, 50.0, 5.0)
 
         # Print button
-        self.dbg_params["print"] = pb.addUserDebugParameter("print_params", 1, 0, 1)
+        self.dbg_params["print"] = add_slider("print_params", 1, 0, 1)
         self.old_print_val = 1
 
     def _get_pybullet_view_proj(self) -> Tuple[Any, Any, int, int]:
         """
         Reads debug sliders, returns (view_mtx, proj_mtx, width, height).
         """
-        vals = read_debug_parameters(self.dbg_params)
+        client = _client_kwargs(self.physics_client)
+        vals = read_debug_parameters(self.dbg_params, self.physics_client)
 
         # Build view matrix
         target_pos = [vals["target_x"], vals["target_y"], vals["target_z"]]
@@ -534,6 +572,7 @@ class Vision:
             pitch=vals["pitch"],
             roll=vals["roll"],
             upAxisIndex=up_axis_idx,
+            **client,
         )
 
         # Build projection matrix
@@ -545,6 +584,7 @@ class Vision:
             aspect=aspect,
             nearVal=vals["near_val"],
             farVal=vals["far_val"],
+            **client,
         )
 
         # Debug print if button clicked
@@ -626,25 +666,32 @@ class Vision:
             return None, None
 
         cfg = self.cameras[camera_index]
-        width, height = 640, 480
+        width, height = _IMAGE_WIDTH, _IMAGE_HEIGHT
 
         target = [0, 0, 0.5]
         up_vector = [0, 0, 1]
 
+        client = _client_kwargs(self.physics_client)
         view_matrix = pb.computeViewMatrix(
             cameraEyePosition=cfg["translation"],
             cameraTargetPosition=target,
             cameraUpVector=up_vector,
+            **client,
         )
         proj_matrix = pb.computeProjectionMatrixFOV(
             fov=cfg["fov"],
             aspect=width / float(height),
             nearVal=cfg["near"],
             farVal=cfg["far"],
+            **client,
         )
 
         _, _, rgba, depth_buf, _ = pb.getCameraImage(
-            width, height, viewMatrix=view_matrix, projectionMatrix=proj_matrix
+            width,
+            height,
+            viewMatrix=view_matrix,
+            projectionMatrix=proj_matrix,
+            **client,
         )
 
         rgb = np.array(rgba, dtype=np.uint8).reshape((height, width, 4))[:, :, :3]
