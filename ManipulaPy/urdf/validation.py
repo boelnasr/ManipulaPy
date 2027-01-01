@@ -1015,7 +1015,7 @@ def validate_physics(
     load_collision_meshes.
 
     With check_model, the default serial model (forward kinematics, Jacobian,
-    mass matrix, gravity and forward dynamics) is also compared with references
+    mass matrix, gravity, velocity forces and forward dynamics) is also compared with references
     computed from the URDF alone. Differences are errors. This shows that the
     computation agrees with the URDF, not that the URDF agrees with the robot.
     It needs the whole robot, so joint_names must be None.

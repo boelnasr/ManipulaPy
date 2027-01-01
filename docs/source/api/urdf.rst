@@ -93,7 +93,8 @@ it.
 It builds the default model and compares it at 10 joint positions: zero and 9
 fixed random ones within the limits. Where a limit is missing or invalid, it
 uses ±π rad or ±0.5 m. The references use only ``link_fk``, central differences
-and the inertials of the URDF. Gravity is ``[0, 0, -9.81]``. Everything runs in
+and the inertials of the URDF; for velocity-dependent forces they use the
+computed mass matrix, which is itself compared. Gravity is ``[0, 0, -9.81]``. Everything runs in
 NumPy float64. The active backend and ``robot.cfg`` do not change.
 
 .. list-table::
@@ -116,6 +117,9 @@ NumPy float64. The active backend and ``robot.cfg`` do not change.
      -
    * - Gravity torques with the change of potential energy
      - ``model_gravity_mismatch``
+     - 1e-6
+   * - Coriolis and centrifugal forces with the change of the mass matrix
+     - ``model_velocity_force_mismatch``
      - 1e-6
    * - Forward dynamics returns the accelerations given to inverse dynamics
      - ``model_dynamics_roundtrip``
@@ -141,8 +145,7 @@ What it does not prove:
 - It shows that the computation agrees with the URDF. It does not show that the
   URDF agrees with the real robot.
 - Only the default model is checked, not a model for another ``tip_link``.
-- Velocity-dependent (Coriolis and centrifugal) forces and tip wrenches have no
-  independent reference. The forward dynamics comparison uses them on both sides.
+- Tip wrenches are not checked.
 - Only the NumPy backend is checked.
 
 Plausibility warnings

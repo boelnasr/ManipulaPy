@@ -36,6 +36,7 @@ MISMATCHES = {
     "model_mass_matrix_mismatch",
     "model_mass_matrix_not_positive_definite",
     "model_gravity_mismatch",
+    "model_velocity_force_mismatch",
     "model_dynamics_roundtrip",
 }
 
@@ -189,6 +190,22 @@ def test_wrong_jacobian_frame_is_found(monkeypatch, frame, other):
 
     monkeypatch.setattr(SerialManipulator, "jacobian", wrong)
     assert "model_jacobian_mismatch" in _codes(_check(_arm()))
+
+
+@pytest.mark.parametrize("factor", [-1.0, 0.0, 1.0001])
+@pytest.mark.parametrize("robot", ["synthetic", "ur5"])
+def test_wrong_velocity_forces_are_found(monkeypatch, robot, factor):
+    """Inverse and forward dynamics use the same ones, so the round trip passes."""
+    original = ManipulatorDynamics._rnea
+
+    def wrong(self, q, velocity, acceleration, gravity, *args, **kwargs):
+        rest = original(self, q, 0 * velocity, acceleration, gravity, *args, **kwargs)
+        full = original(self, q, velocity, acceleration, gravity, *args, **kwargs)
+        return rest + factor * (full - rest)
+
+    monkeypatch.setattr(ManipulatorDynamics, "_rnea", wrong)
+    model = _arm() if robot == "synthetic" else URDF.load(get_robot_urdf(robot))
+    assert _codes(_check(model)) == {"model_velocity_force_mismatch"}
 
 
 def test_forward_dynamics_that_does_not_invert_is_found(monkeypatch):

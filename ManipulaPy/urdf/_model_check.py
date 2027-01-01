@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 _SAMPLES = 10  # joint positions; the first one is zero
 _STEP = 1e-6  # of the central differences, rad or m
+_MASS_STEP = 1e-3  # of the differences of the mass matrix, rad or m
 _GRAVITY = np.array([0.0, 0.0, -9.81])  # the default of ManipulatorDynamics
 # Limits that are missing, reversed, infinite or larger than this are replaced.
 _MAX_POSITION = 100.0  # rad or m
@@ -43,6 +44,7 @@ _TOLERANCES = {
     "mass_matrix": 1e-6,
     "symmetry": 1e-10,
     "gravity": 1e-6,
+    "velocity": 1e-6,
     "roundtrip": 1e-6,
 }
 # Largest over smallest eigenvalue of the mass matrix. The bundled robots stay
@@ -338,14 +340,35 @@ def _deviations(
         # error at the wrist is not hidden by the inertia at the shoulder. The
         # floor keeps a joint without inertia from turning round-off into one.
         diagonal = np.diag(M_ref)
-        scale = np.sqrt(np.maximum(diagonal, max(1e-6 * diagonal.max(), 1e-9)))
-        note("mass_matrix", np.max(np.abs(M - M_ref) / np.outer(scale, scale)))
+        inertia = np.sqrt(np.maximum(diagonal, max(1e-6 * diagonal.max(), 1e-9)))
+        note("mass_matrix", np.max(np.abs(M - M_ref) / np.outer(inertia, inertia)))
         note("symmetry", np.abs(M - M.T).max() / max(np.abs(M).max(), 1e-12))
         # Against the largest torque the masses behind the joint could need,
         # with at least a 1 cm lever: a balanced joint needs none.
         total = sum(G[5, 5] for _, _, G in inertials)
         scale = np.maximum(g_scale, 0.01 * np.linalg.norm(_GRAVITY) * total)
         note("gravity", np.max(np.abs(model.gravity_forces(q) - g_ref) / scale))
+
+        # Coriolis and centrifugal forces come from a recursion of their own, so
+        # the mass matrix compared above is a reference for them:
+        # c_i = (dM_ij/dq_k - dM_jk/dq_i / 2) dq_j dq_k. An error is set against
+        # the inertias, as above, at the speed of the fastest joint.
+        velocity = rng.uniform(-1.0, 1.0, n)  # rad/s or m/s
+        rest, no_wrench = np.zeros(n), np.zeros(6)
+        # Fourth order with a large step: far from the origin the mass matrix
+        # has more round-off than a small step can bear.
+        M_at = model.mass_matrix
+        dM = np.array(
+            [
+                (8 * (M_at(q + h) - M_at(q - h)) - M_at(q + 2 * h) + M_at(q - 2 * h))
+                / (12 * _MASS_STEP)
+                for h in _MASS_STEP * np.eye(n)
+            ]
+        )
+        c_ref = velocity @ (dM @ velocity) - 0.5 * (dM @ velocity) @ velocity
+        c = model.inverse_dynamics(q, velocity, rest, np.zeros(3), no_wrench)
+        speed = np.sqrt(velocity @ M_ref @ velocity) * np.abs(velocity).max()
+        note("velocity", np.max(np.abs(c - c_ref) / (inertia * max(speed, 1e-9))))
 
         if singular:
             continue
@@ -355,9 +378,7 @@ def _deviations(
         condition = eigenvalues[-1] / smallest if smallest > 0 else np.inf
         note("condition", condition)
         if condition <= _MAX_CONDITION:
-            velocity = rng.uniform(-1.0, 1.0, n)  # rad/s or m/s
             acceleration = rng.uniform(-2.0, 2.0, n)  # rad/s^2 or m/s^2
-            no_wrench = np.zeros(6)
             torque = model.inverse_dynamics(
                 q, velocity, acceleration, _GRAVITY, no_wrench
             )
@@ -400,6 +421,12 @@ def _report(
             _DYNAMICS,
         ),
         ("gravity", "model_gravity_mismatch", "Gravity torque", _DYNAMICS),
+        (
+            "velocity",
+            "model_velocity_force_mismatch",
+            "Coriolis and centrifugal force",
+            _DYNAMICS,
+        ),
         (
             "roundtrip",
             "model_dynamics_roundtrip",
