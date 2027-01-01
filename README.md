@@ -288,12 +288,13 @@ sim.close_simulation()
 from ManipulaPy.vision import Vision
 from ManipulaPy.perception import Perception
 
-vision = Vision(camera_configs=[{"device_index": 0, "intrinsic_matrix": K}])
-rgb = vision.capture_image(camera_index=0)
-# `depth` here is a same-shape ndarray from a depth sensor or stereo reconstruction.
+# A virtual camera in the PyBullet scene, 2 m above the origin, looking down
+vision = Vision(camera_configs=[{"translation": [0, 0, 2], "rotation": [180, 0, 0]}])
+rgb, depth = vision.capture_image(camera_index=0)   # depth in metres
 
-# YOLOv8 detection + depth back-projection in one call (requires [vision])
-positions, labels = vision.detect_obstacles(
+# YOLOv8 detection + depth back-projection in one call (requires [vision]).
+# Positions are in the camera frame: +X right, +Y down, +Z forward.
+positions, orientations = vision.detect_obstacles(
     depth_image=depth, rgb_image=rgb, depth_threshold=5.0,
 )
 

@@ -166,8 +166,7 @@ def save_pipeline_figure(
         for lab in np.unique(labels):
             mask = labels == lab
             col = "0.6" if lab == -1 else cmap(int(lab) % 10)
-            # Plot |Z| so the depth axis reads as positive metres.
-            ax.scatter(cloud[mask, 0], np.abs(cloud[mask, 2]), s=4, color=col,
+            ax.scatter(cloud[mask, 0], cloud[mask, 2], s=4, color=col,
                        label=("noise" if lab == -1 else f"obstacle {lab}"))
         ax.set_xlabel("X (m)")
         ax.set_ylabel("Z / depth (m)")
@@ -271,11 +270,8 @@ def main() -> None:
                   f"({np.sum(labels == -1)} noise points)")
             for lab in sorted(set(labels) - {-1}):
                 centroid = cloud[labels == lab].mean(axis=0)
-                # OpenCV's reprojectImageTo3D returns Z with a sign set by the
-                # baseline-direction convention; |Z| is the metric depth.
-                depth_m = abs(centroid[2])
                 print(f"      cluster {lab}: centroid X={centroid[0]:+.2f} "
-                      f"Y={centroid[1]:+.2f} depth={depth_m:.2f} m "
+                      f"Y={centroid[1]:+.2f} depth={centroid[2]:.2f} m "
                       f"({np.sum(labels == lab)} pts)")
         except ImportError as exc:
             print(f"    scikit-learn unavailable ({exc}); skipping clustering.")

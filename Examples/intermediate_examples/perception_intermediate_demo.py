@@ -150,7 +150,7 @@ class PerceptionIntermediateDemo:
                 return {
                     "name": name,
                     "translation": translation,
-                    "rotation": [0, -90, 0],  # looking straight down
+                    "rotation": [180, 0, 0],  # looking straight down
                     "fov": fov,
                     "near": 0.1,
                     "far": 5.0,
@@ -270,6 +270,9 @@ class PerceptionIntermediateDemo:
 
         # Primary: foreground depth point cloud + DBSCAN clustering.
         points = self._depth_pointcloud(depth, step=6)
+        # Camera frame -> world frame with the camera's pose.
+        pose = self.vision.cameras[0]["extrinsic_matrix"]
+        points = points @ pose[:3, :3].T + pose[:3, 3]
         if len(points) > 0:
             labels, _ = self.perception.cluster_obstacles(
                 points, eps=0.08, min_samples=5
@@ -279,6 +282,10 @@ class PerceptionIntermediateDemo:
 
         n_clusters = int(np.sum(np.unique(labels) != -1))
         n_noise = int(np.sum(labels == -1)) if len(labels) else 0
+        for lab in np.unique(labels[labels != -1]):
+            centre = points[labels == lab].mean(axis=0)
+            self.logger.info("Cluster %d centre in the world [m]: %s",
+                             lab, np.round(centre, 3))
         self.logger.info(
             "Foreground depth cloud: %d points -> %d clusters, %d noise",
             len(points),
