@@ -559,6 +559,19 @@ contain the full prediction. Supply ``joint_limits``, ``velocity_limits`` and
 ``torque_limits`` explicitly as one finite lower/upper pair per joint.
 Omitted limits are unconstrained. A failed or infeasible solve raises
 ``RuntimeError``.
+
+To take the torque limits from the URDF, pass
+``URDFToSerialManipulator.get_torque_limits()``. It returns
+``(-effort, effort)`` pairs in ``joint_names`` order, in N m for revolute and
+N for prismatic joints. It raises ``ValueError`` and names the joint if an
+effort rating is missing, zero, negative or not finite.
+
+.. code-block:: python
+
+   mpc = MPCController(
+       robot.dynamics, dt=0.04, horizon=10,
+       torque_limits=robot.get_torque_limits(),
+   )
 The NumPy/SciPy solve requires host transfers for device arrays and
 does not support differentiation or JIT compilation.
 
