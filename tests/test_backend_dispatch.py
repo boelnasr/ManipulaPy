@@ -5052,3 +5052,27 @@ def test_cupy_backend_planner_cpu_path_reads_a_hand_built_cupy_robot(
         np.testing.assert_allclose(
             cp.asnumpy(forward[key]), expected_forward[key], atol=1e-6
         )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("torch", marks=requires_torch),
+        pytest.param("jax", marks=requires_jax),
+        "cupy",
+    ],
+)
+def test_urdf_data_is_numpy_under_every_backend(name):
+    """A URDF loads, as host data, whichever backend is active."""
+    from ManipulaPy.ManipulaPy_data import get_robot_urdf
+    from ManipulaPy.urdf import URDF
+
+    if name == "cupy":
+        _native_cupy()
+    path = get_robot_urdf("ur5")
+    expected = URDF.load(path)._extract_screw_axes()["B_list"]
+    with be.use_backend(name):
+        loaded = URDF.load(path)._extract_screw_axes()["B_list"]
+
+    assert type(loaded) is np.ndarray
+    np.testing.assert_allclose(loaded, expected, atol=1e-6)
