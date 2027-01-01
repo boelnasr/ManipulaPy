@@ -94,7 +94,8 @@ _BASE_MOVED_METHOD_HASHES = {
     "cartesian_trajectory": "888a27f819eb4a3b995a3b1b7a85c13ee8fdbc0d5826bda38172811df54cd7b1",
     "joint_trajectory": "5b7e990d18384fc7e5ae6e9856f8cdacf07f036af72d92149330c493c16c709a",
     "_forward_dynamics_cpu": "97f2b7484e3f980be0ffcd262b6f637ca5859fd682746f94b8c43bb876b24a89",
-    "_inverse_dynamics_cpu": "09df49a46d984b18ff291c9fe9d1fcd36dcb196421e187a25756060c991e946d",
+    # _inverse_dynamics_cpu now computes a plain ManipulatorDynamics in blocks.
+    "_inverse_dynamics_cpu": "a2f087cacb98a9f9f445c40a5316cbec8465357c6120bcf4d7887714418948fa",
     "calculate_derivatives": "5850b1c775a5675e3e1d513d2348574ff2dd6cd82790084ef9ab63599b6ac516",
     "forward_dynamics_trajectory": "0d5f6c7e9c1f1dfe29712f322a87a0ef7339aedbd191ed36adfa041df3a2b135",
     "inverse_dynamics_trajectory": "4eb8bc6e1fa3b7a7226df1ccf2d6f9b65babcc9a061a26d2dfaaca9f5f2aced0",
