@@ -81,7 +81,7 @@ def build_stereo_configs() -> Tuple[Dict, Dict]:
         "rotation": [0.0, 0.0, 0.0],
         "intrinsic_matrix": K,
         "distortion_coeffs": dist,
-        "fov": 60,
+        "fov": float(np.degrees(2.0 * np.arctan(h / 2.0 / FOCAL))),
         "near": 0.1,
         "far": 10.0,
     }

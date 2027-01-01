@@ -316,11 +316,6 @@ Add eyes to your robot:
        "translation": [0.0, 0.0, 1.0],  # 1m above workspace
        "rotation": [0, 45, 0],           # Look down at 45°
        "fov": 60,
-       "intrinsic_matrix": np.array([
-           [500, 0, 320],
-           [0, 500, 240],
-           [0, 0, 1]
-       ], dtype=np.float32),
        "distortion_coeffs": np.zeros(5, dtype=np.float32)
    }
 
