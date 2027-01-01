@@ -25,6 +25,11 @@ def main(argv=None) -> int:
         "--skip-meshes", action="store_true", help="skip mesh file checks"
     )
     parser.add_argument(
+        "--check-model",
+        action="store_true",
+        help="also compare the computed kinematics and dynamics with the URDF",
+    )
+    parser.add_argument(
         "--fail-on-warning", action="store_true", help="also fail on warnings"
     )
     parser.add_argument("--json", action="store_true", help="write JSON to stdout")
@@ -35,6 +40,7 @@ def main(argv=None) -> int:
             expected_mass=args.expected_mass,
             mass_tolerance=args.mass_tolerance,
             check_meshes=not args.skip_meshes,
+            check_model=args.check_model,
         )
     except (OSError, ValueError) as exc:
         if args.json:
